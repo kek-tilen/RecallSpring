@@ -55,9 +55,10 @@ function NothingToAsk({ r, courseId, title }: { r: ReviewRunStart; courseId: str
     <>
       <PageHead title={`Review ${title}`} />
       {waiting.length > 0 && (
+        // No concept count here: one answer can cover two concepts, so it would not match the answers below.
         <p>
-          {waiting.length === 1 ? `${waiting[0]!.term} is` : `${plural(waiting.length, "concept")} are`} answered and waiting for a grade.
-          The next review dates follow the grades.
+          {without.length === 0 ? `Everything due in ${title} is answered` : "Everything else due here is answered"} and waits for a
+          grade. Once your assistant grades the answers below, the next review dates follow.
         </p>
       )}
       {without.length === 0 && waiting.length === 0 && <p className="muted">Nothing is due in {title} now.</p>}

@@ -88,14 +88,14 @@ function runOf(items: ReviewRunItem[]): ReviewRunView {
 const THREE = () => [item(0, "Osmosis"), item(1, "Sodium-potassium pump"), item(2, "Diffusion")];
 
 /** A tiny server that keeps one review run, like the API does. */
-function serve({ items = THREE(), open = [] as OpenReviewRun[], waiting = { items: [], total: 0 } as WaitingAnswers } = {}) {
+function serve({ items = THREE(), open = [] as OpenReviewRun[], waiting = { items: [], total: 0 } as WaitingAnswers, start = null as unknown } = {}) {
   const posted: { path: string; body: Record<string, unknown> }[] = [];
   const state = { items };
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const path = new URL(typeof input === "string" ? input : (input as Request).url, "http://localhost").pathname.replace("/api/v1", "");
     const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
     if (init?.method === "POST") posted.push({ path, body });
-    if (path === "/reviews/runs" && init?.method === "POST") return json({ run: runOf(state.items), started: false });
+    if (path === "/reviews/runs" && init?.method === "POST") return json(start ?? { run: runOf(state.items), started: false });
     const answered = /^\/reviews\/runs\/r1\/items\/(\d+)\/answer$/.exec(path);
     if (answered) {
       const at = Number(answered[1]);
@@ -253,6 +253,17 @@ describe("Review now (2026-11-27)", () => {
     expect(screen.getByText("I don't know")).toBeTruthy();
     // a concept without a saved question goes to the assistant instead
     expect(screen.getByText(/Exocytosis has no saved question/)).toBeTruthy();
+  });
+
+  it("says everything is answered without a concept count that would not match the answers", async () => {
+    serve({
+      waiting: WAITING,
+      start: { run: null, started: false, without_question: [], waiting: [{ concept_id: "c1", term: "Osmosis" }, { concept_id: "c2", term: "Diffusion" }, { concept_id: "c3", term: "Pump" }] },
+    });
+    show("/review/now/k1");
+    expect(await screen.findByText(/Everything due in Cell Biology is answered and waits for a grade/)).toBeTruthy();
+    expect(screen.queryByText(/3 concepts/)).toBeNull();
+    expect(await screen.findByRole("region", { name: "2 answers waiting for a grade" })).toBeTruthy();
   });
 
   it("writes one grading message with the waiting answers", () => {
