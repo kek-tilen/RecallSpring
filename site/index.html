@@ -144,6 +144,25 @@ ol.steps span { color: var(--muted); font-size: 16px; }
 .themes img { display: block; width: 100%; height: auto; border: 1px solid var(--border); border-radius: 10px; }
 .themes figcaption { color: var(--muted); font-size: 14px; margin-top: 6px; }
 h3.row { font-size: 24px; margin: 48px 0 4px; }
+[data-gallery] a { display: block; cursor: zoom-in; }
+
+/* Screenshot viewer: a modal dialog; without JavaScript the links simply open the image. */
+html:has(dialog.viewer[open]) { overflow: hidden; }
+.viewer { width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: rgba(9, 13, 11, .97); color: #eef3f1; }
+.viewer::backdrop { background: transparent; }
+.viewer[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.viewer-bar { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; font-size: 15px; color: #c9d6d1; }
+.viewer button { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 999px; border: 1px solid rgba(255,255,255,.2); background: rgba(255,255,255,.08); color: #fff; font: 600 24px/1 var(--font); cursor: pointer; }
+.viewer button:hover { background: rgba(255,255,255,.18); }
+.viewer button[hidden] { display: none; }
+.viewer :focus-visible { outline-color: #8fd3c3; }
+.viewer-stage { display: flex; overflow: auto; min-height: 0; padding: 0 76px; }
+.viewer-stage img { margin: auto; max-width: 100%; max-height: 100%; width: auto; height: auto; border-radius: 8px; background: #fff; cursor: zoom-in; }
+.viewer-stage.full img { max-width: none; max-height: none; cursor: zoom-out; }
+.viewer-nav { position: fixed; top: 50%; transform: translateY(-50%); }
+.viewer-nav.prev { left: 16px; }
+.viewer-nav.next { right: 16px; }
+.viewer-caption { margin: 0; padding: 12px 16px 18px; text-align: center; font-size: 15px; color: #c9d6d1; min-height: 1.6em; }
 
 footer { border-top: 1px solid var(--border); padding: 32px 0 48px; color: var(--muted); font-size: 15px; }
 footer .wrap { display: flex; flex-wrap: wrap; gap: 12px 28px; justify-content: space-between; }
@@ -158,6 +177,11 @@ footer a { color: var(--muted); }
   section { padding: 48px 0; }
   .gallery, .session { grid-template-columns: 1fr; }
   .themes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .viewer-stage { padding: 0 8px; }
+  .viewer-nav { top: auto; bottom: 10px; transform: none; }
+  .viewer-nav.prev { left: 10px; }
+  .viewer-nav.next { right: 10px; }
+  .viewer-caption { padding: 12px 64px 20px; }
   .install { grid-template-columns: minmax(0, 1fr); }
 }
 </style>
@@ -227,7 +251,7 @@ footer a { color: var(--muted); }
       <h2>A study session</h2>
       <p class="sub">You ask your assistant to study; it reads your plan from RecallSpring and teaches from your own
         material. These are real screens from Codex with the demo courses.</p>
-      <div class="session">
+      <div class="session" data-gallery>
         <figure><a href="assets/screenshots/codex-visual.webp"><img src="assets/screenshots/codex-visual.webp" width="700" height="1060" loading="lazy" alt="Codex teaching the Calvin cycle: it says this is the one topic RecallSpring lists as unstudied for the midterm, explains it with an animated diagram and cites the lecture sections"></a><figcaption><b>Learn first.</b> The next unstudied topic, explained with a diagram and citations to your lecture.</figcaption></figure>
         <div class="stack">
           <figure><a href="assets/screenshots/codex-exam.webp"><img src="assets/screenshots/codex-exam.webp" width="800" height="430" loading="lazy" alt="A timed exam simulation inside the chat, with eight open questions; answers are saved as drafts while you write"></a><figcaption><b>Simulate the exam.</b> A timed simulation in the chat. Your answers are saved exactly, before the assistant sees them.</figcaption></figure>
@@ -244,7 +268,7 @@ footer a { color: var(--muted); }
       <h2>Then it is all in RecallSpring</h2>
       <p class="sub">The chat ends; the record stays. Every answer is kept with its grade and feedback, and your reviews
         are planned from them, with or without an assistant.</p>
-      <div class="gallery">
+      <div class="gallery" data-gallery>
         <figure><a href="assets/screenshots/results.webp"><img src="assets/screenshots/results.webp" width="1600" height="1270" loading="lazy" alt="The simulation in RecallSpring: 10.5 of 25 points, each question with the answer as written, its grade and the assistant's feedback"></a><figcaption><b>Results.</b> Each answer as you wrote it, its grade and feedback, and what a full answer covers.</figcaption></figure>
         <figure><a href="assets/screenshots/review.webp"><img src="assets/screenshots/review.webp" width="1600" height="1210" loading="lazy" alt="Review: ten concepts due across five courses; Cell Biology expanded with each concept's due date and why, such as Solid last time, next review in three days"></a><figcaption><b>Review.</b> What is due in each course and why. Review now asks your saved questions from memory.</figcaption></figure>
       </div>
@@ -281,22 +305,34 @@ footer a { color: var(--muted); }
   <section id="screens">
     <div class="wrap">
       <h2>A look inside</h2>
-      <div class="gallery">
+      <div class="gallery" data-gallery>
         <figure><a href="assets/screenshots/courses.png"><img src="assets/screenshots/courses.png" width="1600" height="750" loading="lazy" alt="Courses, each with its next midterm exam and progress"></a><figcaption>Courses, each with its next exam and progress.</figcaption></figure>
         <figure><a href="assets/screenshots/exams.png"><img src="assets/screenshots/exams.png" width="1600" height="750" loading="lazy" alt="Exams on one timeline, with readiness and the weakest topics first"></a><figcaption>Exams on one timeline, weakest topics first.</figcaption></figure>
         <figure><a href="assets/screenshots/answer.png"><img src="assets/screenshots/answer.png" width="1600" height="1000" loading="lazy" alt="A graded answer with the reasons, the sources it was checked against and the next review date"></a><figcaption>A graded answer with its reasons, sources and next review.</figcaption></figure>
         <figure><a href="assets/screenshots/focus.webp"><img src="assets/screenshots/focus.webp" width="1600" height="1000" loading="lazy" alt="Focus: a Pomodoro timer with the Dot Matrix clock face, block 2 of 4 for Cell Biology, and focus time for the last seven days"></a><figcaption>Focus timer with six clock faces; time counts toward the course.</figcaption></figure>
       </div>
       <h3 class="row">Eight themes, light by default</h3>
-      <div class="themes">
-        <figure><a href="assets/screenshots/theme-light.webp"><img src="assets/screenshots/theme-light.webp" width="960" height="465" loading="lazy" alt="Today in RecallSpring White"></a><figcaption>RecallSpring White</figcaption></figure>
-        <figure><a href="assets/screenshots/theme-dark.webp"><img src="assets/screenshots/theme-dark.webp" width="960" height="465" loading="lazy" alt="Today in RecallSpring Dark"></a><figcaption>RecallSpring Dark</figcaption></figure>
-        <figure><a href="assets/screenshots/theme-solarized.webp"><img src="assets/screenshots/theme-solarized.webp" width="960" height="465" loading="lazy" alt="Today in Solarized Light"></a><figcaption>Solarized Light</figcaption></figure>
-        <figure><a href="assets/screenshots/theme-dracula.webp"><img src="assets/screenshots/theme-dracula.webp" width="960" height="465" loading="lazy" alt="Today in Dracula"></a><figcaption>Dracula</figcaption></figure>
+      <div class="themes" data-gallery>
+        <figure><a href="assets/screenshots/theme-light.webp"><img src="assets/screenshots/theme-light.webp" width="1600" height="775" loading="lazy" alt="Today in RecallSpring White"></a><figcaption>RecallSpring White</figcaption></figure>
+        <figure><a href="assets/screenshots/theme-dark.webp"><img src="assets/screenshots/theme-dark.webp" width="1600" height="775" loading="lazy" alt="Today in RecallSpring Dark"></a><figcaption>RecallSpring Dark</figcaption></figure>
+        <figure><a href="assets/screenshots/theme-solarized.webp"><img src="assets/screenshots/theme-solarized.webp" width="1600" height="775" loading="lazy" alt="Today in Solarized Light"></a><figcaption>Solarized Light</figcaption></figure>
+        <figure><a href="assets/screenshots/theme-snow-storm.webp"><img src="assets/screenshots/theme-snow-storm.webp" width="1600" height="775" loading="lazy" alt="Today in Snow Storm"></a><figcaption>Snow Storm</figcaption></figure>
+        <figure><a href="assets/screenshots/theme-nord.webp"><img src="assets/screenshots/theme-nord.webp" width="1600" height="775" loading="lazy" alt="Today in Nord"></a><figcaption>Nord</figcaption></figure>
+        <figure><a href="assets/screenshots/theme-dracula.webp"><img src="assets/screenshots/theme-dracula.webp" width="1600" height="775" loading="lazy" alt="Today in Dracula"></a><figcaption>Dracula</figcaption></figure>
+        <figure><a href="assets/screenshots/theme-gruvbox.webp"><img src="assets/screenshots/theme-gruvbox.webp" width="1600" height="775" loading="lazy" alt="Today in Gruvbox Dark"></a><figcaption>Gruvbox Dark</figcaption></figure>
+        <figure><a href="assets/screenshots/theme-oled.webp"><img src="assets/screenshots/theme-oled.webp" width="1600" height="775" loading="lazy" alt="Today in OLED Dark"></a><figcaption>OLED Dark</figcaption></figure>
       </div>
     </div>
   </section>
 </main>
+
+<dialog id="viewer" class="viewer" aria-label="Screenshot">
+  <div class="viewer-bar"><span class="viewer-count" aria-live="polite"></span><button type="button" class="viewer-close" aria-label="Close">&times;</button></div>
+  <div class="viewer-stage"><img alt=""></div>
+  <button type="button" class="viewer-nav prev" data-go="-1" aria-label="Previous screenshot">&lsaquo;</button>
+  <button type="button" class="viewer-nav next" data-go="1" aria-label="Next screenshot">&rsaquo;</button>
+  <p class="viewer-caption"></p>
+</dialog>
 
 <footer>
   <div class="wrap">
@@ -313,6 +349,75 @@ document.querySelectorAll("button[data-copy]").forEach(function (button) {
     if (navigator.clipboard) { navigator.clipboard.writeText(text).then(done, function () {}); }
   });
 });
+
+// Screenshot viewer: click a screenshot to see it large; arrows, swipe or the buttons page through its group;
+// click the image for full size; Esc or a click beside it closes.
+(function () {
+  var box = document.getElementById("viewer");
+  if (!box || typeof box.showModal !== "function") return; // the links still open the image
+  var stage = box.querySelector(".viewer-stage");
+  var img = stage.querySelector("img");
+  var caption = box.querySelector(".viewer-caption");
+  var count = box.querySelector(".viewer-count");
+  var navs = box.querySelectorAll(".viewer-nav");
+  var items = [];
+  var index = 0;
+  var opener = null;
+
+  function show(i) {
+    index = (i + items.length) % items.length;
+    var link = items[index];
+    var thumb = link.querySelector("img");
+    var figcaption = link.parentNode.querySelector("figcaption");
+    stage.classList.remove("full");
+    stage.scrollTo(0, 0);
+    img.src = link.getAttribute("href");
+    img.alt = thumb ? thumb.alt : "";
+    caption.textContent = figcaption ? figcaption.textContent : "";
+    count.textContent = items.length > 1 ? index + 1 + " / " + items.length : "";
+    navs.forEach(function (b) { b.hidden = items.length < 2; });
+    [index + 1, index - 1].forEach(function (n) {
+      new Image().src = items[(n + items.length) % items.length].getAttribute("href");
+    });
+  }
+
+  document.querySelectorAll("[data-gallery] a").forEach(function (link) {
+    link.addEventListener("click", function (e) {
+      if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      items = Array.prototype.slice.call(link.closest("[data-gallery]").querySelectorAll("a"));
+      opener = link;
+      show(items.indexOf(link));
+      box.showModal();
+    });
+  });
+  navs.forEach(function (b) {
+    b.addEventListener("click", function () { show(index + Number(b.getAttribute("data-go"))); });
+  });
+  box.querySelector(".viewer-close").addEventListener("click", function () { box.close(); });
+  img.addEventListener("click", function () { stage.classList.toggle("full"); });
+  box.addEventListener("click", function (e) {
+    if (e.target === box || e.target === stage) box.close();
+  });
+  box.addEventListener("keydown", function (e) {
+    if (e.key === "ArrowLeft") { e.preventDefault(); show(index - 1); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); show(index + 1); }
+  });
+  var startX = null;
+  box.addEventListener("touchstart", function (e) {
+    startX = e.touches.length === 1 && !stage.classList.contains("full") ? e.touches[0].clientX : null;
+  }, { passive: true });
+  box.addEventListener("touchend", function (e) {
+    if (startX === null || items.length < 2) return;
+    var dx = e.changedTouches[0].clientX - startX;
+    startX = null;
+    if (Math.abs(dx) > 50) show(index + (dx < 0 ? 1 : -1));
+  });
+  box.addEventListener("close", function () {
+    img.removeAttribute("src");
+    if (opener) opener.focus();
+  });
+})();
 </script>
 </body>
 </html>
