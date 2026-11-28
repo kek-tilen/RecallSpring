@@ -82,9 +82,27 @@ def test_serve_runs_uvicorn_without_its_console_logging(
     calls: list[tuple[Any, dict[str, Any]]] = []
     monkeypatch.setattr(uvicorn, "run", lambda app, **kw: calls.append((app, kw)))
     assert cli.main(["serve", "--log-file", str(tmp_path / "api.log")]) == 0
-    assert calls == [("recallspring_api.main:app", {"host": "127.0.0.1", "port": 4318, "log_config": None})]
+    # forwarded headers only from RS_TRUSTED_PROXIES (default 127.0.0.1), 2026-11-28
+    proxy = {"proxy_headers": True, "forwarded_allow_ips": "127.0.0.1"}
+    assert calls == [("recallspring_api.main:app", {"host": "127.0.0.1", "port": 4318, "log_config": None, **proxy})]
     assert cli.main(["serve", "--port", "4319"]) == 0
-    assert calls[1] == ("recallspring_api.main:app", {"host": "127.0.0.1", "port": 4319})
+    assert calls[1] == ("recallspring_api.main:app", {"host": "127.0.0.1", "port": 4319, **proxy})
+
+
+def test_serve_trusts_no_proxy_when_none_is_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    import uvicorn
+
+    from recallspring_api.config import get_settings
+
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: calls.append(kw))
+    monkeypatch.setenv("RS_TRUSTED_PROXIES", "")
+    get_settings.cache_clear()
+    try:
+        assert cli.main(["serve"]) == 0
+    finally:
+        get_settings.cache_clear()
+    assert calls[0]["proxy_headers"] is False
 
 
 def test_commands_read_the_api_env_from_any_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
