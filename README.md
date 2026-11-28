@@ -14,6 +14,8 @@
     <a href="#assistants"><strong>Assistants</strong></a> ·
     <a href="#get-started"><strong>Get started</strong></a> ·
     <a href="#contributing"><strong>Contributing</strong></a>
+    <br />
+    <a href="https://recallspring.org">recallspring.org</a>
 </p>
 
 <p align="center">
@@ -62,6 +64,9 @@
 <p align="center">
   <img src="assets/screenshots/assistant.png" alt="Codex studying with RecallSpring: it reads the plan for the Cell Biology midterm exam, explains a topic with page citations and opens a question" width="100%" />
 </p>
+
+A full study session, from a lesson with a diagram to an exam simulation and its results in RecallSpring:
+[recallspring.org](https://recallspring.org/#session).
 
 
 ## Features
@@ -131,15 +136,18 @@ RecallSpring runs on your own computer. There are two ways to install it.
 
 ### With Docker, in one command (Linux, macOS, Windows)
 
-From the first release on, with Docker running:
+With Docker running:
 
 ```sh
-curl -fsSL https://github.com/kek-tilen/RecallSpring/releases/latest/download/install.sh | sh
+curl -fsSL https://recallspring.org/install.sh | sh
 ```
 
 ```powershell
-irm https://github.com/kek-tilen/RecallSpring/releases/latest/download/install.ps1 | iex
+irm https://recallspring.org/install.ps1 | iex
 ```
+
+recallspring.org serves the install scripts of the newest release, checked against its build provenance; the same
+files are on the [releases](https://github.com/kek-tilen/RecallSpring/releases) page if you prefer to read them first.
 
 It checks Docker, disk space and ports, says what it will do and asks first, checks every file against the release's
 hashes, and prints a one-time link for your account. Then `~/RecallSpring/recallspring status | update | logs | stop |

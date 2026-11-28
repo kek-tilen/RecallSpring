@@ -21,17 +21,20 @@ Without Docker on Linux or macOS there is no install yet; on Windows, use instal
 Linux and macOS (a terminal), or Windows in Git Bash:
 
 ```sh
-curl -fsSL https://github.com/kek-tilen/RecallSpring/releases/latest/download/install.sh | sh
+curl -fsSL https://recallspring.org/install.sh | sh
 ```
 
 Windows (PowerShell):
 
 ```powershell
-irm https://github.com/kek-tilen/RecallSpring/releases/latest/download/install.ps1 | iex
+irm https://recallspring.org/install.ps1 | iex
 ```
 
-Prefer to read it before it runs? Download `install.sh` or `install.ps1` from the
-[latest release](https://github.com/kek-tilen/RecallSpring/releases/latest), read it, then run
+recallspring.org serves the install scripts of the newest release (a pre-release while there is no stable one),
+copied from the release and checked against its build provenance when the site is published.
+
+Prefer to read it before it runs? Download `install.sh` or `install.ps1` from the newest release on the
+[releases](https://github.com/kek-tilen/RecallSpring/releases) page, read it, then run
 `sh install.sh` or `powershell -ExecutionPolicy Bypass -File install.ps1`.
 
 The script first checks Docker, disk space, memory and the two ports, then says exactly what it will do and **asks
