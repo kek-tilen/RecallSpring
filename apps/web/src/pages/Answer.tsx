@@ -311,6 +311,8 @@ function AnswerForm({ q, sessionId, onSaved, inReview }: {
   // A note for the assistant (Review now, 2026-11-28): read when it grades, never graded.
   const [note, setNote, clearNote] = useDraft(`rs-answer-note:${q.id}${changing ? ":change" : ""}`, changing?.note ?? "");
   const [noteOpen, setNoteOpen] = useState(false);
+  // "I don't know" is another request than the answer, so it needs its own key (the server takes only a UUID)
+  const dontKnowKey = useRef(newKey());
   const [openNotes, setOpenNotes] = useState(false);
   // 2026-11-26: "I don't know" while the box is empty; once there is an answer, "Unsure" marks it instead.
   const [unsure, setUnsure] = useState(changing?.unsure ?? false);
@@ -339,7 +341,7 @@ function AnswerForm({ q, sessionId, onSaved, inReview }: {
     mutationFn: async (kind: AnswerKind): Promise<{ saved: Saved; run?: ReviewRunView }> => {
       if (inReview) {
         const run = await request<ReviewRunView>(`/reviews/runs/${inReview.runId}/items/${inReview.position}/answer`, {
-          key: `${draft.key}:${kind}`,
+          key: kind === "answer" ? draft.key : dontKnowKey.current,
           json: { ...fields(kind), learner_note: note.text.trim() || null, replace: !!changing },
         });
         const a = run.items[inReview.position]?.answer;

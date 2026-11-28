@@ -94,7 +94,13 @@ function serve({ items = THREE(), open = [] as OpenReviewRun[], waiting = { item
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const path = new URL(typeof input === "string" ? input : (input as Request).url, "http://localhost").pathname.replace("/api/v1", "");
     const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
-    if (init?.method === "POST") posted.push({ path, body });
+    if (init?.method === "POST") {
+      // like the API: an Idempotency-Key that is not a UUID is refused
+      const key = (init.headers as Record<string, string>)["Idempotency-Key"] ?? "";
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(key))
+        return json({ code: "invalid_idempotency_key", message: "Idempotency-Key must be a UUID." }, 422);
+      posted.push({ path, body });
+    }
     if (path === "/reviews/runs" && init?.method === "POST") return json(start ?? { run: runOf(state.items), started: false });
     const answered = /^\/reviews\/runs\/r1\/items\/(\d+)\/answer$/.exec(path);
     if (answered) {
