@@ -8,7 +8,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -19,6 +19,8 @@ from ..errors import ApiError
 from ..models import Course, CourseGroup, User
 from ..schemas import (
     ArchiveIn,
+    CheatSheetItemPatchIn,
+    CheatSheetOptionsIn,
     CoursePatch,
     GroupIn,
     GroupPatch,
@@ -28,9 +30,10 @@ from ..schemas import (
     TargetIn,
     TargetUpdateIn,
 )
-from ..services import interests, overview, rationale, readiness
+from ..services import cheat_sheets, interests, overview, rationale, readiness
 from ..services import targets as target_svc
 from ..services.events import audit
+from ..services.exports import safe_name
 from ..services.ownership import owned
 from ..services.targets import target_view
 
@@ -343,3 +346,59 @@ def merge_target(
         return replay
     kept = target_svc.merge_targets(db, ctx.user, target_id, payload.into_id, ctx.request_id, clock.now())
     return commit_with_response(db, ctx, payload, 200, target_view(db, kept, _today(ctx.user)))
+
+
+# ---------------------------------------------------------------- cheat sheets (2026-11-28)
+
+
+@router.get("/targets/{target_id}/cheat-sheet")
+def cheat_sheet(target_id: uuid.UUID, ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """The exam's cheat sheet: lines by material group, the learner's options, and (computed) mistakes and
+    review-first concepts. Made on first open, starting from the course's other sheets."""
+    if cheat_sheets.ensure(db, ctx.user, target_id):
+        db.commit()
+    return cheat_sheets.view(db, ctx.user, target_id, clock.now())
+
+
+@router.get("/targets/{target_id}/cheat-sheet.md")
+def cheat_sheet_markdown(
+    target_id: uuid.UUID, ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db)
+) -> Response:
+    if cheat_sheets.ensure(db, ctx.user, target_id):
+        db.commit()
+    full = cheat_sheets.view(db, ctx.user, target_id, clock.now())
+    name = safe_name(f"Cheat sheet - {full['target']['course']['title']} - {full['target']['name']}")
+    return Response(
+        cheat_sheets.markdown(full),
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{name}.md"', "Cache-Control": "no-store"},
+    )
+
+
+@router.put("/targets/{target_id}/cheat-sheet/options")
+def cheat_sheet_options(
+    target_id: uuid.UUID,
+    payload: CheatSheetOptionsIn,
+    ctx: WriteCtx = Depends(write_ctx),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if replay := replay_if_seen(db, ctx, payload):
+        return replay
+    sheet = cheat_sheets.set_options(db, ctx.user, target_id, payload, ctx.request_id)
+    return commit_with_response(
+        db, ctx, payload, 200, {"options": cheat_sheets.options(sheet), "revision": sheet.revision}
+    )
+
+
+@router.patch("/cheat-sheet-items/{item_id}")
+def cheat_sheet_item(
+    item_id: uuid.UUID,
+    payload: CheatSheetItemPatchIn,
+    ctx: WriteCtx = Depends(write_ctx),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    """Pin, hide, edit (for this sheet only) or remove a line; every change can be undone."""
+    if replay := replay_if_seen(db, ctx, payload):
+        return replay
+    body = cheat_sheets.change_item(db, ctx.user, item_id, payload, ctx.request_id)
+    return commit_with_response(db, ctx, payload, 200, body)

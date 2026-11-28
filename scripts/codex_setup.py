@@ -265,6 +265,11 @@ Use the RecallSpring tools for everything and pass this course_id to every tool 
 - Concept-to-Clarity (C2C), when I want to explain a concept in my own words: open_explanation_form, wait, then
   get_explanation and record_explanation_feedback (correct, missing, wrong, with section IDs you read). Not a grade;
   never rewrite my explanation or write one for me.
+- Cheat sheet, when I ask for one for a kolokvij or exam: get_cheat_sheet, read the sections of the concepts in
+  scope (start with without_lines) and my notes (get_notes), then write_cheat_sheet with short lines in the
+  language of the material: key points and formulas (LaTeX) only from the material with their section IDs, and
+  from my notes only what the material does not have, with the note ID. Never add anything the sources do not
+  contain. I choose the length and what is shown on the cheat sheet page; give me its link (web_path).
 - Explain first and open a form as the very last step of your message; write nothing after it. In Codex the form
   appears above your reply, so there: explain in one message without a form, ask me to write when I am ready, and
   open the form first in your next message with one short line after it at most.

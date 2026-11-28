@@ -289,6 +289,7 @@ def seed(api: Client, conn: Client, clock: Clock) -> dict[str, int]:
 
     counts = {"answers": 0, "summaries": 0}
     today = datetime.now(ZONE).date()
+    section_of: dict[str, str] = {}  # concept term -> its section, for the cheat sheet's references
 
     def iso(offset: int) -> str:
         return (today + timedelta(days=offset)).isoformat()
@@ -317,6 +318,7 @@ def seed(api: Client, conn: Client, clock: Clock) -> dict[str, int]:
                 {"term": term, "source_section_ids": [by_title[heading]]},
             )
             ids[term] = made["id"]
+            section_of[term] = by_title[heading]
         return ids
 
     def study(course: str, ids: list[str], title: str, text: str) -> None:
@@ -447,7 +449,7 @@ def seed(api: Client, conn: Client, clock: Clock) -> dict[str, int]:
         material(spa, "Grammar · Past tenses", SPANISH),
         {"Preterite vs imperfect": "Preterite and imperfect"},
     )
-    conn.post(
+    midterm = conn.post(
         "/targets",
         {
             "course_id": bio,
@@ -793,13 +795,44 @@ def seed(api: Client, conn: Client, clock: Clock) -> dict[str, int]:
 
     # ---- yesterday: a note of the learner's own
     clock.day(-1, 20)
-    api.post(
+    tutorial = api.post(
         "/notes",
         {
             "course_id": bio,
             "client_note_id": str(uuid.uuid4()),
             "title": "Questions for the tutorial",
-            "body": "- Why exactly 3 Na+ and 2 K+?\n- Does FADH2 give less ATP than NADH? Why?\n",
+            "body": "- Why exactly 3 Na+ and 2 K+?\n- Does FADH2 give less ATP than NADH? Why?\n"
+            "- Pump: three out, two in, one ATP spent.\n",
+        },
+    )
+
+    # ---- today: the cheat sheet for the midterm, written by the (simulated) assistant from the material
+    def line(term: str, text: str, formula: str | None = None) -> dict[str, Any]:
+        kind = "formula" if formula else "point"
+        item = {"concept_id": bio_ids[term], "kind": kind, "text": text, "evidence_refs": [section_of[term]]}
+        return item | ({"formula": formula} if formula else {})
+
+    conn.post(
+        f"/targets/{midterm['id']}/cheat-sheet/items",
+        {
+            "model_name": "demo (simulated)",
+            "items": [
+                line("Membrane structure", "Phospholipid bilayer with embedded proteins; hydrophobic tails inwards, so ions and large polar molecules need help (fluid mosaic model)."),
+                line("Passive transport", "Down the concentration gradient, no ATP. Facilitated diffusion uses channel or carrier proteins and is specific."),
+                line("Active transport", "Pumps move ions against their gradient using ATP; this keeps the membrane potential."),
+                line("Active transport", "Sodium-potassium pump, per cycle:", r"3\,\mathrm{Na^+}\ \text{out},\ 2\,\mathrm{K^+}\ \text{in}"),
+                {
+                    "concept_id": bio_ids["Active transport"],
+                    "kind": "note",
+                    "text": "Three out, two in, one ATP spent.",
+                    "note_id": tutorial["id"],
+                },
+                line("Glycolysis", "In the cytoplasm.", r"\mathrm{glucose} \to 2\,\mathrm{pyruvate} + 2\,\mathrm{ATP} + 2\,\mathrm{NADH}"),
+                line("Citric acid cycle", "Mitochondrial matrix: acetyl-CoA oxidised to CO2; per turn NADH, FADH2 and one ATP (or GTP)."),
+                line("Oxidative phosphorylation", "Electron transport chain pumps protons into the intermembrane space; ATP synthase uses the gradient. O2 is the final electron acceptor."),
+                line("Light reactions", "Thylakoid membranes: light drives water splitting, O2 release, ATP and NADPH."),
+                line("Calvin cycle", "Stroma: RuBisCO fixes CO2; ATP and NADPH from the light reactions reduce it to sugar."),
+            ],
         },
     )
     return counts

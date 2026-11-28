@@ -422,6 +422,9 @@ function TargetsTab({ targets, activeId, courseId }: { targets: Target[]; active
               <Link to={`/exams/${t.id}`} className="btn small">
                 Readiness
               </Link>
+              <Link to={`/exams/${t.id}/cheat-sheet`} className="btn small">
+                Cheat sheet
+              </Link>
               <button type="button" className="btn small" onClick={() => setEditing(t)}>
                 Edit
               </button>

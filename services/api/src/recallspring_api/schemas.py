@@ -1204,3 +1204,72 @@ class FocusSessionIn(BaseModel):
     planned_minutes: int = Field(ge=1, le=240)
     focused_seconds: int = Field(ge=60, le=14_400, description="Time in focus, pauses excluded")
     completed: bool = Field(description="False when the learner stopped the block early")
+
+
+# ---------------------------------------------------------------- cheat sheets (2026-11-28)
+
+
+class CheatSheetIncludeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    key_points: bool = True
+    notes: bool = True
+    mistakes: bool = False
+    review_first: bool = False
+    refs: bool = True
+
+
+class CheatSheetOptionsIn(BaseModel):
+    """The learner's choices for one cheat sheet. ``length``: none (no limit), one (one sheet) or max (at most
+    ``max_sheets``). A sheet is one side of A4 unless ``both_sides``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    length: Literal["none", "one", "max"] = "none"
+    max_sheets: int = Field(default=2, ge=1, le=20)
+    both_sides: bool = False
+    columns: int = Field(default=2, ge=1, le=3)
+    include: CheatSheetIncludeIn = Field(default_factory=CheatSheetIncludeIn)
+
+
+class CheatSheetItemIn(BaseModel):
+    """One line written by the assistant. point/formula: from the material, with the section IDs it comes from
+    (at least one, of this course). note: something from the learner's own note that the material does not have,
+    with the note's ID. Plain text; a formula in LaTeX (it is drawn, never run)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    concept_id: uuid.UUID
+    kind: Literal["point", "formula", "note"]
+    text: str = Field(min_length=1, max_length=400, description="Short, in the language of the material")
+    formula: str | None = Field(default=None, max_length=300, description="LaTeX, for kind formula")
+    evidence_refs: list[str] = Field(default_factory=list, max_length=6, description="Section IDs (point, formula)")
+    note_id: uuid.UUID | None = Field(default=None, description="The note it comes from (kind note)")
+
+    @field_validator("text", "formula")
+    @classmethod
+    def _strip(cls, v: str | None) -> str | None:
+        return v.strip() if isinstance(v, str) else v
+
+
+class CheatSheetWriteIn(BaseModel):
+    """Lines for the cheat sheet of one exam. For every concept named here, the assistant's earlier lines are
+    replaced (kept in the history); lines the learner pinned or edited stay."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[CheatSheetItemIn] = Field(min_length=1, max_length=120)
+    model_name: str | None = Field(default=None, max_length=120)
+
+
+class CheatSheetItemPatchIn(BaseModel):
+    """The learner's change to one line: pin, hide, edit for this sheet only (null edited_text goes back to the
+    original), or remove (soft delete, kept in the history)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    pinned: bool | None = None
+    hidden: bool | None = None
+    edited_text: str | None = Field(default=None, max_length=600)
+    revert_edit: bool = False
+    removed: bool | None = None

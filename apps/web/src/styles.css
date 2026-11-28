@@ -7345,3 +7345,167 @@ input.switch:focus-visible {
   margin-top: 8px;
   min-width: 0;
 }
+
+/* Cheat sheet (pages/CheatSheet.tsx, 2026-11-28): lines by material with the options beside them. */
+.cheat-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 20px;
+  align-items: start;
+}
+@media (max-width: 900px) {
+  .cheat-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.cheat-fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.cheat-fieldset legend {
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 6px;
+  padding: 0;
+}
+.cheat-group {
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 6px;
+  overflow-wrap: anywhere;
+}
+.cheat-lines,
+.cheat-lines ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.cheat-lines > li + li {
+  margin-top: 10px;
+}
+.cheat-term {
+  font-weight: 600;
+}
+.cheat-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+.cheat-line-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cheat-line.hidden-line .cheat-line-text {
+  opacity: 0.5;
+}
+.cheat-line > form {
+  flex: 1;
+}
+.cheat-actions {
+  display: inline-flex;
+  gap: 10px;
+  flex-shrink: 0;
+  font-size: 0.85rem;
+  align-self: flex-start;
+}
+.cheat-formula {
+  margin: 2px 0;
+}
+.cheat-mistake .cheat-line-text {
+  border-left: 3px solid var(--warning);
+  padding-left: 8px;
+}
+@media (max-width: 560px) {
+  .cheat-line {
+    flex-direction: column;
+    gap: 4px;
+  }
+}
+
+/* The printed sheet: measured off screen as one column at the real column width; the only thing printed. */
+.cs-print {
+  position: absolute;
+  left: -10000px;
+  top: 0;
+  visibility: hidden;
+  width: var(--cs-colw);
+  font: var(--cs-font) / 1.25 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: #000;
+  background: #fff;
+}
+.cs-print h2 {
+  font-size: 1em;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  margin: 0.5em 0 0.2em;
+  break-after: avoid;
+}
+.cs-print .cs-group:first-child h2 {
+  margin-top: 0;
+}
+.cs-print .cs-concept {
+  margin: 0 0 0.35em;
+  break-inside: avoid;
+}
+.cs-print .cs-ref,
+.cs-print .cs-left-out {
+  color: #555;
+  font-size: 0.85em;
+}
+.cs-print .cs-formula {
+  display: block;
+  margin: 0.1em 0 0.1em 0.6em;
+}
+.cs-print .cs-formula math.math-block {
+  text-align: left;
+  margin: 0;
+}
+/* the first line follows the concept's name; every further line starts on its own */
+.cs-print .cs-line + .cs-line {
+  display: block;
+}
+.cs-print .cs-mistake {
+  border-left: 2px solid #000;
+  padding-left: 0.4em;
+  margin-top: 0.15em;
+}
+.cs-print .cs-left-out {
+  margin: 0.5em 0 0;
+}
+@media print {
+  body:has(.cs-print) > :not(.cs-print) {
+    display: none !important;
+  }
+  body:has(.cs-print) {
+    background: #fff !important;
+  }
+  .cs-print {
+    position: static;
+    visibility: visible;
+    width: auto;
+    column-count: var(--cs-cols);
+    column-gap: var(--cs-gap);
+    column-fill: auto;
+    print-color-adjust: exact;
+  }
+}
+.cheat-check {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px;
+  align-items: start;
+}
+.cheat-check > input {
+  margin: 3px 0 0;
+}

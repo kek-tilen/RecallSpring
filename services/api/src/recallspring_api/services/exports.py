@@ -6,6 +6,7 @@ The worker builds a ZIP under ``storage_dir/exports/<user id>/<export id>.zip`` 
       README.txt
       <course>/material/<the learner's folders>/<file as uploaded>
       <course>/notes/<date> <title>.md        (the note's text exactly as saved)
+      <course>/cheat sheets/<exam>.md         (with notes: each exam's cheat sheet, as on its page)
       <course>/answers.csv                    (one row per answer, grade in force)
       answers.json                            (every answer with its question, sources and all assessments)
 
@@ -43,6 +44,8 @@ from ..learning.grading import GRADE_NAMES
 from ..models import (
     Assessment,
     Attempt,
+    CheatSheet,
+    CheatSheetItem,
     Concept,
     Course,
     Export,
@@ -51,9 +54,10 @@ from ..models import (
     QuestionConcept,
     Source,
     SourceFolder,
+    StudyTarget,
     User,
 )
-from . import assistants
+from . import assistants, cheat_sheets
 from .events import audit
 from .reviews import effective_assessment
 
@@ -128,6 +132,33 @@ def _courses(db: Session, user: User, course_ids: list[uuid.UUID] | None = None)
     if course_ids is not None:
         query = query.where(Course.id.in_(course_ids))
     return list(db.scalars(query.order_by(Course.title)))
+
+
+def _cheat_sheets(
+    db: Session, user: User, course_ids: list[uuid.UUID], now: datetime
+) -> list[tuple[uuid.UUID, str, str]]:
+    """(course, exam name, Markdown) for every exam with a cheat sheet that has lines (2026-11-28)."""
+    rows = db.execute(
+        select(StudyTarget.id, StudyTarget.course_id, StudyTarget.name)
+        .join(CheatSheet, CheatSheet.target_id == StudyTarget.id)
+        .where(
+            CheatSheet.user_id == user.id,
+            StudyTarget.course_id.in_(course_ids),
+            StudyTarget.deleted_at.is_(None),
+            select(CheatSheetItem.id)
+            .where(CheatSheetItem.sheet_id == CheatSheet.id, CheatSheetItem.deleted_at.is_(None))
+            .exists(),
+        )
+        .order_by(StudyTarget.due_date)
+    ).all()
+    out = []
+    for target_id, course_id, name in rows:
+        try:
+            full = cheat_sheets.view(db, user, target_id, now)
+        except ApiError:
+            continue
+        out.append((course_id, name, cheat_sheets.markdown(full)))
+    return out
 
 
 def _sources(db: Session, user: User, course_ids: list[uuid.UUID]) -> list[Source]:
@@ -360,6 +391,7 @@ def _readme(user: User, now: datetime, zone: ZoneInfo, options: dict[str, Any]) 
         parts.append("  <course>/material/   your files as you uploaded them, in your own folders")
     if options.get("notes"):
         parts.append("  <course>/notes/      your notes as Markdown (.md), exactly as saved; named by date and title")
+        parts.append("  <course>/cheat sheets/  each exam's cheat sheet as Markdown, with your choices on its page")
     if options.get("answers"):
         parts.append("  <course>/answers.csv one row per answer with the grade in force (opens in a spreadsheet)")
         parts.append("  answers.json         every answer with its question, sources and every assessment")
@@ -590,6 +622,7 @@ def _build(export_id: uuid.UUID) -> None:
         now = clock.now()
         sources = _sources(db, user, course_ids) if options.get("material") else []
         notes = _notes(db, user, course_ids) if options.get("notes") else []
+        sheets = _cheat_sheets(db, user, course_ids, now) if options.get("notes") else []
         csv_rows, full = _answer_rows(db, user, courses, zone) if options.get("answers") else ({}, [])
         folders = _folder_paths(db, user, course_ids) if sources else {}
         readme = _readme(user, now, zone, options)
@@ -602,7 +635,7 @@ def _build(export_id: uuid.UUID) -> None:
     course_dir: dict[uuid.UUID, str] = {}
     for c in courses:
         course_dir[c.id] = names.take(root, safe_name(c.title, "course"))
-    total = len(material) + len(note_rows) + (len(csv_rows) + 1 if options.get("answers") else 0)
+    total = len(material) + len(note_rows) + len(sheets) + (len(csv_rows) + 1 if options.get("answers") else 0)
     done, last_tick = 0, time.monotonic()
 
     def tick() -> None:
@@ -615,7 +648,7 @@ def _build(export_id: uuid.UUID) -> None:
 
     target.parent.mkdir(parents=True, exist_ok=True)
     part = target.with_suffix(".part")
-    counts = {"files": 0, "notes": 0, "answers": len(full)}
+    counts = {"files": 0, "notes": 0, "cheat_sheets": 0, "answers": len(full)}
     with zipfile.ZipFile(part, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as zf:
         zf.writestr(f"{root}/README.txt", readme)
         for course_id, folder_id, filename, key, kind in material:
@@ -631,6 +664,10 @@ def _build(export_id: uuid.UUID) -> None:
             label = f"{_local(saved_at, zone, '%Y-%m-%d')} {safe_name(title, 'note', 100)}"
             zf.writestr(names.take(f"{course_dir[course_id]}/notes", f"{label}.md"), body)
             counts["notes"] += 1
+            tick()
+        for course_id, name, body in sheets:
+            zf.writestr(names.take(f"{course_dir[course_id]}/cheat sheets", f"{safe_name(name, 'exam', 100)}.md"), body)
+            counts["cheat_sheets"] += 1
             tick()
         if options.get("answers"):
             for course_id, rows in csv_rows.items():

@@ -259,7 +259,7 @@ Settings → Data & backups → *Export* makes a ZIP of one learner's own record
 (as uploaded, in the learner's folders), notes as Markdown (the body exactly as saved), and answers and grades as
 `answers.csv` (UTF-8 with BOM, the grade in force with `overridden`) and `answers.json` (every assessment, the
 grade in force marked), with a README that says AI grades are not a validated test score. All courses or a choice,
-and any of the three parts.
+and any of the three parts. With notes, each exam's cheat sheet as Markdown (2026-11-28).
 
 - Made by the worker (`make_export` job), no model calls, one at a time per learner, only that learner's rows (never
   another learner's, the audit log, tokens or settings). Refused when there is not enough disk space (507).
@@ -323,6 +323,26 @@ RecallSpring keeps working from its own copy.
   is refused while a learner has Dropbox connected, so disconnect first); migration 0040 only adds the two tables
   (`alembic downgrade 0039` drops them); the files in Drive and the
   token files are untouched by a downgrade, so disconnect first.
+
+### Cheat sheets (`services/cheat_sheets.py`, migration 0044, 2026-11-28)
+
+One printable sheet per exam: key points and formulas from the material and what the learner's notes add, written
+by the assistant only when the learner asks (`write_cheat_sheet`); nothing is generated in the background.
+
+- **Sources:** every point or formula names sections of the exam's course, every note line a live note of that
+  course; lines without one are refused. Text and LaTeX are stored as data and drawn by the page (formulas through
+  the app's MathML renderer); nothing the model sends is run as HTML, CSS or script.
+- **The learner's changes:** pin, hide, edit for this sheet only (`edited_text`; the original line, the note and the
+  material stay as they were) and remove (soft delete, with Undo). A new write replaces only the assistant's own
+  unpinned, unedited lines. History: `cheat_sheet.written`, `cheat_sheet.options_changed`, `cheat_sheet.line_changed`.
+- **Print:** the page prints only the sheet (A4, one header line with the course, exam and date, page numbers; no
+  logo or watermark). The `@page` rule is a constructed stylesheet while the page is open, because the
+  Content-Security-Policy allows no `<style>` elements. Fitting a length is done in the browser: 9 pt down to 7 pt,
+  then the strongest concepts are left out (never one with a pinned line), and the page lists them.
+- **Export:** with notes, `<course>/cheat sheets/<exam>.md`.
+- Rollback: migration 0044 only adds `cheat_sheets` and `cheat_sheet_items`; `alembic downgrade 0043` drops them and
+  every cheat sheet with them, so export first if they should be kept. The app before this change does not read the
+  tables.
 
 ### FSRS-6 shadow report (ADR-014 §5)
 

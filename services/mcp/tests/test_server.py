@@ -971,3 +971,24 @@ async def test_the_forms_offer_unsure_once_there_is_an_answer(api: FakeApi) -> N
         html = form_html(name)
         assert ">Unsure<" in html or '"Unsure"' in html
         assert "unsure" in html and "I don't know" in html
+
+
+async def test_cheat_sheet_tools(api: FakeApi) -> None:
+    # 2026-11-28: cheat sheet lines come from the material (section IDs) or what the learner's notes add (note ID)
+    api.route("GET", "/targets/t1/cheat-sheet", 200, {"concepts": [], "without_lines": ["Entropy"]})
+    api.route(
+        "POST", "/targets/t1/cheat-sheet/items", 201, {"saved": 1, "rejected": [], "web_path": "/exams/t1/cheat-sheet"}
+    )
+    item = {"concept_id": "c1", "kind": "point", "text": "H = 0 for a pure state", "evidence_refs": ["s1"]}
+    async with Client(mcp) as client:
+        tools = {t.name: t for t in (await client.list_tools()).tools}
+        await client.call_tool("get_cheat_sheet", {"target_id": "t1"})
+        await client.call_tool("write_cheat_sheet", {"target_id": "t1", "items": [item]})
+        instructions = client.instructions or ""
+    paths = [(r.method, r.url.path.removeprefix("/api/v1/connector")) for r in api.requests]
+    assert paths == [("GET", "/targets/t1/cheat-sheet"), ("POST", "/targets/t1/cheat-sheet/items")]
+    assert json.loads(api.requests[1].content)["items"] == [item]
+    assert tools["get_cheat_sheet"].annotations.read_only_hint
+    assert not tools["write_cheat_sheet"].annotations.destructive_hint
+    assert "CHEAT SHEET:" in instructions and "material does not have" in instructions
+    assert "Never add anything the sources do not contain" in instructions

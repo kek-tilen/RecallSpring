@@ -79,7 +79,12 @@ def test_export_holds_material_notes_and_answers(owner_api: Api) -> None:
     assert current["state"] == "queued"
     run_pending()
     current = owner_api.get("/exports").json()["current"]
-    assert current["state"] == "ready" and current["counts"] == {"files": 2, "notes": 1, "answers": 2}
+    assert current["state"] == "ready" and current["counts"] == {
+        "files": 2,
+        "notes": 1,
+        "cheat_sheets": 0,
+        "answers": 2,
+    }
     waiting = owner_api.get("/dashboard").json()["attention"]
     assert any(a["kind"] == "export" and a["title"] == "Your export is ready" for a in waiting)
 

@@ -18,6 +18,7 @@ import { ImportPage } from "./pages/Import";
 import { CourseLibraryPage, LibraryPage, SourcePage } from "./pages/Library";
 import { LoginPage } from "./pages/Login";
 import { NotePage, NotesPage } from "./pages/Notes";
+import { CheatSheetPage } from "./pages/CheatSheet";
 import { ReadinessPage } from "./pages/Readiness";
 import { ReviewPage } from "./pages/Review";
 import { ReviewRunPage } from "./pages/ReviewRun";
@@ -68,6 +69,7 @@ export const router = createBrowserRouter([
           { path: "courses/:courseId", element: <CoursePage /> },
           { path: "exams", element: <ExamsPage /> },
           { path: "exams/:targetId", element: <ReadinessPage /> },
+          { path: "exams/:targetId/cheat-sheet", element: <CheatSheetPage /> },
           { path: "week", element: <WeekPage /> },
           { path: "concepts/:conceptId", element: <ConceptPage /> },
           { path: "review", element: <ReviewPage /> },

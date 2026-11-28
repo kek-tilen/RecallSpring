@@ -1158,7 +1158,7 @@ export interface ExportItem {
   destination: "download" | "drive";
   options: { course_ids: string[] | null; material: boolean; notes: boolean; answers: boolean };
   progress: { done_files: number; total_files: number } | null;
-  counts: { files: number; notes: number; answers: number } | null;
+  counts: { files: number; notes: number; cheat_sheets?: number; answers: number } | null;
   byte_size: number | null;
   file_name: string | null;
   error: string | null;
@@ -1204,4 +1204,65 @@ export interface DriveView {
     can_choose: boolean;
     suggestions: FolderSuggestion[];
   };
+}
+
+// ---------------------------------------------------------------- cheat sheets (2026-11-28)
+
+export type CheatSheetLength = "none" | "one" | "max";
+
+export interface CheatSheetOptions {
+  length: CheatSheetLength;
+  max_sheets: number;
+  both_sides: boolean;
+  columns: number;
+  include: { key_points: boolean; notes: boolean; mistakes: boolean; review_first: boolean; refs: boolean };
+}
+
+export interface CheatSheetRef {
+  section_id: string;
+  source_id: string;
+  filename: string;
+  page: number | null;
+  label: string;
+}
+
+export interface CheatSheetItem {
+  id: string;
+  concept_id: string;
+  kind: "point" | "formula" | "note";
+  text: string;
+  original_text: string | null;
+  formula: string | null;
+  refs: CheatSheetRef[];
+  note: { id: string; title: string; saved_at: string; deleted: boolean; changed_since: boolean } | null;
+  pinned: boolean;
+  hidden: boolean;
+  edited: boolean;
+  carried_over: boolean;
+  provider: string | null;
+  model: string | null;
+  updated_at: string | null;
+  removed?: boolean;
+}
+
+export interface CheatSheetConcept {
+  id: string;
+  term: string;
+  state: ReadinessState;
+  /** 0 = the strongest concept, left out first when the sheet has to fit. */
+  drop_rank: number;
+  items: CheatSheetItem[];
+}
+
+export interface CheatSheet {
+  id: string;
+  revision: number;
+  updated_at: string | null;
+  target: ExamReadiness["target"];
+  options: CheatSheetOptions;
+  groups: { title: string; pages: string | null; concepts: CheatSheetConcept[] }[];
+  mistakes: { concept_id: string; term: string; attempt_id: string; grade: number; gaps: string[]; answered_at: string; question: string }[];
+  review_first: { concept_id: string; term: string; reason: string }[];
+  counts: { concepts: number; points: number; notes: number; hidden: number; mistakes: number; without_lines: number };
+  prompt: string;
 }

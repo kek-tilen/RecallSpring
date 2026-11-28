@@ -230,7 +230,11 @@ export function ReadinessPage() {
                   { to: "/exams", label: "Exams" },
                   { to: `/courses/${t.course.id}?tab=targets`, label: t.course.title },
                 ]}
-              />
+              >
+                <Link to={`/exams/${t.id}/cheat-sheet`} className="btn">
+                  Cheat sheet
+                </Link>
+              </PageHead>
               <div className="grid cols-2" style={{ alignItems: "start" }}>
                 <div className="stack" style={{ gap: 20 }}>
                   <Card title="Where you stand" meta={plural(s.concepts, "concept") + " in scope"}>

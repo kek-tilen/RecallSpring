@@ -50,6 +50,7 @@ from ..schemas import (
     AssessmentBatchIn,
     AvailabilityIn,
     ChatNoteIn,
+    CheatSheetWriteIn,
     ConnectorAssessmentIn,
     ConnectorAttemptIn,
     ConnectorConceptsIn,
@@ -88,6 +89,7 @@ from ..schemas import (
 from ..services import (
     assistants,
     bloom,
+    cheat_sheets,
     check_first,
     explanation_pace,
     focus,
@@ -1608,3 +1610,40 @@ def source_visual(
         ],
         "skipped": [{"label": s.label, "reason": s.reason, "message": SKIP_REASONS[s.reason]} for s in result.skipped],
     }
+
+
+# ---------------------------------------------------------------- cheat sheets (2026-11-28)
+
+
+@router.get("/targets/{target_id}/cheat-sheet")
+def get_cheat_sheet(
+    target_id: uuid.UUID, ctx: Ctx = Depends(connector_ctx), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """The exam's cheat sheet: the learner's options, the lines so far per concept, and the in-scope concepts
+    that have none yet. Made on first read (starting from the course's other sheets)."""
+    if cheat_sheets.ensure(db, ctx.user, target_id):
+        db.commit()
+    return cheat_sheets.compact(cheat_sheets.view(db, ctx.user, target_id, clock.now()))
+
+
+@router.post("/targets/{target_id}/cheat-sheet/items", status_code=201)
+def write_cheat_sheet(
+    target_id: uuid.UUID,
+    payload: CheatSheetWriteIn,
+    ctx: WriteCtx = Depends(connector_write_ctx),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    """Lines written by the assistant from the material (with section IDs) or the learner's notes (with the note
+    ID). Lines without a valid source are refused one by one; pinned and edited lines stay."""
+    if replay := replay_if_seen(db, ctx, payload):
+        return replay
+    body = cheat_sheets.write(
+        db,
+        ctx.user,
+        target_id,
+        payload,
+        client=ctx.client,
+        model=ctx.model or payload.model_name,
+        request_id=ctx.request_id,
+    )
+    return commit_with_response(db, ctx, payload, 201, body)

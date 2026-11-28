@@ -189,6 +189,14 @@ Start of every study session in a course:
    corrections exactly. Then save_chat_note, only after they confirm; concept_ids only when it is their summary of
    the chunk you just taught (those concepts become studied). The note is marked as transcribed by you. Offer the
    Library (or import_file, when the photo is a file on this computer) to keep the original.
+   CHEAT SHEET: when the learner asks for a cheat sheet for a kolokvij or exam ("Make my cheat sheet for ..."),
+   get_cheat_sheet (target_id). For the concepts in scope (start with without_lines) read their sections
+   (get_course_outline, get_source_section) and the learner's notes (get_notes), then write_cheat_sheet: short
+   lines in the language of the material. point and formula (LaTeX) only from the material, each with the section
+   IDs it comes from; note only for something useful from the learner's notes that the material does not have,
+   with the note ID. Never add anything the sources do not contain. Several calls are fine (at most 120 lines
+   each). The learner picks the length, the columns and what is shown on the cheat sheet page, and pins, edits or
+   hides lines there: lines they pinned or edited stay. When done, give them the link (web_path).
 6. End with record_session_summary. Update the target when the learner reports a result (update_study_target).
 
 When a reply gives feedback on the learner's work but nothing was saved to RecallSpring, say so in one line:
@@ -647,6 +655,14 @@ async def get_exam_readiness(target_id: str | None = None, course_id: str | None
 
 
 @mcp.tool(annotations=READ)
+async def get_cheat_sheet(target_id: str) -> str:
+    """The cheat sheet of one kolokvij or exam (target_id from get_study_context): the learner's options, the lines
+    so far per concept in scope (with their source; pinned or edited lines are the learner's) and without_lines, the
+    concepts that have none yet. A final exam's sheet starts with the lines of the course's other sheets."""
+    return as_json(await get_client().get(f"/targets/{target_id}/cheat-sheet"))
+
+
+@mcp.tool(annotations=READ)
 async def get_plan_rationale(target_id: str) -> str:
     """Why this plan for one kolokvij or exam (target_id from get_study_context), computed by RecallSpring without a
     model: the exam analysis and whether the learner confirmed it, its topics by points with their concepts and
@@ -918,6 +934,18 @@ async def save_chat_note(
         "client_request_id": client_request_id,
     }
     return as_json(await get_client().post("/notes", payload, idempotency_key=client_request_id))
+
+
+@mcp.tool(annotations=APPEND)
+async def write_cheat_sheet(target_id: str, items: list[dict[str, Any]], model_name: str | None = None) -> str:
+    """Write lines for the cheat sheet of one kolokvij or exam (1-120 per call). Each item: concept_id (in the
+    target's scope), kind ("point" = a key point, "formula" = with formula in LaTeX, "note" = from the learner's
+    note), text (short, in the language of the material, at most 400 characters), evidence_refs (section IDs you
+    read, for point and formula) or note_id (for note: only what the material does not have). Your earlier lines
+    for the same concepts are replaced; the learner's pinned or edited lines stay. Lines without a valid source are
+    refused one by one (rejected, with the reason). Returns web_path, the cheat sheet page."""
+    payload = {"items": items, "model_name": model_name}
+    return as_json(await get_client().post(f"/targets/{target_id}/cheat-sheet/items", payload))
 
 
 @mcp.tool(annotations=READ)
