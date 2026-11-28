@@ -158,8 +158,8 @@ moves with the database: an assistant that used it keeps working once it points 
   address.
 - **Codex and Antigravity**: the connector at `https://study.example.org/mcp` with a token
   ([remote-connector.md](remote-connector.md)).
-- **Claude** (Desktop, claude.ai, phone): the same address, and `RS_REMOTE_FROM_INTERNET=true` in `.env`, because
-  Claude connects from Anthropic's cloud.
+- **Claude** (Desktop, claude.ai, phone): not yet. Claude connects from Anthropic's cloud and needs its own sign-in
+  (OAuth) to the connector, which RecallSpring does not offer yet ([remote-connector.md](remote-connector.md)).
 - **Sign in with ChatGPT**: not from a server. OpenAI sends the sign-in back to `http://127.0.0.1` on the computer
   that runs RecallSpring.
 
@@ -172,4 +172,4 @@ Tested on a real server the same day: Rocky Linux 10.1 (SELinux enforcing, firew
 WireGuard address, nginx 1.24 on Ubuntu 24.04 as the proxy with a Let's Encrypt certificate (certbot webroot,
 renewal dry run), the web app and a phone install of it, a backup moved from a Windows computer and restored, and
 Codex with the remote connector (a question answered and graded). Not reachable on the server's home network
-address. Not tested yet: Docker with SELinux support turned on, and Claude through the remote connector.
+address. Not tested yet: Docker with SELinux support turned on.

@@ -119,14 +119,19 @@ describe("Settings → Assistants", () => {
     expect(await screen.findByText(/Connected: Codex reached RecallSpring/, {}, { timeout: 4500 })).toBeTruthy(); // polled every 3 s
   });
 
-  it("says Claude needs a public address to connect from another computer", () => {
+  it("says Claude cannot connect from another computer or its phone app yet, even with a public address", () => {
     api();
     const s: AssistantsStatus = { items: items([]), in_use: "claude", chosen: "claude" };
-    wrap(<AssistantsPanel s={s} c={connector({ remote_url: "https://study.example.org/mcp", remote_from_internet: false })} />);
-    fireEvent.click(screen.getByRole("button", { name: "Set up Claude Desktop" }));
-    fireEvent.click(screen.getByRole("button", { name: "From another computer" }));
-    expect(screen.getByText(/has no public address, so Claude cannot reach it/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Make a token for Claude Desktop" })).toBeNull();
+    for (const remote_from_internet of [false, true]) {
+      const { unmount } = wrap(
+        <AssistantsPanel s={s} c={connector({ remote_url: "https://study.example.org/mcp", remote_from_internet })} />,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Set up Claude Desktop" }));
+      fireEvent.click(screen.getByRole("button", { name: "From another computer" }));
+      expect(screen.getByText(/Not yet: Claude cannot connect to RecallSpring from another computer/)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Make a token for Claude Desktop" })).toBeNull();
+      unmount();
+    }
   });
 
   it("asks before unticking a connected assistant, and can disconnect it too", async () => {

@@ -81,10 +81,11 @@ Settings › Assistants › the assistant › Set up (or Manage › Set up again
    **Antigravity:** add `"recallspring": {"serverUrl": "https://study.example.org/mcp", "headers": {"Authorization":
    "Bearer <the token>"}}` under `mcpServers` in `~/.gemini/config/mcp_config.json`, then restart Antigravity.
 
-   **Claude** (only with `RS_REMOTE_FROM_INTERNET=true`): Settings › Connectors › Add custom connector, the URL, no
-   sign in, and the request header `x-api-key` (pick it from Claude's list of approved names; Authorization is kept
-   for Claude's own sign-in and cannot be chosen) with the token as its value. A free Claude plan allows one custom
-   connector.
+   **Claude: not yet.** Claude Desktop, claude.ai and the Claude phone app connect from Anthropic's cloud and, when
+   they get a 401, start their own sign-in (OAuth), which RecallSpring does not offer yet; it is planned. Tried on
+   2026-11-29: Claude keeps the `Authorization` header for that sign-in, and a connector with the token in
+   `x-api-key` (which `/mcp` accepts) still ended in "Couldn't sign in". Settings shows "Not yet" for Claude.
+   Claude Desktop works with the local connector when RecallSpring runs on the same computer.
 3. **Check connection** waits for the assistant's first request (the token's "last used" time) and then says
    Connected.
 

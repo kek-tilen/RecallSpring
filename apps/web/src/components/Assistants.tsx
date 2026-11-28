@@ -106,17 +106,15 @@ export function RemoteSteps({ client, c }: { client: AssistantClient; c: Connect
     return () => window.clearTimeout(timer);
   }, [since, reached]);
 
-  if (client === "claude" && !c.remote_from_internet) {
+  if (client === "claude") {
+    // Tried 2026-11-29: Claude's custom connectors start their own sign-in (OAuth), which RecallSpring does not offer yet.
     return (
       <div className="stack small" style={{ gap: 6 }}>
         <div className="notice small">
-          This RecallSpring has no public address, so Claude cannot reach it from another computer. Codex and Antigravity can.
+          Not yet: Claude cannot connect to RecallSpring from another computer or the Claude phone app. It asks for its own sign-in, which
+          RecallSpring does not offer yet; it is planned. Codex and Antigravity can connect from another computer.
         </div>
-        <span className="tiny muted">
-          Claude Desktop, claude.ai and the Claude phone app connect from Anthropic&apos;s cloud, not from your computer, so the address must be
-          reachable from the internet over HTTPS (port 443). That is a server setting and a step on the proxy (docs/remote-connector.md). Until
-          then, Claude works when RecallSpring runs on the same computer.
-        </span>
+        <span className="tiny muted">Claude Desktop works when RecallSpring runs on the same computer.</span>
       </div>
     );
   }
@@ -186,25 +184,6 @@ export function RemoteSteps({ client, c }: { client: AssistantClient; c: Connect
               <CopyButton text={antigravityConfig} label="Copy settings" />
             </div>
           )}
-        </li>
-      )}
-      {client === "claude" && (
-        <li className="stack" style={{ gap: 4 }}>
-          <span>In Claude: Settings › Connectors › Add custom connector.</span>
-          <dl className="kv small">
-            <dt>URL</dt>
-            <dd>
-              <code>{url}</code> <CopyButton text={url} label="Copy address" />
-            </dd>
-            <dt>Authentication</dt>
-            <dd>No sign in</dd>
-            <dt>Request header</dt>
-            <dd>
-              name <code>x-api-key</code>, value <code>{shown}</code>
-            </dd>
-          </dl>
-          <span className="tiny muted">Claude keeps the Authorization header for its own sign-in, so pick x-api-key from its list.</span>
-          <span className="tiny muted">Works in Claude on your phone too. A free Claude plan allows one custom connector.</span>
         </li>
       )}
       <li className="stack" style={{ gap: 4 }}>
