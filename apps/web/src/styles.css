@@ -5602,25 +5602,125 @@ details.c2c-version > summary {
 }
 
 .review-days {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  height: 52px;
+  max-width: 280px;
+  border-bottom: 1px solid var(--border);
+}
+
+/* each day is a button: a tip on hover or focus, and a click opens that day's fold (2026-11-28) */
+.review-day {
+  position: relative;
+  flex: 1;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.review-day:disabled {
+  cursor: default;
+}
+
+.review-day-bar {
   display: block;
-  max-width: 100%;
-  height: auto;
+  width: 100%;
+  border-radius: 2px 2px 0 0;
+  background: var(--border);
 }
 
-.review-days rect.on {
-  fill: var(--ramp-1);
+.review-day.on .review-day-bar {
+  background: var(--ramp-1);
 }
 
-.review-days rect.today {
-  fill: var(--primary);
+.review-day.today .review-day-bar {
+  background: var(--primary);
 }
 
-.review-days rect.off {
-  fill: var(--border);
+.review-day:hover:not(:disabled) .review-day-bar,
+.review-day:focus-visible .review-day-bar {
+  background: var(--ramp-2);
 }
 
-.review-days line.base {
-  stroke: var(--border);
+.review-day-tip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  width: max-content;
+  max-width: 240px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 0.75rem;
+  line-height: 1.35;
+  text-align: left;
+  pointer-events: none;
+}
+
+.review-day-tip.start {
+  left: 0;
+  transform: none;
+}
+
+.review-day-tip.end {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
+.review-next-filter select {
+  font: inherit;
+  margin-bottom: 8px;
+}
+
+.review-next-days {
+  display: grid;
+  gap: 2px;
+}
+
+.review-next-day {
+  border-top: 1px solid var(--border);
+}
+
+.review-next-day > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  cursor: pointer;
+}
+
+.review-next-day-name {
+  font-weight: 600;
+}
+
+.review-next-day-dots {
+  display: inline-flex;
+  gap: 3px;
+  flex: 1;
+}
+
+.review-next-list {
+  margin: 0 0 8px;
+}
+
+.review-next-list li {
+  padding: 6px 0;
+}
+
+.review-next-term {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 @media (max-width: 860px) {

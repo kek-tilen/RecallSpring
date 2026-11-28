@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router";
 import { get, request } from "../api";
 import { Async, Empty, ErrorNote, PageHead } from "../components/ui";
-import { dateLabel, daysFromToday, plural, relativeDay, timeOnly } from "../format";
+import { dateLabel, daysFromToday, nextDays, plural, relativeDay, shortDay, timeOnly } from "../format";
 import { courseTitles, keys, useCourses, useReviews } from "../queries";
 import type { CourseColor, OpenReviewRun, ReviewItem } from "../types";
 import { CourseDot } from "../components/organise";
@@ -60,23 +60,166 @@ function Row({ item, course }: { item: ReviewItem; course: string }) {
   );
 }
 
-/** Reviews per day for the next 14 days (today = what is due now), as quiet bars. */
-function NextDays({ items }: { items: ReviewItem[] }) {
-  const counts = Array.from({ length: 14 }, () => 0);
-  for (const i of items) counts[i.is_due ? 0 : Math.min(13, Math.max(0, daysFromToday(i.due_at)))]! += 1;
-  const max = Math.max(1, ...counts);
-  const said = counts
-    .map((n, d) => (n ? `${d === 0 ? "today" : d === 1 ? "tomorrow" : `in ${d} days`} ${n}` : ""))
-    .filter(Boolean)
-    .join(", ");
+const DAYS = 14;
+const COURSE_STORE = "rs-review-next-course";
+
+function dayIndex(i: ReviewItem): number {
+  return i.is_due ? 0 : Math.min(DAYS - 1, Math.max(1, daysFromToday(i.due_at)));
+}
+
+function dayName(d: number, date: string): string {
+  return d === 0 ? "Today" : d === 1 ? "Tomorrow" : `${shortDay(date)} · in ${d} days`;
+}
+
+/** "Cell Biology 3, Organic Chemistry 1" for one day. */
+function perCourse(list: ReviewItem[], titles: Record<string, string>): string {
+  const n = new Map<string, number>();
+  for (const i of list) n.set(i.course_id, (n.get(i.course_id) ?? 0) + 1);
+  return [...n.entries()].map(([c, k]) => `${titles[c] ?? "Course"} ${k}`).join(", ");
+}
+
+/**
+ * Next 14 days (2026-11-28): bars per day with a tip on hover or focus (how many, by course), a course filter, and the
+ * concepts grouped by day in folds, Tomorrow open. Clicking a bar opens that day's fold.
+ */
+function NextDays({
+  items,
+  titles,
+  colors,
+}: {
+  items: ReviewItem[];
+  titles: Record<string, string>;
+  colors: Map<string, CourseColor | null>;
+}) {
+  const dates = nextDays(DAYS);
+  const inPlan = [...new Set(items.filter((i) => !i.is_due).map((i) => i.course_id))];
+  const [course, setCourseState] = useState<string>(() => {
+    try {
+      return localStorage.getItem(COURSE_STORE) ?? "all";
+    } catch {
+      return "all";
+    }
+  });
+  const chosen = course !== "all" && inPlan.includes(course) ? course : "all";
+  const setCourse = (c: string) => {
+    setCourseState(c);
+    try {
+      localStorage.setItem(COURSE_STORE, c);
+    } catch {
+      /* only a convenience */
+    }
+  };
+  const shown = items.filter((i) => chosen === "all" || i.course_id === chosen);
+  const byDay = Array.from({ length: DAYS }, () => [] as ReviewItem[]);
+  for (const i of shown) byDay[dayIndex(i)]!.push(i);
+  const firstDay = byDay.findIndex((list, d) => d > 0 && list.length > 0);
+  const [open, setOpen] = useState<Set<number>>(() => new Set([firstDay > 0 ? firstDay : 1]));
+  const [tip, setTip] = useState<number | null>(null);
+  const folds = useRef<Record<number, HTMLDetailsElement | null>>({});
+  const max = Math.max(1, ...byDay.map((l) => l.length));
+  const toggle = (d: number, on: boolean) =>
+    setOpen((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(d);
+      else next.delete(d);
+      return next;
+    });
+  const tipText = (d: number) => {
+    const list = byDay[d]!;
+    const head = `${d === 0 ? "Today" : d === 1 ? `Tomorrow, ${shortDay(dates[d]!)}` : shortDay(dates[d]!)}: ${
+      list.length ? plural(list.length, "review") : "no reviews"
+    }`;
+    return chosen === "all" && new Set(list.map((i) => i.course_id)).size > 1 ? `${head} (${perCourse(list, titles)})` : head;
+  };
+  const upcoming = byDay.slice(1).reduce((n, l) => n + l.length, 0);
   return (
-    <svg className="review-days" viewBox="0 0 280 56" width="280" height="56" role="img" aria-label={`Reviews in the next 14 days: ${said || "none"}`}>
-      {counts.map((n, d) => {
-        const h = n ? Math.max(4, Math.round((n / max) * 44)) : 2;
-        return <rect key={d} x={d * 20 + 3} y={48 - h} width="14" height={h} rx="2" className={d === 0 ? "today" : n ? "on" : "off"} />;
-      })}
-      <line x1="0" y1="48.5" x2="280" y2="48.5" className="base" />
-    </svg>
+    <>
+      {inPlan.length > 1 && (
+        <label className="review-next-filter small">
+          <span className="sr-only">Course</span>
+          <select value={chosen} onChange={(e) => setCourse(e.target.value)} aria-label="Show the next days for">
+            <option value="all">All courses</option>
+            {inPlan.map((c) => (
+              <option key={c} value={c}>
+                {titles[c] ?? "Course"}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <div className="review-days" role="group" aria-label="Reviews per day, the next 14 days">
+        {byDay.map((list, d) => {
+          const h = list.length ? Math.max(4, Math.round((list.length / max) * 44)) : 2;
+          return (
+            <button
+              key={d}
+              type="button"
+              className={`review-day${d === 0 ? " today" : list.length ? " on" : ""}`}
+              aria-label={tipText(d)}
+              disabled={list.length === 0}
+              onMouseEnter={() => setTip(d)}
+              onMouseLeave={() => setTip(null)}
+              onFocus={() => setTip(d)}
+              onBlur={() => setTip(null)}
+              onClick={() => {
+                if (d === 0) return;
+                toggle(d, true);
+                requestAnimationFrame(() => folds.current[d]?.scrollIntoView?.({ block: "nearest", behavior: "smooth" }));
+              }}
+            >
+              <span className="review-day-bar" style={{ height: h }} />
+              {tip === d && (
+                <span className={`review-day-tip${d < 3 ? " start" : d > DAYS - 4 ? " end" : ""}`} role="tooltip" aria-hidden="true">
+                  {tipText(d)}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+      <p className="tiny muted review-days-note">Today highlighted · point at a day to see how many · the dates follow your grades</p>
+      {upcoming === 0 ? (
+        <p className="small muted">Nothing else in the next 14 days.</p>
+      ) : (
+        <div className="review-next-days">
+          {byDay.map((list, d) =>
+            d === 0 || list.length === 0 ? null : (
+              <details
+                key={d}
+                ref={(el) => {
+                  folds.current[d] = el;
+                }}
+                className="review-next-day"
+                open={open.has(d)}
+                onToggle={(e) => toggle(d, (e.currentTarget as HTMLDetailsElement).open)}
+              >
+                <summary>
+                  <span className="review-next-day-name">{dayName(d, dates[d]!)}</span>
+                  <span className="review-next-day-dots" aria-hidden="true">
+                    {[...new Set(list.map((i) => i.course_id))].map((c) => (
+                      <CourseDot key={c} color={colors.get(c)} />
+                    ))}
+                  </span>
+                  <span className="muted small">{list.length}</span>
+                </summary>
+                <ul className="list review-next-list">
+                  {list.map((i) => (
+                    <li key={i.concept_id}>
+                      <div className="review-next-term">
+                        <CourseDot color={colors.get(i.course_id)} />
+                        <Link to={`/concepts/${i.concept_id}`}>{i.term}</Link>
+                        {chosen === "all" && <span className="muted small"> · {titles[i.course_id] ?? ""}</span>}
+                      </div>
+                      {i.due_reason.message && <div className="small muted">{i.due_reason.message}</div>}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ),
+          )}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -193,17 +336,7 @@ export function ReviewPage() {
                     <h2 id="review-next-title" className="review-h">
                       Next 14 days
                     </h2>
-                    <NextDays items={data.items} />
-                    <p className="tiny muted review-days-note">Today highlighted · the dates follow your grades</p>
-                    {upcoming.length === 0 ? (
-                      <p className="small muted">Nothing else in the next 14 days.</p>
-                    ) : (
-                      <ul className="list">
-                        {upcoming.map((i) => (
-                          <Row key={i.concept_id} item={i} course={titles[i.course_id] ?? ""} />
-                        ))}
-                      </ul>
-                    )}
+                    <NextDays items={data.items} titles={titles} colors={colors} />
                     <WaitingForGrade />
                   </section>
                 </div>
