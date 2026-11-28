@@ -68,6 +68,16 @@ def test_two_closed_answers_make_one_green_and_a_guess_counts_nothing(
     assert three["check"]["last"]["greens"] == 1 and three["practice"]["next_level"] == 3
 
 
+def test_i_dont_know_in_a_check_promises_no_review(conn: ConnectorApi) -> None:
+    """A check never moves the schedule, so its "I don't know" feedback must not promise a review the next day."""
+    cid, ids = course(conn, ["Unknown"])
+    qid, q = check(conn, cid, [mcq(ids["Unknown"])])
+    shown = submit(conn, qid, [{"question_id": q[0], "dont_know": True}])
+    feedback = shown["items"][0]["feedback"]
+    assert "does not change your review schedule" in feedback
+    assert "next day" not in feedback
+
+
 def test_known_concepts_get_rare_reviews_and_the_plan_puts_red_before_yellow(
     owner_api: Api, conn: ConnectorApi, frozen: FrozenClock
 ) -> None:

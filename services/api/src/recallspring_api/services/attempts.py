@@ -21,6 +21,11 @@ DONT_KNOW_FEEDBACK = (
     'You chose "I don\'t know". That is useful information: this concept will come back for a short review '
     "the next day. Re-read the related source section and explain it in your own words."
 )
+# Diagnostic checks and same-day retakes never move the schedule (quiz_filters), so the next-day promise is wrong there.
+DONT_KNOW_FEEDBACK_UNSCHEDULED = (
+    'You chose "I don\'t know". That is useful information. This simulation does not change your review schedule: '
+    "re-read the related source section and explain it in your own words."
+)
 
 
 def assessments_for(db: Session, attempt_id: uuid.UUID) -> list[Assessment]:
@@ -110,6 +115,7 @@ def create_attempt(
     photo_ids: list[uuid.UUID] | None = None,
     answer_seconds: int | None = None,
     unsure: bool = False,
+    counts_for_schedule: bool = True,
 ) -> Attempt:
     """Stage the attempt (and, for "I don't know", its deterministic assessment) in the current transaction."""
     now = clock.now()
@@ -162,7 +168,7 @@ def create_attempt(
                 "status": "final",
                 "grade": 0,
                 "confidence": "high",
-                "feedback": DONT_KNOW_FEEDBACK,
+                "feedback": DONT_KNOW_FEEDBACK if counts_for_schedule else DONT_KNOW_FEEDBACK_UNSCHEDULED,
             },
             evaluator_kind="deterministic",
             provider=None,

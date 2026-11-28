@@ -269,6 +269,7 @@ def submit(
             captured_via=captured_via,
             request_id=request_id,
             answer_seconds=_seconds(answer.get("answer_seconds")),
+            counts_for_schedule=quiz.mode != "diagnostic" and not quiz.same_day_practice,
         )
         attempt.quiz_id = quiz.id
         attempt.guessing = guessing

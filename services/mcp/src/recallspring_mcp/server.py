@@ -448,7 +448,7 @@ class QuizAnswerIn(BaseModel):
     answer_seconds: int | None = None  # measured by the form (ADR-014 §3)
 
 
-@apps.tool(resource_uri=QUIZ_URI, annotations=READ, title="Show kolokvij simulation")
+@apps.tool(resource_uri=QUIZ_URI, annotations=READ, title="Show exam simulation")
 async def open_quiz(quiz_id: str, ctx: Context | None = None) -> CallToolResult:
     """Show a simulation to the learner as a form inside the chat. Drafts are saved while they work; all answers
     are stored exactly on submit, before you see them, and you then get a message to grade the open answers.
@@ -616,8 +616,8 @@ apps.add_html_resource(
     QUIZ_URI,
     form_html("quiz_form.html"),
     name="quiz",
-    title="RecallSpring kolokvij simulation",
-    description="Answer a kolokvij simulation; drafts are saved and answers stored exactly before grading.",
+    title="RecallSpring exam simulation",
+    description="Answer an exam simulation; drafts are saved and answers stored exactly before grading.",
     prefers_border=True,
 )
 
