@@ -5662,6 +5662,33 @@ details.c2c-version > summary {
   font-weight: 600;
 }
 
+/* Grade one course at a time (2026-11-28), folded under the all-at-once button. */
+.waiting-courses {
+  justify-self: stretch;
+  margin-top: 6px;
+}
+
+.waiting-courses summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.waiting-courses ul {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.waiting-courses li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+}
+
 .review-run {
   max-width: 760px;
 }

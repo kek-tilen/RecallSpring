@@ -37,15 +37,19 @@ export function reviewMessage(course: { id: string; title: string }, review: Rev
 }
 
 /** Home's "Go through today's plan in…": the assistant plans today across all courses (no course_id). */
-/** Grade my answers in… (2026-11-27): the saved answers that wait for a grade, so the assistant grades them in one go. */
-export function gradeMessage(w: WaitingAnswers): string {
+/**
+ * Grade my answers in… (2026-11-27): the saved answers that wait for a grade, so the assistant grades them in one go.
+ * With ``course`` (2026-11-28), only that course's answers: the assistant grades just those.
+ */
+export function gradeMessage(w: WaitingAnswers, course?: string): string {
   const listed = w.items.slice(0, 20).map(
     (i) => `- ${i.course_title}: question_id ${i.question_id}, attempt_id ${i.attempt_id}${i.unsure ? " (marked unsure)" : ""}`,
   );
   const more = w.total > listed.length ? `\n…and ${w.total - listed.length} more (get_answers_to_grade lists them all).` : "";
   const n = w.total === 1 ? "1 saved answer waits" : `${w.total} saved answers wait`;
+  const where = course ? `my ${course} answers in RecallSpring` : "my answers in RecallSpring";
   return (
-    `Please grade my answers in RecallSpring: ${n} for a grade. For each, read it (get_attempt or get_answer) and grade ` +
+    `Please grade ${where}: ${n} for a grade. For each, read it (get_attempt or get_answer) and grade ` +
     `it by the grading scale with record_assessment or record_assessments.\n${listed.join("\n")}${more}`
   );
 }

@@ -272,6 +272,35 @@ describe("Review now (2026-11-27)", () => {
     expect(await screen.findByRole("region", { name: "2 answers waiting for a grade" })).toBeTruthy();
   });
 
+  it("grades all at once by default, and one course at a time when they come from several", async () => {
+    const two: WaitingAnswers = {
+      total: 3,
+      items: [
+        ...WAITING.items,
+        { attempt_id: "a3", question_id: "q3", course_id: "k2", course_title: "Organic Chemistry", quiz_id: null, prompt: "What?", unsure: false, submitted_at: "2026-11-27T09:00:00Z", self_grade: null },
+      ],
+    };
+    serve({ waiting: two });
+    show("/review");
+    const waiting = await screen.findByRole("region", { name: "3 answers waiting for a grade" });
+    expect(within(waiting).getByRole("button", { name: "Grade my answers in" })).toBeTruthy();
+    expect(within(waiting).getByText("Or one course at a time")).toBeTruthy();
+    expect(within(waiting).getByRole("button", { name: "Grade Cell Biology in" })).toBeTruthy();
+    expect(within(waiting).getByRole("button", { name: "Grade Organic Chemistry in" })).toBeTruthy();
+    // only that course's answers go into its message
+    const one = gradeMessage({ items: two.items.slice(2), total: 1 }, "Organic Chemistry");
+    expect(one).toMatch(/^Please grade my Organic Chemistry answers in RecallSpring: 1 saved answer waits for a grade\./);
+    expect(one).toContain("attempt_id a3");
+    expect(one).not.toContain("attempt_id a1");
+  });
+
+  it("offers no per-course choice when all answers are from one course", async () => {
+    serve({ waiting: WAITING });
+    show("/review");
+    const waiting = await screen.findByRole("region", { name: "2 answers waiting for a grade" });
+    expect(within(waiting).queryByText("Or one course at a time")).toBeNull();
+  });
+
   it("writes one grading message with the waiting answers", () => {
     const text = gradeMessage(WAITING);
     expect(text).toMatch(/^Please grade my answers in RecallSpring: 2 saved answers wait for a grade\./);
