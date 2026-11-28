@@ -1232,3 +1232,61 @@ class FocusSession(Base):
         CheckConstraint("focused_seconds BETWEEN 60 AND 14400", name="focused_seconds"),
         CheckConstraint("ended_at >= started_at", name="ended_after_start"),
     )
+
+
+# --------------------------------------------------------------------------- cheat sheets
+
+
+class CheatSheet(Base):
+    """One printable cheat sheet per exam (study target), 2026-11-28. ``options`` holds the learner's choices:
+    length (``none`` | ``one`` | ``max`` with ``max_sheets``), ``both_sides``, ``columns`` and which sections to
+    include. Your mistakes and Review first are computed when the sheet is read, never stored."""
+
+    __tablename__ = "cheat_sheets"
+
+    id: Mapped[uuid.UUID] = _pk()
+    user_id: Mapped[uuid.UUID] = _owner()
+    target_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("study_targets.id"), nullable=False, index=True)
+    options: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1", default=1)
+    created_at: Mapped[datetime] = _created()
+    updated_at: Mapped[datetime] = _updated()
+
+    __table_args__ = (UniqueConstraint("user_id", "target_id", name="uq_cheat_sheets_user_target"),)
+
+
+class CheatSheetItem(Base):
+    """One line of a cheat sheet. The assistant writes key points and formulas from the material (each cites at
+    least one section) and lines from the learner's notes (each names its note); the learner can pin, hide or edit a
+    line for the sheet only (``edited_text``; the original text and the note stay as they were). A line the
+    assistant replaces, or the learner removes, gets ``deleted_at`` and stays in the history."""
+
+    __tablename__ = "cheat_sheet_items"
+
+    id: Mapped[uuid.UUID] = _pk()
+    user_id: Mapped[uuid.UUID] = _owner()
+    sheet_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("cheat_sheets.id"), nullable=False, index=True)
+    concept_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("concepts.id"), nullable=False)
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)
+    pinned: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"), default=False)
+    hidden: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"), default=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    formula: Mapped[str | None] = mapped_column(Text)
+    evidence_refs: Mapped[list[Any]] = _json_list()  # section ids, checked against the concept's course
+    note_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("notes.id"))
+    note_revision: Mapped[int | None] = mapped_column(Integer)
+    provider: Mapped[str | None] = mapped_column(String(40))
+    model: Mapped[str | None] = mapped_column(String(120))
+    position: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0", default=0)
+    edited_text: Mapped[str | None] = mapped_column(Text)
+    copied_from_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("cheat_sheet_items.id"))
+    created_at: Mapped[datetime] = _created()
+    updated_at: Mapped[datetime] = _updated()
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        CheckConstraint("kind IN ('point','formula','note')", name="kind"),
+        CheckConstraint("(kind = 'note') = (note_id IS NOT NULL)", name="note_source"),
+        CheckConstraint("kind <> 'formula' OR formula IS NOT NULL", name="formula_present"),
+        Index("ix_cheat_sheet_items_sheet_live", "sheet_id", "deleted_at"),
+    )
