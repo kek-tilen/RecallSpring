@@ -133,6 +133,17 @@ ol.steps span { color: var(--muted); font-size: 16px; }
 .gallery figure { margin: 0; }
 .gallery img { display: block; width: 100%; height: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
 .gallery figcaption { color: var(--muted); font-size: 15px; margin-top: 8px; }
+.session { display: grid; gap: 24px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+.session .stack { display: grid; gap: 24px; }
+.session figure { margin: 0; }
+.session img { display: block; width: 100%; height: auto; border: 1px solid var(--border); border-radius: 12px; background: #fff; }
+.session figcaption { color: var(--muted); font-size: 15px; margin-top: 8px; }
+.session figcaption b, .gallery figcaption b { color: var(--ink); font-weight: 600; }
+.themes { display: grid; gap: 16px; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 16px; }
+.themes figure { margin: 0; }
+.themes img { display: block; width: 100%; height: auto; border: 1px solid var(--border); border-radius: 10px; }
+.themes figcaption { color: var(--muted); font-size: 14px; margin-top: 6px; }
+h3.row { font-size: 24px; margin: 48px 0 4px; }
 
 footer { border-top: 1px solid var(--border); padding: 32px 0 48px; color: var(--muted); font-size: 15px; }
 footer .wrap { display: flex; flex-wrap: wrap; gap: 12px 28px; justify-content: space-between; }
@@ -145,7 +156,8 @@ footer a { color: var(--muted); }
   .hero { padding-top: 48px; padding-bottom: 24px; }
   .lead { font-size: 18px; }
   section { padding: 48px 0; }
-  .gallery { grid-template-columns: 1fr; }
+  .gallery, .session { grid-template-columns: 1fr; }
+  .themes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .install { grid-template-columns: minmax(0, 1fr); }
 }
 </style>
@@ -158,6 +170,7 @@ footer a { color: var(--muted); }
     <nav class="links" aria-label="Main">
       <a class="hide-sm" href="#why">Why</a>
       <a class="hide-sm" href="#how">How it works</a>
+      <a class="hide-sm" href="#session">A session</a>
       <a href="#install">Install</a>
       <a href="https://github.com/kek-tilen/RecallSpring">GitHub</a>
     </nav>
@@ -209,6 +222,35 @@ footer a { color: var(--muted); }
     </div>
   </section>
 
+  <section id="session" class="alt">
+    <div class="wrap">
+      <h2>A study session</h2>
+      <p class="sub">You ask your assistant to study; it reads your plan from RecallSpring and teaches from your own
+        material. These are real screens from Codex with the demo courses.</p>
+      <div class="session">
+        <figure><a href="assets/screenshots/codex-visual.webp"><img src="assets/screenshots/codex-visual.webp" width="700" height="1060" loading="lazy" alt="Codex teaching the Calvin cycle: it says this is the one topic RecallSpring lists as unstudied for the midterm, explains it with an animated diagram and cites the lecture sections"></a><figcaption><b>Learn first.</b> The next unstudied topic, explained with a diagram and citations to your lecture.</figcaption></figure>
+        <div class="stack">
+          <figure><a href="assets/screenshots/codex-exam.webp"><img src="assets/screenshots/codex-exam.webp" width="800" height="430" loading="lazy" alt="A timed exam simulation inside the chat, with eight open questions; answers are saved as drafts while you write"></a><figcaption><b>Simulate the exam.</b> A timed simulation in the chat. Your answers are saved exactly, before the assistant sees them.</figcaption></figure>
+          <figure><a href="assets/screenshots/codex-graded.webp"><img src="assets/screenshots/codex-graded.webp" width="825" height="710" loading="lazy" alt="Codex reports the grades: three Solid, two Partial, three marked I don't know, with feedback for each and what to revisit first"></a><figcaption><b>Graded with reasons.</b> What was solid, what was missing, and where to start next.</figcaption></figure>
+        </div>
+      </div>
+      <p class="note">What an assistant can draw or run depends on the assistant and your plan with it. Grades are an
+        AI estimate you can challenge, not a validated score.</p>
+    </div>
+  </section>
+
+  <section id="records">
+    <div class="wrap">
+      <h2>Then it is all in RecallSpring</h2>
+      <p class="sub">The chat ends; the record stays. Every answer is kept with its grade and feedback, and your reviews
+        are planned from them, with or without an assistant.</p>
+      <div class="gallery">
+        <figure><a href="assets/screenshots/results.webp"><img src="assets/screenshots/results.webp" width="1600" height="1270" loading="lazy" alt="The simulation in RecallSpring: 10.5 of 25 points, each question with the answer as written, its grade and the assistant's feedback"></a><figcaption><b>Results.</b> Each answer as you wrote it, its grade and feedback, and what a full answer covers.</figcaption></figure>
+        <figure><a href="assets/screenshots/review.webp"><img src="assets/screenshots/review.webp" width="1600" height="1210" loading="lazy" alt="Review: ten concepts due across five courses; Cell Biology expanded with each concept's due date and why, such as Solid last time, next review in three days"></a><figcaption><b>Review.</b> What is due in each course and why. Review now asks your saved questions from memory.</figcaption></figure>
+      </div>
+    </div>
+  </section>
+
   <section id="install" class="alt">
     <div class="wrap">
       <h2>Install</h2>
@@ -240,10 +282,17 @@ footer a { color: var(--muted); }
     <div class="wrap">
       <h2>A look inside</h2>
       <div class="gallery">
-        <figure><img src="assets/screenshots/courses.png" width="1600" height="750" loading="lazy" alt="Courses, each with its next midterm exam and progress"><figcaption>Courses, each with its next exam and progress.</figcaption></figure>
-        <figure><img src="assets/screenshots/exams.png" width="1600" height="750" loading="lazy" alt="Exams on one timeline, with readiness and the weakest topics first"><figcaption>Exams on one timeline, weakest topics first.</figcaption></figure>
-        <figure><img src="assets/screenshots/answer.png" width="1600" height="1000" loading="lazy" alt="A graded answer with the reasons, the sources it was checked against and the next review date"><figcaption>A graded answer with its reasons, sources and next review.</figcaption></figure>
-        <figure><img src="assets/screenshots/assistant.png" width="1700" height="710" loading="lazy" alt="Codex studying with RecallSpring: it reads the plan, explains a topic with page citations and opens a question"><figcaption>Studying in Codex, with RecallSpring keeping the records.</figcaption></figure>
+        <figure><a href="assets/screenshots/courses.png"><img src="assets/screenshots/courses.png" width="1600" height="750" loading="lazy" alt="Courses, each with its next midterm exam and progress"></a><figcaption>Courses, each with its next exam and progress.</figcaption></figure>
+        <figure><a href="assets/screenshots/exams.png"><img src="assets/screenshots/exams.png" width="1600" height="750" loading="lazy" alt="Exams on one timeline, with readiness and the weakest topics first"></a><figcaption>Exams on one timeline, weakest topics first.</figcaption></figure>
+        <figure><a href="assets/screenshots/answer.png"><img src="assets/screenshots/answer.png" width="1600" height="1000" loading="lazy" alt="A graded answer with the reasons, the sources it was checked against and the next review date"></a><figcaption>A graded answer with its reasons, sources and next review.</figcaption></figure>
+        <figure><a href="assets/screenshots/focus.webp"><img src="assets/screenshots/focus.webp" width="1600" height="1000" loading="lazy" alt="Focus: a Pomodoro timer with the Dot Matrix clock face, block 2 of 4 for Cell Biology, and focus time for the last seven days"></a><figcaption>Focus timer with six clock faces; time counts toward the course.</figcaption></figure>
+      </div>
+      <h3 class="row">Eight themes, light by default</h3>
+      <div class="themes">
+        <figure><a href="assets/screenshots/theme-light.webp"><img src="assets/screenshots/theme-light.webp" width="960" height="465" loading="lazy" alt="Today in RecallSpring White"></a><figcaption>RecallSpring White</figcaption></figure>
+        <figure><a href="assets/screenshots/theme-dark.webp"><img src="assets/screenshots/theme-dark.webp" width="960" height="465" loading="lazy" alt="Today in RecallSpring Dark"></a><figcaption>RecallSpring Dark</figcaption></figure>
+        <figure><a href="assets/screenshots/theme-solarized.webp"><img src="assets/screenshots/theme-solarized.webp" width="960" height="465" loading="lazy" alt="Today in Solarized Light"></a><figcaption>Solarized Light</figcaption></figure>
+        <figure><a href="assets/screenshots/theme-dracula.webp"><img src="assets/screenshots/theme-dracula.webp" width="960" height="465" loading="lazy" alt="Today in Dracula"></a><figcaption>Dracula</figcaption></figure>
       </div>
     </div>
   </section>
