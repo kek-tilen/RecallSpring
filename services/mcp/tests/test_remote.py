@@ -12,7 +12,7 @@ from starlette.testclient import TestClient
 
 from recallspring_mcp import server
 from recallspring_mcp.client import RecallSpringClient
-from recallspring_mcp.remote import build_app, security_for
+from recallspring_mcp.remote import build_app, security_for, token_from
 
 GOOD, OTHER = "rsc_good", "rsc_other"
 ACCEPT = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
@@ -96,6 +96,23 @@ def test_tools_use_the_token_of_the_request(http: TestClient, fake: FakeApi) -> 
     r = call(http, GOOD, session, "list_courses")
     assert r.status_code == 200 and "Course for rsc_good" in r.text
     assert fake.calls == [("/hello", GOOD), ("/courses", GOOD)]  # the token is checked once, then remembered
+
+
+def test_claude_can_send_the_token_as_x_api_key(http: TestClient, fake: FakeApi) -> None:
+    # Claude's custom connectors keep Authorization for OAuth; a fixed credential goes under x-api-key (2026-11-29)
+    for value in (GOOD, f"Bearer {GOOD}", f" {GOOD} "):
+        r = http.post("/mcp", json=INIT, headers={**ACCEPT, "X-API-Key": value})
+        assert r.status_code == 200, (value, r.text)
+    r = http.post("/mcp", json=INIT, headers={**ACCEPT, "X-API-Key": "sk-not-ours"})
+    assert r.status_code == 401 and r.json()["error"] == "invalid_token"
+    assert {t for _, t in fake.calls} == {GOOD}  # the bad key never reached the API
+
+
+def test_token_from_prefers_the_authorization_header() -> None:
+    both = {b"authorization": f"Bearer {GOOD}".encode(), b"x-api-key": OTHER.encode()}
+    assert token_from(both) == GOOD
+    assert token_from({b"authorization": b"Basic abc", b"x-api-key": OTHER.encode()}) == OTHER
+    assert token_from({}) == ""
 
 
 def test_a_session_belongs_to_its_token(http: TestClient, fake: FakeApi) -> None:

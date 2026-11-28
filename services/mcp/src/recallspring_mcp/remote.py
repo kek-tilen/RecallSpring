@@ -1,7 +1,8 @@
 """Remote connector (2026-11-27): the same tools over MCP streamable HTTP at ``/mcp``, for an assistant that runs on
 another computer than RecallSpring (Codex and Antigravity connect from that computer; Claude from Anthropic's cloud).
 
-Every request carries a connector token (``Authorization: Bearer rsc_...``). The RecallSpring API checks it as it
+Every request carries a connector token (``Authorization: Bearer rsc_...``, or ``X-API-Key: rsc_...`` for Claude's
+custom connectors, which keep Authorization for OAuth). The RecallSpring API checks it as it
 checks any connector request: stored there only as a hash, revocable in Settings, counted towards the daily limit
 and recorded in History. This process keeps no secrets of its own: only, in memory, which tokens the API accepted
 in the last few minutes and which MCP session belongs to which token, so one token cannot use another's session.
@@ -61,6 +62,22 @@ DOWN = "RecallSpring is not reachable right now. Try again later."
 NO_SESSION = "Unknown session; connect again."
 
 
+def _bearer(value: str) -> str:
+    value = value.strip()
+    return value[7:].strip() if value[:7].lower() == "bearer " else ""
+
+
+def token_from(headers: dict[bytes, bytes]) -> str:
+    """The connector token from ``Authorization: Bearer rsc_...``, or else from ``X-API-Key: rsc_...`` (2026-11-29):
+    Claude's custom connectors keep the Authorization header for OAuth and let a fixed credential go only under
+    approved names such as x-api-key. Same token, same checks; "Bearer " in front of it there is accepted too."""
+    token = _bearer(headers.get(b"authorization", b"").decode("latin-1"))
+    if token:
+        return token
+    key = headers.get(b"x-api-key", b"").decode("latin-1").strip()
+    return _bearer(key) or key
+
+
 class TokenGate:
     """ASGI middleware in front of the MCP app: a connector token on every request, checked with the API."""
 
@@ -87,8 +104,7 @@ class TokenGate:
             await self.app(scope, receive, send)
             return
         headers = dict(scope["headers"])
-        auth = headers.get(b"authorization", b"").decode("latin-1")
-        token = auth[7:].strip() if auth[:7].lower() == "bearer " else ""
+        token = token_from(headers)
         if not token:
             await _json(send, 401, "invalid_request", NEEDED, CHALLENGE)
             return

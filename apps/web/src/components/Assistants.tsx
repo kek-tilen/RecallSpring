@@ -200,9 +200,10 @@ export function RemoteSteps({ client, c }: { client: AssistantClient; c: Connect
             <dd>No sign in</dd>
             <dt>Request header</dt>
             <dd>
-              <code>Authorization</code>: <code>Bearer {shown}</code>
+              name <code>x-api-key</code>, value <code>{shown}</code>
             </dd>
           </dl>
+          <span className="tiny muted">Claude keeps the Authorization header for its own sign-in, so pick x-api-key from its list.</span>
           <span className="tiny muted">Works in Claude on your phone too. A free Claude plan allows one custom connector.</span>
         </li>
       )}

@@ -17,7 +17,8 @@ stays for installs on one computer; the remote one does not replace it.
 
 - `recallspring-mcp --http` serves the same tools at `http://127.0.0.1:4319/mcp` over MCP streamable HTTP (JSON
   responses). The proxy that serves RecallSpring's address sends `/mcp` there and everything else to the API.
-- Every request needs a connector token in `Authorization: Bearer rsc_…`. The process checks a new token with the API
+- Every request needs a connector token in `Authorization: Bearer rsc_…`, or in `X-API-Key: rsc_…` (for Claude,
+  which keeps the Authorization header for OAuth; 2026-11-29). The process checks a new token with the API
   (`GET /api/v1/connector/hello`, counted like any connector request) and remembers an accepted one for 5 minutes;
   each tool call is checked again by the API. A revoked token stops working at once for tools and within 5 minutes
   for new connections.
@@ -81,7 +82,9 @@ Settings › Assistants › the assistant › Set up (or Manage › Set up again
    "Bearer <the token>"}}` under `mcpServers` in `~/.gemini/config/mcp_config.json`, then restart Antigravity.
 
    **Claude** (only with `RS_REMOTE_FROM_INTERNET=true`): Settings › Connectors › Add custom connector, the URL, no
-   sign in, and the request header `Authorization: Bearer <the token>`. A free Claude plan allows one custom connector.
+   sign in, and the request header `x-api-key` (pick it from Claude's list of approved names; Authorization is kept
+   for Claude's own sign-in and cannot be chosen) with the token as its value. A free Claude plan allows one custom
+   connector.
 3. **Check connection** waits for the assistant's first request (the token's "last used" time) and then says
    Connected.
 
