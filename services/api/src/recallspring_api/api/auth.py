@@ -48,12 +48,16 @@ def login(payload: LoginIn, request: Request, db: Session = Depends(get_db)) -> 
     assert user is not None
 
     limiter.reset(limit_key)
-    return _signed_in(db, user)
+    return _signed_in(db, user, request)
 
 
-def _signed_in(db: Session, user: User, status_code: int = 200, method: str = "password") -> JSONResponse:
-    """Start a session for ``user`` (audited) and set its cookies."""
+def _signed_in(
+    db: Session, user: User, request: Request, status_code: int = 200, method: str = "password"
+) -> JSONResponse:
+    """Start a session for ``user`` (audited) and set its cookies. Over HTTPS (also behind a trusted proxy that says
+    so) the cookies are always Secure, even where RS_COOKIE_SECURE is off for http://127.0.0.1 (Docker)."""
     settings = get_settings()
+    secure = settings.cookie_secure or request.url.scheme == "https"
     token, csrf, session = create_session(db, user, settings.session_ttl_hours)
     audit(db, actor_id=user.id, action="auth.login", details={"method": method} if method != "password" else None)
     db.commit()
@@ -66,13 +70,11 @@ def _signed_in(db: Session, user: User, status_code: int = 200, method: str = "p
         token,
         max_age=max_age,
         httponly=True,
-        secure=settings.cookie_secure,
+        secure=secure,
         samesite="strict",
         path="/",
     )
-    response.set_cookie(
-        CSRF_COOKIE, csrf, max_age=max_age, httponly=False, secure=settings.cookie_secure, samesite="strict", path="/"
-    )
+    response.set_cookie(CSRF_COOKIE, csrf, max_age=max_age, httponly=False, secure=secure, samesite="strict", path="/")
     return response
 
 
@@ -156,7 +158,7 @@ def passkey_login(
     user = db.get(User, row.user_id)
     assert user is not None
     limiter.reset(key)
-    return _signed_in(db, user, method="passkey")
+    return _signed_in(db, user, request, method="passkey")
 
 
 @router.post("/confirm")
@@ -418,6 +420,6 @@ def first_run(payload: FirstRunIn, request: Request, db: Session = Depends(get_d
         target_id=user.id,
         details={"via": "setup_link" if with_code else "first_run", "timezone": payload.timezone},
     )
-    response = _signed_in(db, user, 201)
+    response = _signed_in(db, user, request, 201)
     setup_link.clear()
     return response

@@ -62,7 +62,9 @@ Options (PowerShell uses the same names, e.g. `-Dir`, `-Full`, `-SyncFolder`):
 With options, pipe into `sh -s --`, e.g. `curl -fsSL <url> | sh -s -- --full --dir ~/Study/RecallSpring`. In
 PowerShell: `& ([scriptblock]::Create((irm <url>))) -Full -Dir D:\RecallSpring`.
 
-Everything listens on 127.0.0.1 only: RecallSpring is reachable from this computer and from nobody else.
+Everything listens on 127.0.0.1 only: RecallSpring is reachable from this computer and from nobody else. On a server
+you reach through a reverse proxy (your phone, other computers), add `--bind`, `--url` and `--trusted-proxy`: see
+[install-linux-server.md](install-linux-server.md).
 
 ## 3. Your first account
 

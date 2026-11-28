@@ -6,11 +6,12 @@ from the home folder); a ``.env`` in the current folder still overrides it, and 
 
 from __future__ import annotations
 
+import ipaddress
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -112,6 +113,27 @@ class Settings(BaseSettings):
     # the computer they run on). Settings only shows these; opening an address is a step on the server and proxy.
     remote_url: str | None = Field(default=None, pattern=r"^https?://[^/\s]+$")
     remote_from_internet: bool = False
+    # Behind a reverse proxy (2026-11-28, docs/install-linux-server.md): the addresses (IPs or networks, comma
+    # separated) whose X-Forwarded-For and X-Forwarded-Proto are believed. Only those; a request from anywhere else
+    # keeps its own address, so sign-in limits count real clients and nobody can claim another address.
+    trusted_proxies: str = "127.0.0.1"
+
+    @field_validator("remote_url", mode="before")
+    @classmethod
+    def _empty_is_none(cls, v: Any) -> Any:
+        # Docker Compose passes an unset RS_REMOTE_URL as an empty string: the same as not set.
+        return None if isinstance(v, str) and not v.strip() else v
+
+    @field_validator("trusted_proxies")
+    @classmethod
+    def _proxy_addresses(cls, v: str) -> str:
+        parts = [x.strip() for x in v.split(",") if x.strip()]
+        for x in parts:
+            try:
+                ipaddress.ip_network(x, strict=False)
+            except ValueError as exc:
+                raise ValueError(f"RS_TRUSTED_PROXIES: {x!r} is not an IP address or network") from exc
+        return ",".join(parts)
 
     # AI (Mode B). "none" disables in-app AI; "mock" is for development/tests and is always labelled Simulated.
     ai_evaluation_provider: Literal["none", "mock"] = "none"

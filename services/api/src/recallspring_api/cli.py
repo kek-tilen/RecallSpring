@@ -411,13 +411,17 @@ def serve_api(host: str, port: int, log_file: Path | None) -> int:
     import uvicorn
 
     from . import runtime
+    from .config import get_settings
 
+    # Forwarded headers count only from RS_TRUSTED_PROXIES (default 127.0.0.1); empty trusts no proxy.
+    trusted = get_settings().trusted_proxies
+    proxy = {"proxy_headers": bool(trusted), "forwarded_allow_ips": trusted or None}
     if log_file is None:
-        uvicorn.run("recallspring_api.main:app", host=host, port=port)
+        uvicorn.run("recallspring_api.main:app", host=host, port=port, **proxy)
     else:
         runtime.log_to_file(log_file)
         # log_config=None keeps uvicorn from installing console handlers; its loggers reach the file.
-        uvicorn.run("recallspring_api.main:app", host=host, port=port, log_config=None)
+        uvicorn.run("recallspring_api.main:app", host=host, port=port, log_config=None, **proxy)
     return 0
 
 

@@ -1,6 +1,8 @@
 # RecallSpring in Docker (docs/install-docker.md). The install script puts this file, unchanged, next to its .env
 # (random database password, the image pinned by digest, ports, your user id) and runs it; the `recallspring` command
 # in the same folder starts, stops and updates it. Every port is on 127.0.0.1 only: this computer, nobody else.
+# A server behind a reverse proxy sets RS_BIND (e.g. its VPN address), RS_REMOTE_URL and RS_TRUSTED_PROXIES in .env
+# (docs/install-linux-server.md).
 #
 #   db       PostgreSQL 16, on an internal network with no way out and no port on this computer
 #   migrate  brings the database structure up to date (with a backup first when it holds data), then stops
@@ -20,6 +22,9 @@ x-app: &app
     RS_DATABASE_URL: postgresql+psycopg://recallspring:${RS_DB_PASSWORD:?set RS_DB_PASSWORD in .env}@db:5432/${RS_DB_NAME:-recallspring}
     RS_DEFAULT_TIMEZONE: ${RS_TIMEZONE:-UTC}
     RS_STORAGE_DIR: ${RS_STORAGE_DIR:-/data/storage} # RS_DB_NAME and RS_STORAGE_DIR: after a restore (Going back)
+    RS_REMOTE_URL: ${RS_REMOTE_URL:-}
+    RS_REMOTE_FROM_INTERNET: ${RS_REMOTE_FROM_INTERNET:-false}
+    RS_TRUSTED_PROXIES: ${RS_TRUSTED_PROXIES:-127.0.0.1}
   volumes:
     - ./data:/data
     - ${RS_BACKUP_HOST_DIR:-./backups}:/backups
@@ -56,7 +61,7 @@ services:
     <<: *app
     command: ["recallspring", "serve", "--host", "0.0.0.0", "--port", "4318"]
     ports:
-      - "127.0.0.1:${RS_PORT:-4318}:4318"
+      - "${RS_BIND:-127.0.0.1}:${RS_PORT:-4318}:4318"
     depends_on:
       migrate: { condition: service_completed_successfully }
     healthcheck:
@@ -85,10 +90,10 @@ services:
     command: ["recallspring-mcp", "--http", "--host", "0.0.0.0", "--port", "4319"]
     environment:
       RS_API_URL: http://api:4318
-      RS_REMOTE_URL: http://127.0.0.1:${RS_MCP_PORT:-4319}
-      RS_WEB_URL: http://127.0.0.1:${RS_PORT:-4318}
+      RS_REMOTE_URL: ${RS_REMOTE_URL:-http://127.0.0.1:${RS_MCP_PORT:-4319}}
+      RS_WEB_URL: ${RS_REMOTE_URL:-http://127.0.0.1:${RS_PORT:-4318}}
     ports:
-      - "127.0.0.1:${RS_MCP_PORT:-4319}:4319"
+      - "${RS_BIND:-127.0.0.1}:${RS_MCP_PORT:-4319}:4319"
     depends_on:
       api: { condition: service_healthy }
     networks: [out]

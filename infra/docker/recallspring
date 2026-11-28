@@ -29,6 +29,10 @@ fail() {
 value_of() { sed -n "s/^$1=//p" "$2" | head -n 1; }
 PORT=$(value_of RS_PORT "$ENV_FILE")
 VERSION=$(value_of RS_VERSION "$ENV_FILE")
+BIND=$(value_of RS_BIND "$ENV_FILE")
+BIND=${BIND:-127.0.0.1}
+URL=$(value_of RS_REMOTE_URL "$ENV_FILE")
+LOCAL="http://$BIND:${PORT:-4318}" # where this computer reaches it; URL is the address people use behind a proxy
 
 dc() { # MSYS_NO_PATHCONV: Git Bash must not turn container paths such as /data into Windows paths
   if [ -f "$DIR/compose.local.yml" ]; then
@@ -38,7 +42,7 @@ dc() { # MSYS_NO_PATHCONV: Git Bash must not turn container paths such as /data 
   fi
 }
 
-healthy() { curl -fs -o /dev/null --max-time 3 "http://127.0.0.1:${PORT:-4318}/api/v1/health/ready"; }
+healthy() { curl -fs -o /dev/null --max-time 3 "$LOCAL/api/v1/health/ready"; }
 
 wait_healthy() {
   i=0
@@ -78,7 +82,7 @@ set_value() { # KEY VALUE: replace a line of .env, keeping it readable by you on
 cmd_status() {
   say "RecallSpring ${VERSION:-?} in $DIR"
   dc ps --format 'table {{.Service}}\t{{.State}}\t{{.Status}}' || true
-  if healthy; then say "Web app: http://127.0.0.1:$PORT/ (ready)"; else say "Web app: not answering at http://127.0.0.1:$PORT/"; fi
+  if healthy; then say "Web app: ${URL:-$LOCAL}/ (ready)"; else say "Web app: not answering at $LOCAL/"; fi
   latest=$(newest 0 2>/dev/null || true)
   if [ -n "$latest" ] && [ "$latest" != "$VERSION" ]; then
     say "A newer release exists: $latest. Update with: $DIR/recallspring update"
@@ -136,7 +140,7 @@ cmd_update() {
   if dc up -d --remove-orphans && wait_healthy; then
     chmod 700 "$WORK/recallspring"
     mv "$WORK/recallspring" "$DIR/recallspring" # a new file: this running script keeps the old one
-    say "RecallSpring $TARGET is running at http://127.0.0.1:$PORT/"
+    say "RecallSpring $TARGET is running at ${URL:-$LOCAL}/"
     return 0
   fi
   say "The new version did not start. Going back to $VERSION..."
@@ -184,10 +188,10 @@ case "$command" in
   stop) dc stop ;;
   start | up)
     dc up -d --remove-orphans
-    [ "$command" = up ] || { wait_healthy && say "RecallSpring runs at http://127.0.0.1:$PORT/"; }
+    [ "$command" = up ] || { wait_healthy && say "RecallSpring runs at ${URL:-$LOCAL}/"; }
     ;;
   pull) dc pull --quiet ;;
-  setup-link) dc exec -T api recallspring setup-link --url "http://127.0.0.1:$PORT" ;;
+  setup-link) dc exec -T api recallspring setup-link --url "${URL:-$LOCAL}" ;;
   backup) dc exec -T api recallspring backup ;;
   admin) # a terminal when there is one (reset-password asks), none when called from a script
     if [ -t 0 ] && [ -t 1 ]; then dc exec api recallspring "$@"; else dc exec -T api recallspring "$@"; fi

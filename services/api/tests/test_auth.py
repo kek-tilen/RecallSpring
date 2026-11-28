@@ -21,6 +21,19 @@ def test_login_sets_httponly_session_and_readable_csrf_cookie(client: TestClient
     assert "HttpOnly" not in csrf_cookie
 
 
+def test_cookies_are_secure_over_https_even_with_cookie_secure_off(client: TestClient) -> None:
+    # The tests run with RS_COOKIE_SECURE=false, as Docker does for http://127.0.0.1; behind an HTTPS proxy the
+    # request is https (X-Forwarded-Proto from a trusted proxy), so the cookies must be Secure (2026-11-28).
+    make_user("owner")
+    plain = Api(client).login("owner")
+    assert not any("Secure" in c for c in plain.headers.get_list("set-cookie"))
+    client.base_url = client.base_url.copy_with(scheme="https")
+    r = Api(client).login("owner")
+    assert r.status_code == 200
+    cookies = r.headers.get_list("set-cookie")
+    assert all("Secure" in c for c in cookies if c.startswith(("rs_session=", "rs_csrf=")))
+
+
 def test_wrong_password_is_rejected_and_rate_limited(client: TestClient) -> None:
     make_user("owner")
     api = Api(client)

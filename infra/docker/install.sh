@@ -25,6 +25,10 @@ Usage: install.sh [options]
   --dir DIR           where RecallSpring keeps its settings and backups (default: ~/RecallSpring)
   --port N            the web app's port on 127.0.0.1 (default 4318)
   --mcp-port N        the connector's port for Codex and Antigravity (default 4319)
+  --bind ADDRESS      listen on this address of this computer instead of 127.0.0.1, for a reverse proxy on
+                      another computer that reaches it through a VPN (e.g. 10.0.0.2); never on every network
+  --url URL           the HTTPS address people use through that proxy, e.g. https://study.example.org
+  --trusted-proxy IP  the proxy's address as RecallSpring sees it (IPs or networks, comma separated)
   --backups DIR       where nightly backups go (default: DIR/backups); another disk is safer
   --sync-folder DIR   a folder a sync app uploads (iCloud Drive, Nextcloud, ...): encrypted backups and learners'
                       copies go into DIR/RecallSpring once encryption is on
@@ -66,7 +70,7 @@ value_of() { # KEY file -> value of KEY=value (no shell evaluation)
 
 port_free() { # a port is free when nothing answers there (curl exit 7: connection refused; Windows takes ~2 s)
   rc=0
-  curl -s -o /dev/null --max-time 5 "http://127.0.0.1:$1/" || rc=$?
+  curl -s -o /dev/null --max-time 5 "http://$BIND:$1/" || rc=$?
   [ "$rc" -eq 7 ]
 }
 
@@ -136,6 +140,9 @@ main() {
   DIR="${HOME:?}/RecallSpring"
   PORT=4318
   MCP_PORT=4319
+  BIND=127.0.0.1
+  URL=""
+  PROXIES=""
   BACKUPS=""
   SYNC=""
   FULL=0
@@ -150,6 +157,9 @@ main() {
       --dir) DIR="${2:?--dir needs a folder}"; shift 2 ;;
       --port) PORT="${2:?--port needs a number}"; shift 2 ;;
       --mcp-port) MCP_PORT="${2:?--mcp-port needs a number}"; shift 2 ;;
+      --bind) BIND="${2:?--bind needs an address}"; shift 2 ;;
+      --url) URL="${2:?--url needs an address}"; shift 2 ;;
+      --trusted-proxy) PROXIES="${2:?--trusted-proxy needs an address}"; shift 2 ;;
       --backups) BACKUPS="${2:?--backups needs a folder}"; shift 2 ;;
       --sync-folder) SYNC="${2:?--sync-folder needs a folder}"; shift 2 ;;
       --full) FULL=1; shift ;;
@@ -165,6 +175,14 @@ main() {
   done
   case "$PORT$MCP_PORT" in *[!0-9]*) fail "ports are numbers" ;; esac
   case "$PROJECT" in *[!a-z0-9_-]* | "") fail "--project may use a-z, 0-9, - and _ only" ;; esac
+  case "$BIND" in
+    0.0.0.0 | 0.0.0.0/* | ::) fail "--bind $BIND would open RecallSpring to every network. Use a reverse proxy." ;;
+  esac
+  printf '%s' "$BIND" | grep -Eq '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' || fail "--bind needs an IPv4 address, e.g. 10.0.0.2"
+  if [ -n "$URL" ]; then
+    printf '%s' "$URL" | grep -Eq '^https?://[^/[:space:]]+$' || fail "--url is an address without a path, e.g. https://study.example.org"
+  fi
+  case "$PROXIES" in *[!0-9a-fA-F.:/,]*) fail "--trusted-proxy takes IP addresses or networks, comma separated" ;; esac
   for p in "$DIR" "$BACKUPS" "$SYNC"; do
     case "$p" in *'"'* | *'$'* | *'`'* | *'\'*) fail "folder names with \" \$ \` or \\ are not supported: $p" ;; esac
   done
@@ -204,9 +222,15 @@ main() {
   ok "$((free_kb / 1048576)) GB free in $parent · 4 GB is enough to begin"
   mem=$(docker info --format '{{.MemTotal}}' 2>/dev/null || echo 0)
   [ "${mem:-0}" -ge 1900000000 ] || fail "Docker has less than 2 GB of memory. Give it more (Docker Desktop: Settings > Resources)."
-  port_free "$PORT" || fail "port $PORT on this computer is in use. Choose another with --port."
-  port_free "$MCP_PORT" || fail "port $MCP_PORT on this computer is in use. Choose another with --mcp-port."
-  ok "Ports $PORT and $MCP_PORT are free on this computer"
+  if [ "$BIND" != 127.0.0.1 ] && command -v ip >/dev/null 2>&1; then
+    ip -o addr show | grep -q " $BIND/" || fail "$BIND is not an address of this computer (see: ip addr)."
+  fi
+  port_free "$PORT" || fail "port $PORT on $BIND is in use. Choose another with --port."
+  port_free "$MCP_PORT" || fail "port $MCP_PORT on $BIND is in use. Choose another with --mcp-port."
+  ok "Ports $PORT and $MCP_PORT are free on $BIND"
+  if command -v getenforce >/dev/null 2>&1 && [ "$(getenforce 2>/dev/null)" = Enforcing ]; then
+    say "  · SELinux is enforcing. If a container cannot write its data, see docs/install-linux-server.md."
+  fi
   if [ -n "$SYNC" ]; then
     [ -d "$SYNC" ] || fail "the sync folder $SYNC is not there. Is the sync app running and signed in?"
   fi
@@ -221,7 +245,12 @@ main() {
   else
     say "  · download RecallSpring and PostgreSQL 16, about 500 MB"
   fi
-  say "  · start them, reachable from this computer only (127.0.0.1)"
+  if [ "$BIND" = 127.0.0.1 ]; then
+    say "  · start them, reachable from this computer only (127.0.0.1)"
+  else
+    say "  · start them, reachable on $BIND (your proxy's way in; not on every network)"
+  fi
+  [ -z "$URL" ] || say "  · use $URL as RecallSpring's address (your proxy must serve it over HTTPS)"
   say "Nothing outside that folder and Docker's \"$PROJECT\" project is changed."
   say ""
   ask "Continue?" || fail "you chose not to continue. Nothing was changed."
@@ -260,6 +289,9 @@ RS_UID=$(id -u)
 RS_GID=$(id -g)
 RS_PORT=$PORT
 RS_MCP_PORT=$MCP_PORT
+RS_BIND=$BIND
+RS_REMOTE_URL=$URL
+RS_TRUSTED_PROXIES=${PROXIES:-127.0.0.1}
 RS_TIMEZONE=$(time_zone)
 RS_BACKUP_HOST_DIR=$BACKUPS
 EOF
@@ -287,7 +319,7 @@ EOF
   fi
   "$DIR/recallspring" up || fail "RecallSpring did not start. See: $DIR/recallspring logs"
   i=0
-  until curl -fs -o /dev/null --max-time 3 "http://127.0.0.1:$PORT/api/v1/health/ready"; do
+  until curl -fs -o /dev/null --max-time 3 "http://$BIND:$PORT/api/v1/health/ready"; do
     i=$((i + 1))
     [ "$i" -lt 90 ] || fail "RecallSpring did not become ready in 3 minutes. See: $DIR/recallspring logs"
     sleep 2
