@@ -127,7 +127,12 @@ def week_review(db: Session, user: User, now: datetime, weeks_ago: int = 0) -> d
         db.execute(
             select(Attempt.id, Question.course_id)
             .join(Question, Question.id == Attempt.question_id)
-            .where(Attempt.user_id == user.id, Attempt.submitted_at >= start, Attempt.submitted_at < end)
+            .where(
+                Attempt.user_id == user.id,
+                Attempt.submitted_at >= start,
+                Attempt.submitted_at < end,
+                Attempt.status != "replaced",
+            )
         )
     )
     course_of_attempt = dict(answered)

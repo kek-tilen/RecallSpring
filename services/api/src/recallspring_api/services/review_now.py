@@ -1,9 +1,13 @@
-"""Reviewing in the app and grading in one go (UI direction, 2026-11-27). Read-only; no model call, no migration.
+"""Reviewing in the app and grading in one go (UI direction, 2026-11-27). Read-only; no model call.
 
-* ``questions_for_review``: for each concept of a course that is due now, one open question the learner can answer
-  from memory in the app. It reuses a question already linked to the concept (the one answered least recently, a
-  never-answered one first); RecallSpring does not write questions itself. Concepts without an open question are
-  listed apart, so the learner can review them with an assistant instead.
+* ``questions_for_review``: for each concept of a course that is due now, one question the learner can answer from
+  memory in the app. It reuses a question already linked to the concept (the one answered least recently, a
+  never-answered one first); RecallSpring does not write questions itself. An open question always comes first; a
+  concept with only a multiple-choice question gets that one (2026-11-28; RecallSpring checks it at once). Concepts
+  without a saved question are listed apart, so the learner can review them with an assistant instead. A concept
+  whose last answer still waits for a grade is already answered: it is listed under ``waiting`` and not asked again
+  (its review date moves only once the answer has a grade). Review now keeps the list in a run
+  (``services/review_runs.py``).
 * ``waiting_answers``: saved answers that still wait for a grade, oldest first, so an assistant can grade them in one
   go (get_attempt, then record_assessment or record_assessments). An answer the learner self-assessed is included
   with that grade: it is provisional until an assistant checks it.
@@ -26,10 +30,15 @@ WAITING = ("saved_awaiting_evaluation", "evaluating")
 
 def questions_for_review(db: Session, user: User, course: Course, now: datetime) -> dict[str, Any]:
     due = [concept for _, concept in review_queue(db, user, now, 0) if concept.course_id == course.id]
+    answered = _concepts_waiting(db, user, [c.id for c in due])
     items: list[dict[str, Any]] = []
     without: list[dict[str, Any]] = []
+    waiting: list[dict[str, Any]] = []
     for concept in due:
-        question = _least_recent_question(db, user, concept)
+        if concept.id in answered:
+            waiting.append({"concept_id": str(concept.id), "term": concept.term})
+            continue
+        question = _least_recent_question(db, user, concept, "open") or _least_recent_question(db, user, concept, "mcq")
         if question is None:
             without.append({"concept_id": str(concept.id), "term": concept.term})
             continue
@@ -38,13 +47,31 @@ def questions_for_review(db: Session, user: User, course: Course, now: datetime)
                 "concept_id": str(concept.id),
                 "term": concept.term,
                 "question_id": str(question.id),
+                "question_type": question.question_type,
                 "bloom_level": question.bloom_level,
             }
         )
-    return {"course_id": str(course.id), "items": items, "without_question": without}
+    return {"course_id": str(course.id), "items": items, "without_question": without, "waiting": waiting}
 
 
-def _least_recent_question(db: Session, user: User, concept: Concept) -> Question | None:
+def _concepts_waiting(db: Session, user: User, concept_ids: list[uuid.UUID]) -> set[uuid.UUID]:
+    """Concepts with an answer that still waits for a grade (on any of their questions)."""
+    if not concept_ids:
+        return set()
+    return set(
+        db.scalars(
+            select(QuestionConcept.concept_id)
+            .join(Attempt, Attempt.question_id == QuestionConcept.question_id)
+            .where(
+                Attempt.user_id == user.id,
+                Attempt.status.in_(WAITING),
+                QuestionConcept.concept_id.in_(concept_ids),
+            )
+        )
+    )
+
+
+def _least_recent_question(db: Session, user: User, concept: Concept, kind: str) -> Question | None:
     last = (
         select(Attempt.question_id, func.max(Attempt.submitted_at).label("at"))
         .where(Attempt.user_id == user.id)
@@ -58,7 +85,8 @@ def _least_recent_question(db: Session, user: User, concept: Concept) -> Questio
         .where(
             QuestionConcept.concept_id == concept.id,
             Question.user_id == user.id,
-            Question.question_type == "open",
+            Question.question_type == kind,
+            *([Question.options.is_not(None)] if kind == "mcq" else []),
         )
         .order_by(last.c.at.asc().nulls_first(), Question.created_at.desc())
         .limit(1)
@@ -87,6 +115,7 @@ def waiting_answers(db: Session, user: User, course_id: uuid.UUID | None = None,
             "quiz_id": str(attempt.quiz_id) if attempt.quiz_id else None,
             "prompt": question.prompt[:300],
             "unsure": attempt.guessing,
+            "learner_note": attempt.learner_note,
             "submitted_at": attempt.submitted_at.isoformat(),
             "self_grade": self_grades.get(attempt.id),
         }

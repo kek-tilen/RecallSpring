@@ -5,10 +5,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { gradeMessage } from "./components/StudyIn";
 import { ReviewPage } from "./pages/Review";
 import { ReviewRunPage } from "./pages/ReviewRun";
-import type { WaitingAnswers } from "./types";
+import type { OpenReviewRun, ReviewRunAnswer, ReviewRunItem, ReviewRunView, WaitingAnswers } from "./types";
 
 // Review now and Grade my answers in… (UI direction, 2026-11-27): due concepts are answered here from memory, then
-// the saved answers go to an assistant in one go.
+// the saved answers go to an assistant in one go. 2026-11-28: the review is kept, so you can leave and continue, look
+// back at saved answers, change one while it waits for a grade, and leave a note for your assistant.
 
 afterEach(() => {
   cleanup();
@@ -22,36 +23,104 @@ const json = (body: unknown, status = 200) =>
 const WAITING: WaitingAnswers = {
   total: 2,
   items: [
-    { attempt_id: "a1", question_id: "q1", course_id: "k1", course_title: "Security", quiz_id: null, prompt: "Why?", unsure: true, submitted_at: "2026-11-27T08:00:00Z", self_grade: null },
-    { attempt_id: "a2", question_id: "q2", course_id: "k1", course_title: "Security", quiz_id: null, prompt: "How?", unsure: false, submitted_at: "2026-11-27T08:01:00Z", self_grade: null },
+    { attempt_id: "a1", question_id: "q1", course_id: "k1", course_title: "Cell Biology", quiz_id: null, prompt: "Why?", unsure: true, submitted_at: "2026-11-27T08:00:00Z", self_grade: null },
+    { attempt_id: "a2", question_id: "q2", course_id: "k1", course_title: "Cell Biology", quiz_id: null, prompt: "How?", unsure: false, submitted_at: "2026-11-27T08:01:00Z", self_grade: null },
   ],
 };
 
-function serve(waiting: WaitingAnswers = { items: [], total: 0 }) {
-  const posted: unknown[] = [];
+function item(position: number, term: string, extra: Partial<ReviewRunItem> = {}): ReviewRunItem {
+  return {
+    position,
+    concept_id: `c${position + 1}`,
+    term,
+    question_id: `q${position + 1}`,
+    question_type: "open",
+    bloom_level: 2,
+    prompt: `Question about ${term}`,
+    options: null,
+    answer: null,
+    ...extra,
+  };
+}
+
+function answerOf(n: number, fields: Partial<ReviewRunAnswer> = {}): ReviewRunAnswer {
+  return {
+    attempt_id: `a${n}`,
+    kind: "answer",
+    answer_text: "",
+    selected_option: null,
+    correct_option: null,
+    unsure: false,
+    guessing: false,
+    learner_note: null,
+    status: "saved_awaiting_evaluation",
+    submitted_at: "2026-11-28T13:32:00Z",
+    photos: [],
+    grade: null,
+    grade_status: null,
+    evaluator_kind: null,
+    feedback: null,
+    can_change: true,
+    ...fields,
+  };
+}
+
+function runOf(items: ReviewRunItem[]): ReviewRunView {
+  const open = items.filter((i) => !i.answer).map((i) => i.position);
+  return {
+    id: "r1",
+    course_id: "k1",
+    course_title: "Cell Biology",
+    started_at: "2026-11-28T13:20:00Z",
+    last_active_at: "2026-11-28T13:32:00Z",
+    expires_at: "2026-12-01T13:32:00Z",
+    ended_at: open.length ? null : "2026-11-28T13:40:00Z",
+    end_reason: open.length ? null : "finished",
+    open: open.length > 0,
+    total: items.length,
+    answered: items.length - open.length,
+    next_position: open[0] ?? null,
+    items,
+    without_question: [{ concept_id: "c9", term: "Exocytosis" }],
+  };
+}
+
+const THREE = () => [item(0, "Osmosis"), item(1, "Sodium-potassium pump"), item(2, "Diffusion")];
+
+/** A tiny server that keeps one review run, like the API does. */
+function serve({ items = THREE(), open = [] as OpenReviewRun[], waiting = { items: [], total: 0 } as WaitingAnswers } = {}) {
+  const posted: { path: string; body: Record<string, unknown> }[] = [];
+  const state = { items };
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const path = new URL(typeof input === "string" ? input : (input as Request).url, "http://localhost").pathname.replace("/api/v1", "");
-    if (path === "/attempts" && init?.method === "POST") {
-      posted.push(JSON.parse(String(init.body)));
-      return json({ attempt_id: `a${posted.length}`, saved_at: "2026-11-27T08:00:00Z" }, 201);
-    }
-    if (path === "/reviews/questions")
-      return json({
-        course_id: "k1",
-        items: [
-          { concept_id: "c1", term: "Phishing", question_id: "q1", bloom_level: 2 },
-          { concept_id: "c2", term: "OSINT", question_id: "q2", bloom_level: 3 },
-        ],
-        without_question: [{ concept_id: "c3", term: "Pretexting" }],
+    const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+    if (init?.method === "POST") posted.push({ path, body });
+    if (path === "/reviews/runs" && init?.method === "POST") return json({ run: runOf(state.items), started: false });
+    const answered = /^\/reviews\/runs\/r1\/items\/(\d+)\/answer$/.exec(path);
+    if (answered) {
+      const at = Number(answered[1]);
+      const it = state.items[at]!;
+      const mcq = it.question_type === "mcq";
+      const a = answerOf(posted.length, {
+        kind: body.kind as "answer" | "dont_know",
+        answer_text: mcq ? `${String(body.option)}) …` : String(body.answer_text ?? ""),
+        learner_note: (body.learner_note as string | null) ?? null,
+        unsure: !!body.unsure,
+        selected_option: mcq ? String(body.option) : null,
+        correct_option: mcq ? "B" : null,
+        ...(mcq || body.kind === "dont_know"
+          ? { status: "evaluated", grade: body.option === "B" ? 2 : 0, grade_status: "final", evaluator_kind: "deterministic", feedback: body.option === "B" ? "Correct: B) Mitochondria." : "The correct answer is B) Mitochondria.", can_change: false }
+          : {}),
       });
-    if (path.startsWith("/questions/")) {
-      const id = path.split("/")[2];
-      return json({ id, course_id: "k1", bloom_level: 2, prompt: `Question ${id}`, rubric: { expected_points: ["x"] } });
+      state.items = state.items.map((i) => (i.position === at ? { ...i, answer: a } : i));
+      return json(runOf(state.items));
     }
+    if (path === "/reviews/runs/r1/end") return json({ ...runOf(state.items), open: false, end_reason: "ended" });
+    if (path === "/reviews/runs") return json({ items: open });
     if (path === "/answers/waiting") return json(waiting);
     if (path === "/reviews/due")
-      return json({ items: [{ concept_id: "c1", course_id: "k1", term: "Phishing", due_at: "2026-11-25T08:00:00Z", is_due: true, step: 1, evidence_count: 1, lapse_count: 0, last_review_at: "2026-11-22T08:00:00Z", due_reason: {} }], note: "" });
-    if (path === "/courses") return json([{ id: "k1", title: "Security" }]);
+      return json({ items: [{ concept_id: "c1", course_id: "k1", term: "Osmosis", due_at: "2026-11-25T08:00:00Z", is_due: true, step: 1, evidence_count: 1, lapse_count: 0, last_review_at: "2026-11-22T08:00:00Z", due_reason: {} }], note: "" });
+    if (path === "/courses") return json([{ id: "k1", title: "Cell Biology" }]);
     if (path === "/settings/assistants") return json({ items: [{ key: "codex", connected: true, tokens: 0, last_used_at: null }], in_use: null, chosen: null });
     if (path === "/auth/session") return json({ user: { assistant: null } });
     return json({ items: [] });
@@ -73,28 +142,109 @@ function show(path: string) {
   );
 }
 
+const dot = (n: number) => screen.getByRole("button", { name: new RegExp(`^Question ${n}:`) });
+
 describe("Review now (2026-11-27)", () => {
   it("offers Review now beside Review in… per course, and the answers waiting for a grade", async () => {
-    serve(WAITING);
+    serve({ waiting: WAITING });
     show("/review");
     const now = await screen.findByRole("link", { name: "Review now" });
     expect(now.getAttribute("href")).toBe("/review/now/k1");
-    expect(screen.getByRole("button", { name: "Review Security in" }).className).not.toContain("primary");
+    expect(screen.getByRole("button", { name: "Review Cell Biology in" }).className).not.toContain("primary");
     const waiting = await screen.findByRole("region", { name: "2 answers waiting for a grade" });
     expect(within(waiting).getByRole("button", { name: "Grade my answers in" }).textContent).toBe("Grade my answers in…");
   });
 
-  it("asks each due concept from memory, then sums up and offers grading in one go", async () => {
+  it("offers Continue review where you left off", async () => {
+    serve({
+      open: [{ id: "r1", course_id: "k1", started_at: "2026-11-28T13:20:00Z", last_active_at: "2026-11-28T13:32:00Z", total: 12, answered: 5, next_position: 5, states: [] }],
+    });
+    show("/review");
+    const go = await screen.findByRole("link", { name: "Continue review · 6 of 12" });
+    expect(go.getAttribute("href")).toBe("/review/now/k1");
+    expect(screen.getByText(/5 of 12 answered/)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Review now" })).toBeNull();
+  });
+
+  it("saves with Ctrl+Enter, keeps a note for the assistant, and moves on", async () => {
     const posted = serve();
     show("/review/now/k1");
-    expect(await screen.findByText("1 of 2")).toBeTruthy();
-    expect(screen.getByText(/Phishing · from memory/)).toBeTruthy();
-    fireEvent.change(await screen.findByLabelText(/Your answer/), { target: { value: "Fake mail that asks for a password." } });
-    fireEvent.click(screen.getByRole("button", { name: "Unsure" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save answer" }));
+    expect(await screen.findByText("1 of 3")).toBeTruthy();
+    const box = screen.getByLabelText(/Your answer/);
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: "Water moves to the side with more solutes." } });
+    // the key is said quietly: on the button's tooltip, and faintly in the box while typing
+    expect(screen.getByRole("button", { name: "Save and next" }).getAttribute("title")).toMatch(/Ctrl \+ Enter|⌘ \+ Enter/);
+    expect(screen.getByText(/\+ Enter to save$/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "+ Add a note for your assistant" }));
+    fireEvent.change(screen.getByLabelText(/Note for your assistant/), { target: { value: "Only covered in the lab." } });
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
 
+    expect(await screen.findByText("2 of 3")).toBeTruthy();
+    const sent = posted.find((p) => p.path === "/reviews/runs/r1/items/0/answer")!.body;
+    expect(sent).toMatchObject({ kind: "answer", answer_text: "Water moves to the side with more solutes.", learner_note: "Only covered in the lab.", replace: false });
+    expect(dot(1).getAttribute("aria-label")).toBe("Question 1: Osmosis, saved");
+    expect(dot(2).getAttribute("aria-current")).toBe("step");
+  });
+
+  it("goes back to a saved answer, shows it read-only, and changes it while it waits for a grade", async () => {
+    const items = THREE();
+    items[0] = { ...items[0]!, answer: answerOf(1, { answer_text: "The cell shrinks.", learner_note: "Not sure." }) };
+    const posted = serve({ items });
+    show("/review/now/k1");
+    // coming back continues at the first question without an answer
+    expect(await screen.findByText("2 of 3")).toBeTruthy();
+    fireEvent.click(dot(1));
+    expect(await screen.findByText("The cell shrinks.")).toBeTruthy();
+    expect(screen.getByText(/waiting for a grade/)).toBeTruthy();
+    expect(screen.getByText("Note for your assistant: Not sure.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Go to the next open one · 2" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Change answer" }));
+    const box = screen.getByLabelText(/Your answer/) as HTMLTextAreaElement;
+    expect(box.value).toBe("The cell shrinks.");
+    fireEvent.change(box, { target: { value: "The cell shrinks: water leaves it." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save the new answer" }));
+    expect(await screen.findByText("2 of 3")).toBeTruthy();
+    const sent = posted.find((p) => p.path === "/reviews/runs/r1/items/0/answer")!.body;
+    expect(sent).toMatchObject({ replace: true, answer_text: "The cell shrinks: water leaves it.", learner_note: "Not sure." });
+  });
+
+  it("asks a concept with only a multiple-choice question that way and shows the check at once", async () => {
+    const items = [item(0, "Krebs cycle", { question_type: "mcq", options: [{ key: "A", text: "Cytoplasm" }, { key: "B", text: "Mitochondria" }] }), item(1, "Osmosis")];
+    const posted = serve({ items });
+    show("/review/now/k1");
+    expect(await screen.findByText(/Krebs cycle · choose one/)).toBeTruthy();
+    const form = screen.getByRole("button", { name: "Check my answer" }).closest("form")!;
+    fireEvent.keyDown(form, { key: "2" });
+    expect((screen.getByRole("radio", { name: "B) Mitochondria" }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Check my answer" }));
+    expect(await screen.findByText("Correct: B) Mitochondria.")).toBeTruthy();
+    expect(posted.find((p) => p.path.endsWith("/items/0/answer"))!.body).toMatchObject({ option: "B", guessing: false });
+    // a checked choice stays on screen until you move on
+    expect(screen.getByText("1 of 2 · 1 saved")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Go to the next open one · 2" }));
     expect(await screen.findByText("2 of 2")).toBeTruthy();
-    expect(await screen.findByText("Question q2")).toBeTruthy();
+  });
+
+  it("asks before ending with questions left, and they stay due", async () => {
+    const posted = serve();
+    show("/review/now/k1");
+    fireEvent.click(await screen.findByRole("button", { name: "End review" }));
+    const ask = screen.getByRole("group", { name: "End the review" });
+    expect(within(ask).getByText("3 questions are not answered. They stay due.")).toBeTruthy();
+    fireEvent.click(within(ask).getByRole("button", { name: "End review" }));
+    await vi.waitFor(() => expect(posted.some((p) => p.path === "/reviews/runs/r1/end")).toBe(true));
+  });
+
+  it("sums up at the end and offers grading in one go", async () => {
+    const items = THREE().slice(0, 2);
+    serve({ items });
+    show("/review/now/k1");
+    fireEvent.change(await screen.findByLabelText(/Your answer/), { target: { value: "Fake mail." } });
+    fireEvent.click(screen.getByRole("button", { name: "Unsure" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save and next" }));
+    expect(await screen.findByText("2 of 2")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "I don't know" }));
 
     expect(await screen.findByRole("heading", { name: "Review done" })).toBeTruthy();
@@ -102,16 +252,14 @@ describe("Review now (2026-11-27)", () => {
     expect(screen.getByText("Saved · unsure")).toBeTruthy();
     expect(screen.getByText("I don't know")).toBeTruthy();
     // a concept without a saved question goes to the assistant instead
-    expect(screen.getByText(/Pretexting has no saved question/)).toBeTruthy();
-    expect(posted.map((p) => (p as { kind: string; unsure: boolean }).kind)).toEqual(["answer", "dont_know"]);
-    expect((posted[0] as { unsure: boolean }).unsure).toBe(true);
+    expect(screen.getByText(/Exocytosis has no saved question/)).toBeTruthy();
   });
 
   it("writes one grading message with the waiting answers", () => {
     const text = gradeMessage(WAITING);
     expect(text).toMatch(/^Please grade my answers in RecallSpring: 2 saved answers wait for a grade\./);
-    expect(text).toContain("- Security: question_id q1, attempt_id a1 (marked unsure)");
-    expect(text).toContain("- Security: question_id q2, attempt_id a2");
+    expect(text).toContain("- Cell Biology: question_id q1, attempt_id a1 (marked unsure)");
+    expect(text).toContain("- Cell Biology: question_id q2, attempt_id a2");
     expect(gradeMessage({ ...WAITING, total: 30 })).toContain("…and 28 more (get_answers_to_grade lists them all).");
   });
 });

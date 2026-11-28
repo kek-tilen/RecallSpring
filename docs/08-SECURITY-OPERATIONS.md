@@ -324,6 +324,27 @@ RecallSpring keeps working from its own copy.
   (`alembic downgrade 0039` drops them); the files in Drive and the
   token files are untouched by a downgrade, so disconnect first.
 
+### Review now runs (`services/review_runs.py`, migration 0045, 2026-11-28)
+
+A Review now run keeps the questions of one review through a course's due concepts and the answer in force for each,
+so the learner can leave and continue at the first question without an answer. No model is called and no review date
+changes except through grades.
+
+- **Answers first:** every answer is an ordinary attempt, committed before anything grades it. The note for the
+  assistant (`attempts.learner_note`, at most 1000 characters) is stored with it, sent to assistants as learner
+  material apart from the answer, and never graded.
+- **Change answer:** only while an open answer waits for a grade and nothing graded it, not even the learner. The
+  earlier attempt keeps its text, gets status `replaced` and `replaced_by_id`; it is refused for grading (web
+  evaluation, connector and self-assessment), left out of the answer lists and the week, and kept in the export.
+  History: `attempt.replaced`, `review_run.started`, `review_run.finished`, `review_run.ended`, `review_run.expired`.
+- **Multiple choice** is asked only for a concept without an open question and checked at once
+  (`deterministic-mcq-review-v1`): a correct choice counts as Partial (2), a guess has low confidence and never counts
+  as known.
+- **Ending:** a run ends when every question has an answer, when the learner ends it, or 3 days after it was last used.
+- Rollback: `alembic downgrade 0044` drops `review_runs` and `review_run_items`, `learner_note` and `replaced_by_id`;
+  replaced attempts become `not_applicable` so the older app never offers them for grading. Export first to keep the
+  notes. The older app ignores the new columns.
+
 ### Cheat sheets (`services/cheat_sheets.py`, migration 0044, 2026-11-28)
 
 One printable sheet per exam: key points and formulas from the material and what the learner's notes add, written

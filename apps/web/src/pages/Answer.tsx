@@ -1,6 +1,6 @@
 import { ANSWER_FOLDER, AnswerPhotos, SavedPhotos, usePhotos } from "../components/Photos";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { AnswerClock, watchActivity } from "../answerClock";
 import { Link, useParams, useSearchParams } from "react-router";
 import { get, newKey, request } from "../api";
@@ -10,7 +10,7 @@ import { Async, Card, ErrorNote, GradeChip, PageHead } from "../components/ui";
 import { UNSURE_HINT, dateTime } from "../format";
 import { keys } from "../queries";
 import { usePhone } from "../media";
-import type { AttemptDetail, ConceptRow } from "../types";
+import type { AttemptDetail, ConceptRow, ReviewRunView } from "../types";
 
 /**
  * Pages an assistant links to when it cannot show RecallSpring's forms inside its chat (e.g. Codex): answer one
@@ -35,7 +35,7 @@ interface Draft {
   key: string; // client_request_id: the same one on every retry, so a lost response never saves twice
 }
 
-function readDraft(storeKey: string): Draft {
+function readDraft(storeKey: string, initial = ""): Draft {
   try {
     const raw = localStorage.getItem(storeKey);
     if (raw) {
@@ -45,12 +45,14 @@ function readDraft(storeKey: string): Draft {
   } catch {
     /* storage unavailable: start empty */
   }
-  return { text: "", key: newKey() };
+  return { text: initial, key: newKey() };
 }
 
-export function useDraft(storeKey: string): [Draft, (text: string) => void, () => void] {
-  const [draft, setDraft] = useState<Draft>(() => readDraft(storeKey));
-  useEffect(() => setDraft(readDraft(storeKey)), [storeKey]);
+/** ``initial`` is the text when nothing is stored yet (Change answer starts from the saved answer). */
+export function useDraft(storeKey: string, initial = ""): [Draft, (text: string) => void, () => void] {
+  const [draft, setDraft] = useState<Draft>(() => readDraft(storeKey, initial));
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the initial text matters only for a new key
+  useEffect(() => setDraft(readDraft(storeKey, initial)), [storeKey]);
   const update = (text: string) => {
     const next = { ...draft, text };
     setDraft(next);
@@ -77,6 +79,54 @@ export function BackToAssistant({ what }: { what: string }) {
       <span className="small">Go back to your assistant and tell it you are done. It reads your text from RecallSpring.</span>
     </div>
   );
+}
+
+// ---------------------------------------------------------------- the save key (2026-11-28)
+
+const MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+/** Ctrl + Enter (⌘ + Enter on a Mac) saves from inside the answer. */
+export const SAVE_KEY = MAC ? "⌘ + Enter" : "Ctrl + Enter";
+export const SAVE_KEY_ARIA = MAC ? "Meta+Enter" : "Control+Enter";
+const SAVE_KEY_USES = "rs-save-key-uses";
+/** The quiet hint in the answer box goes away once the key has been used this many times. */
+const HINT_UNTIL = 3;
+
+function saveKeyUses(): number {
+  try {
+    return Number(localStorage.getItem(SAVE_KEY_USES)) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** True when the key was Ctrl/⌘ + Enter (and counted); the caller then saves. */
+export function isSaveKey(e: KeyboardEvent): boolean {
+  if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return false;
+  e.preventDefault();
+  try {
+    localStorage.setItem(SAVE_KEY_USES, String(saveKeyUses() + 1));
+  } catch {
+    /* storage blocked: the hint simply stays */
+  }
+  return true;
+}
+
+/**
+ * The hint, said indirectly (2026-11-28): on the Save button's tooltip always, and as a faint line in the corner of
+ * the answer box only while you type, until you have used the key a few times.
+ */
+export function useSaveKeyHint(hasText: boolean) {
+  const [focused, setFocused] = useState(false);
+  const [uses] = useState(saveKeyUses);
+  return {
+    boxProps: { onFocus: () => setFocused(true), onBlur: () => setFocused(false) },
+    hint:
+      focused && hasText && uses < HINT_UNTIL ? (
+        <span className="save-key-hint" aria-hidden="true">
+          {SAVE_KEY} to save
+        </span>
+      ) : null,
+  };
 }
 
 // ---------------------------------------------------------------- one question
@@ -226,23 +276,44 @@ function useAnswerClock(questionId: string): { clock: AnswerClock; saved: () => 
   return { clock, saved };
 }
 
-/** Review now (2026-11-27): the answer form inside a review in the app; after saving, the review moves on. */
-export function ReviewAnswer({ questionId, onSaved }: { questionId: string; onSaved: (kind: AnswerKind, unsure: boolean) => void }) {
-  const question = useQuery({ queryKey: ["questions", questionId], queryFn: () => get<QuestionView>(`/questions/${questionId}`) });
-  return <Async q={question}>{(q) => <AnswerForm key={q.id} q={q} sessionId={null} inReview={onSaved} />}</Async>;
+/** Inside Review now: where the answer goes, and Change answer (the saved text and note to start from). */
+export interface InReview {
+  runId: string;
+  position: number;
+  change?: { text: string; note: string | null; unsure: boolean };
+  onSaved: (run: ReviewRunView, kind: AnswerKind) => void;
+  onCancel?: () => void;
+}
+
+/** Review now (2026-11-27, kept runs 2026-11-28): the answer form inside a review; after saving, the review moves on. */
+export function ReviewAnswer({
+  courseId,
+  item,
+  review,
+}: {
+  courseId: string;
+  item: { question_id: string; bloom_level: number; prompt: string };
+  review: InReview;
+}) {
+  const q: QuestionView = { id: item.question_id, course_id: courseId, bloom_level: item.bloom_level, prompt: item.prompt, rubric: null };
+  return <AnswerForm key={`${q.id}:${review.change ? "change" : "new"}`} q={q} sessionId={null} inReview={review} />;
 }
 
 function AnswerForm({ q, sessionId, onSaved, inReview }: {
   q: QuestionView;
   sessionId: string | null;
   onSaved?: (kind: AnswerKind, photoIds: string[], unsure: boolean) => void;
-  inReview?: (kind: AnswerKind, unsure: boolean) => void;
+  inReview?: InReview;
 }) {
   const qc = useQueryClient();
-  const [draft, setText, clearDraft] = useDraft(`rs-answer-draft:${q.id}`);
+  const changing = inReview?.change;
+  const [draft, setText, clearDraft] = useDraft(`rs-answer-draft:${q.id}${changing ? ":change" : ""}`, changing?.text ?? "");
+  // A note for the assistant (Review now, 2026-11-28): read when it grades, never graded.
+  const [note, setNote, clearNote] = useDraft(`rs-answer-note:${q.id}${changing ? ":change" : ""}`, changing?.note ?? "");
+  const [noteOpen, setNoteOpen] = useState(false);
   const [openNotes, setOpenNotes] = useState(false);
   // 2026-11-26: "I don't know" while the box is empty; once there is an answer, "Unsure" marks it instead.
-  const [unsure, setUnsure] = useState(false);
+  const [unsure, setUnsure] = useState(changing?.unsure ?? false);
   // 2026-11-27: on phones Unsure and I don't know are both always visible; with text, I don't know asks first.
   const phone = usePhone();
   const [dropAnswer, setDropAnswer] = useState(false);
@@ -254,26 +325,34 @@ function AnswerForm({ q, sessionId, onSaved, inReview }: {
   const timing = useAnswerClock(q.id);
   const hasAnswer = !!draft.text.trim() || photos.ids.length > 0;
   const markedUnsure = hasAnswer && unsure;
+  const keyHint = useSaveKeyHint(!!draft.text.trim());
+  const fields = (kind: AnswerKind) => ({
+    client_request_id: draft.key,
+    kind,
+    answer_text: kind === "answer" ? draft.text : "",
+    answer_mode: openNotes ? "open_notes" : "closed_notes",
+    photo_ids: kind === "answer" ? photos.ids : [],
+    answer_seconds: timing.clock.seconds(q.id),
+    unsure: kind === "answer" && markedUnsure,
+  });
   const save = useMutation({
-    mutationFn: (kind: AnswerKind) =>
-      request<Saved>("/attempts", {
-        key: draft.key,
-        json: {
-          question_id: q.id,
-          session_id: sessionId || null,
-          client_request_id: draft.key,
-          kind,
-          answer_text: kind === "answer" ? draft.text : "",
-          answer_mode: openNotes ? "open_notes" : "closed_notes",
-          photo_ids: kind === "answer" ? photos.ids : [],
-          answer_seconds: timing.clock.seconds(q.id),
-          unsure: kind === "answer" && markedUnsure,
-        },
-      }),
-    onSuccess: (s, kind) => {
+    mutationFn: async (kind: AnswerKind): Promise<{ saved: Saved; run?: ReviewRunView }> => {
+      if (inReview) {
+        const run = await request<ReviewRunView>(`/reviews/runs/${inReview.runId}/items/${inReview.position}/answer`, {
+          key: `${draft.key}:${kind}`,
+          json: { ...fields(kind), learner_note: note.text.trim() || null, replace: !!changing },
+        });
+        const a = run.items[inReview.position]?.answer;
+        return { saved: { attempt_id: a?.attempt_id ?? "", saved_at: a?.submitted_at ?? "" }, run };
+      }
+      const saved = await request<Saved>("/attempts", { key: draft.key, json: { question_id: q.id, session_id: sessionId || null, ...fields(kind) } });
+      return { saved };
+    },
+    onSuccess: ({ saved: s, run }, kind) => {
       const sentPhotos = kind === "answer" ? photos.ids : [];
       timing.saved();
       clearDraft();
+      clearNote();
       photos.clear();
       setSavedPhotos(sentPhotos);
       setSavedText(kind === "answer" ? draft.text : null);
@@ -281,11 +360,16 @@ function AnswerForm({ q, sessionId, onSaved, inReview }: {
       void qc.invalidateQueries({ queryKey: keys.dashboard });
       void qc.invalidateQueries({ queryKey: ["questions", q.id] });
       void qc.invalidateQueries({ queryKey: keys.reviews });
+      void qc.invalidateQueries({ queryKey: keys.reviewRuns });
       void qc.invalidateQueries({ queryKey: ["answers", "waiting"] });
       onSaved?.(kind, sentPhotos, kind === "answer" && markedUnsure);
-      inReview?.(kind, kind === "answer" && markedUnsure);
+      if (inReview && run) inReview.onSaved(run, kind);
     },
   });
+  const saveKey = (e: KeyboardEvent<HTMLElement>) => {
+    if (isSaveKey(e) && hasAnswer && !photos.saving && !save.isPending) save.mutate("answer");
+  };
+  const saveLabel = inReview ? (changing ? "Save the new answer" : "Save and next") : onSaved ? "Save and send to ChatGPT" : "Save answer";
 
   if (saved && inReview) return null;
   if (saved && onSaved) {
@@ -351,9 +435,26 @@ function AnswerForm({ q, sessionId, onSaved, inReview }: {
             You already answered this question once. A new answer is saved as another attempt.
           </p>
         )}
+        {changing && (
+          <p className="notice small" style={{ margin: 0 }}>
+            Changing your answer: the new one is graded, the earlier one stays in its history.
+          </p>
+        )}
         <label className="field">
           Your answer
-          <textarea rows={8} maxLength={20000} value={draft.text} aria-describedby="answer-prompt" onChange={(e) => setText(e.target.value)} />
+          <span className="answer-box">
+            <textarea
+              rows={8}
+              maxLength={20000}
+              value={draft.text}
+              aria-describedby="answer-prompt"
+              aria-keyshortcuts={SAVE_KEY_ARIA}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={saveKey}
+              {...keyHint.boxProps}
+            />
+            {keyHint.hint}
+          </span>
           <span className="hint">The draft stays in this browser until you save it.</span>
         </label>
         <AnswerPhotos photos={photos} />
@@ -362,8 +463,14 @@ function AnswerForm({ q, sessionId, onSaved, inReview }: {
         </label>
         {save.error && <ErrorNote error={save.error} />}
         <div className="row">
-          <button type="submit" className="btn primary" disabled={!hasAnswer || photos.saving || save.isPending}>
-            {onSaved ? "Save and send to ChatGPT" : "Save answer"}
+          <button
+            type="submit"
+            className="btn primary"
+            disabled={!hasAnswer || photos.saving || save.isPending}
+            title={`${saveLabel} · ${SAVE_KEY}`}
+            aria-keyshortcuts={SAVE_KEY_ARIA}
+          >
+            {saveLabel}
           </button>
           {(hasAnswer || phone) && (
             <button
@@ -377,7 +484,7 @@ function AnswerForm({ q, sessionId, onSaved, inReview }: {
               Unsure
             </button>
           )}
-          {(!hasAnswer || phone) && (
+          {(!hasAnswer || phone) && !changing && (
             <button
               type="button"
               className="btn ghost"
@@ -388,7 +495,26 @@ function AnswerForm({ q, sessionId, onSaved, inReview }: {
               I don't know
             </button>
           )}
+          {changing && inReview?.onCancel && (
+            <button type="button" className="btn ghost" onClick={inReview.onCancel}>
+              Keep the saved answer
+            </button>
+          )}
         </div>
+        {inReview &&
+          (noteOpen || note.text ? (
+            <label className="field">
+              Note for your assistant
+              <textarea rows={2} maxLength={1000} value={note.text} onChange={(e) => setNote(e.target.value)} onKeyDown={saveKey} />
+              <span className="hint">Not graded and not part of your answer. Your assistant reads it when it grades.</span>
+            </label>
+          ) : (
+            <p className="small" style={{ margin: 0 }}>
+              <button type="button" className="linklike" onClick={() => setNoteOpen(true)}>
+                + Add a note for your assistant
+              </button>
+            </p>
+          ))}
         {hasAnswer && dropAnswer && (
           <div className="notice small row" role="group" aria-label="Replace your answer with I don't know">
             <span>Save “I don't know” instead of what you wrote? Your text is not kept.</span>

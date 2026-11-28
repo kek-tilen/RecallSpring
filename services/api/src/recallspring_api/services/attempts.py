@@ -53,7 +53,15 @@ def attempt_view(db: Session, attempt: Attempt) -> dict[str, Any]:
         photos=photos.views(db, attempt.photo_ids),
         answer_seconds=attempt.answer_seconds,
         unsure=attempt.guessing,
+        learner_note=attempt.learner_note,
+        replaced_by_id=attempt.replaced_by_id,
     ).model_dump(mode="json")
+
+
+def refuse_replaced(attempt: Attempt) -> None:
+    """A changed answer's earlier version stays as it was written, but nobody grades it (2026-11-28)."""
+    if attempt.status == "replaced":
+        raise ApiError(409, "answer_replaced", "The learner changed this answer; grade the newer one.")
 
 
 def find_by_client_request(db: Session, user_id: uuid.UUID, client_request_id: uuid.UUID) -> Attempt | None:
@@ -185,6 +193,7 @@ def claim_evaluation(db: Session, attempt: Attempt, lease_seconds: int) -> datet
     """Mark the attempt as being evaluated. Returns the claim timestamp, or None if already evaluated."""
     if attempt.kind != "answer":
         raise ApiError(409, "not_evaluable", "Only written answers can be evaluated.")
+    refuse_replaced(attempt)
     if attempt.status == "evaluated":
         return None
     now = clock.now()

@@ -1,11 +1,11 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
-import { request } from "../api";
+import { get, request } from "../api";
 import { Async, Empty, ErrorNote, PageHead } from "../components/ui";
-import { dateLabel, daysFromToday, plural, relativeDay } from "../format";
+import { dateLabel, daysFromToday, plural, relativeDay, timeOnly } from "../format";
 import { courseTitles, keys, useCourses, useReviews } from "../queries";
-import type { CourseColor, ReviewItem } from "../types";
+import type { CourseColor, OpenReviewRun, ReviewItem } from "../types";
 import { CourseDot } from "../components/organise";
 import { StudyIn } from "../components/StudyIn";
 import { WaitingForGrade } from "../components/WaitingForGrade";
@@ -87,12 +87,35 @@ export function dueWords(list: ReviewItem[]): string {
   return [overdue ? `${overdue} overdue` : "", today ? `${today} today` : ""].filter(Boolean).join(" · ");
 }
 
+/** The learner's open Review now runs (2026-11-28): Continue review where they left off. */
+export function useOpenReviewRuns() {
+  return useQuery({ queryKey: keys.reviewRuns, queryFn: () => get<{ items: OpenReviewRun[] }>("/reviews/runs") });
+}
+
+function ContinueRun({ run }: { run: OpenReviewRun }) {
+  const at = (run.next_position ?? 0) + 1;
+  return (
+    <>
+      <Link to={`/review/now/${run.course_id}`} className="btn small primary">
+        Continue review · {at} of {run.total}
+      </Link>
+      <span className="tiny muted review-run-progress">
+        Started {timeOnly(run.started_at)} · {run.answered} of {run.total} answered
+      </span>
+    </>
+  );
+}
+
 /**
  * 2026-11-26: the page says what is due, and per course starts the review itself with the learner's assistant.
  * 2026-11-27 (UI direction): one group per course (its colour, "2 overdue · 4 today", Review in…), its concepts folded
  * below with Snooze; the next 14 days sit beside them.
  */
 function DueNow({ due, titles, colors }: { due: Map<string, ReviewItem[]>; titles: Record<string, string>; colors: Map<string, CourseColor | null> }) {
+  const runs = new Map((useOpenReviewRuns().data?.items ?? []).map((r) => [r.course_id, r]));
+  // a started review comes first; one whose concepts are no longer due (e.g. snoozed) is still listed to continue
+  for (const courseId of runs.keys()) if (!due.has(courseId)) due = new Map([[courseId, []], ...due]);
+  const order = [...due.entries()].sort(([a], [b]) => Number(runs.has(b)) - Number(runs.has(a)));
   return (
     <section className="review-now" aria-labelledby="review-now-title">
       <h2 id="review-now-title" className="sr-only">
@@ -102,8 +125,9 @@ function DueNow({ due, titles, colors }: { due: Map<string, ReviewItem[]>; title
         <p className="muted">Nothing is due now. The next reviews are listed beside this.</p>
       ) : (
         <ul className="review-courses">
-          {[...due.entries()].map(([courseId, list]) => {
+          {order.map(([courseId, list]) => {
             const title = titles[courseId] ?? "Course";
+            const run = runs.get(courseId);
             return (
               <li key={courseId} className="review-course">
                 <div className="review-course-head">
@@ -112,19 +136,23 @@ function DueNow({ due, titles, colors }: { due: Map<string, ReviewItem[]>; title
                   <span className="muted small review-course-count">{dueWords(list)}</span>
                 </div>
                 <div className="review-course-actions">
-                  <Link to={`/review/now/${courseId}`} className="btn small primary">
-                    Review now
-                  </Link>
+                  {run ? (
+                    <ContinueRun run={run} />
+                  ) : (
+                    <Link to={`/review/now/${courseId}`} className="btn small primary">
+                      Review now
+                    </Link>
+                  )}
                   <StudyIn course={{ id: courseId, title }} review={{}} quiet />
                 </div>
-                <details className="review-fold">
+                {list.length > 0 && <details className="review-fold">
                   <summary className="small muted">{plural(list.length, "concept")}</summary>
                   <ul className="list review-concepts">
                     {list.map((i) => (
                       <Row key={i.concept_id} item={i} course="" />
                     ))}
                   </ul>
-                </details>
+                </details>}
               </li>
             );
           })}

@@ -5722,6 +5722,134 @@ details.c2c-version > summary {
   margin-top: 16px;
 }
 
+/* Review now, kept runs (2026-11-28): numbered dots to move around, saved answers read-only. */
+.review-dots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0 14px;
+  padding: 0;
+  list-style: none;
+}
+
+.review-dot {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-elevated);
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.review-dot.saved {
+  background: var(--ramp-0);
+  border-color: var(--ramp-1);
+  color: var(--ink);
+}
+
+.review-dot.dont_know {
+  background: var(--warning-bg);
+  border-color: var(--warning);
+  color: var(--ink);
+}
+
+.review-dot[aria-current="step"] {
+  border: 2px solid var(--primary);
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.review-dot:hover {
+  border-color: var(--primary);
+}
+
+.review-run-nav {
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+
+.review-run-progress {
+  align-self: center;
+}
+
+.review-answered .chat-form-answer {
+  background: var(--surface);
+}
+
+.review-choices {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+
+.review-choices li,
+.review-choice {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+
+.review-choices li.right {
+  border-color: var(--primary);
+}
+
+.review-choices li.wrong {
+  border-style: dashed;
+}
+
+.review-choice-set {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.review-choice-set legend {
+  margin-bottom: 8px;
+  padding: 0;
+}
+
+.review-choice {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  cursor: pointer;
+}
+
+.review-choice:has(input:checked) {
+  border-color: var(--primary);
+}
+
+.review-feedback {
+  margin: 0;
+}
+
+/* The save key, said quietly (2026-11-28): a faint line in the answer box while typing. */
+.answer-box {
+  position: relative;
+  display: block;
+}
+
+.answer-box textarea {
+  width: 100%;
+}
+
+.save-key-hint {
+  position: absolute;
+  right: 10px;
+  bottom: 8px;
+  font-size: 0.72rem;
+  color: var(--muted);
+  opacity: 0.75;
+  pointer-events: none;
+}
+
 /* ------------------------------------------------------------------ Results (UI direction, 2026-11-27) */
 .results-head {
   display: flex;

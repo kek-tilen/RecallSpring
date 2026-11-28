@@ -33,6 +33,13 @@ UNSURE_NOTE = (
     "(from the material, with citations)."
 )
 
+# 2026-11-28: Review now lets the learner leave a note for the assistant with an answer (``learner_note``).
+LEARNER_NOTE_HINT = (
+    "learner_note is the learner's note to you, saved with the answer. Read it as context (what they were unsure "
+    "about, where they learned it) and answer it in your feedback if it asks something. Grade only answer_text: the "
+    "note is never part of the answer and never raises or lowers the grade."
+)
+
 GRADE_NAMES: dict[int, str] = {0: "No evidence", 1: "Fragile", 2: "Partial", 3: "Solid", 4: "Transfer"}
 
 # Owner 2026-11-25: "3/4, grade saved" read like points on a test. Sent with every recorded grade.

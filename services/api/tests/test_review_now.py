@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from recallspring_api.db import new_session
 from recallspring_api.main import create_app
-from recallspring_api.models import Question
+from recallspring_api.models import Attempt, Question
 
 from .conftest import Api, ConnectorApi, FrozenClock, make_user
 
@@ -37,9 +37,21 @@ def test_review_now_reuses_the_least_recently_answered_question(owner_api: Api, 
     # the never-answered question comes before the one answered yesterday
     assert [(i["term"], i["question_id"]) for i in due["items"]] == [("Glycolysis", newer["id"])]
 
-    owner_api.answer(newer["id"])
+    # an answer that waits for a grade counts as answered: the concept is not asked again (2026-11-28)
+    waiting = owner_api.answer(newer["id"]).json()
     again = owner_api.get("/reviews/questions", course_id=ids["course_id"]).json()
-    assert [i["question_id"] for i in again["items"]] == [ids["question_id"]]
+    assert again["items"] == [] and [w["term"] for w in again["waiting"]] == ["Glycolysis"]
+
+    # once it has a grade, the next review asks the question answered least recently
+    with new_session() as db:
+        attempt = db.get(Attempt, uuid.UUID(waiting["attempt_id"]))
+        assert attempt is not None
+        attempt.status = "not_applicable"
+        db.commit()
+    owner_api.answer(newer["id"], kind="dont_know", text="")
+    frozen.advance(days=1)
+    later = owner_api.get("/reviews/questions", course_id=ids["course_id"]).json()
+    assert [i["question_id"] for i in later["items"]] == [ids["question_id"]]
 
 
 def test_due_concepts_without_an_open_question_are_listed_apart(owner_api: Api, frozen: FrozenClock) -> None:

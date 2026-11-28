@@ -266,7 +266,8 @@ def concept_detail(db: Session, user: User, concept: Concept) -> dict[str, Any]:
         list(
             db.scalars(
                 select(Attempt)
-                .where(Attempt.question_id.in_(question_ids), Attempt.user_id == user.id)
+                # A changed answer's earlier version stays in the export, not in the lists (2026-11-28).
+                .where(Attempt.question_id.in_(question_ids), Attempt.user_id == user.id, Attempt.status != "replaced")
                 .order_by(Attempt.submitted_at.desc())
             )
         )
@@ -322,7 +323,7 @@ def attempts_list(db: Session, user: User, course_id: uuid.UUID | None, limit: i
         select(Attempt, Question)
         .join(Question, Question.id == Attempt.question_id)
         .join(Course, Course.id == Question.course_id)
-        .where(Attempt.user_id == user.id, Course.deleted_at.is_(None))
+        .where(Attempt.user_id == user.id, Course.deleted_at.is_(None), Attempt.status != "replaced")
         .order_by(Attempt.submitted_at.desc())
         .limit(limit)
     )

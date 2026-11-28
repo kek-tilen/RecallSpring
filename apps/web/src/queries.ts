@@ -19,6 +19,7 @@ export const keys = {
   groups: ["groups"] as const,
   targets: ["targets"] as const,
   reviews: ["reviews"] as const,
+  reviewRuns: ["review-runs"] as const,
   waiting: (courseId?: string) => ["answers", "waiting", courseId ?? "all"] as const,
   studySettings: ["settings", "study"] as const,
   connector: ["settings", "connector"] as const,

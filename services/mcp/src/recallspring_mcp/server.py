@@ -159,7 +159,8 @@ Start of every study session in a course:
    "provisional" when several answers are defensible or you are unsure, "ungraded" with grade null when it cannot
    be judged. Reward reasoning, not agreement with you. UNSURE: an answer the learner marked as unsure (unsure:
    true, with unsure_note) is graded exactly like any other; if it is below Solid, offer once, briefly, to explain
-   that part again. Cite
+   that part again. NOTE: learner_note is the learner's note to you, saved with the answer (Review now): read it
+   as context and answer it in the feedback if it asks something; grade only the answer, never the note. Cite
    only section IDs you received. Explain the feedback and the next review dates RecallSpring returned. Say the
    level by its name in the learner's language and what it means for this answer (e.g. "Solid: everything the
    question asks is correct"), never a bare number such as "3/4" or "grade saved": it reads like test points.
@@ -759,13 +760,19 @@ async def get_due_reviews(horizon_days: int = 0, course_id: str | None = None) -
 async def get_attempt(attempt_id: str) -> list[str | Image]:
     """Everything needed to grade one attempt: the exact saved answer, the question with its private rubric,
     and the cited source sections. Call this before record_assessment. If the learner added photos of their work
-    (solved on paper), they come as images after the text: they are part of the answer; read and grade them."""
+    (solved on paper), they come as images after the text: they are part of the answer; read and grade them.
+    learner_note, when present, is the learner's note to you: context only, never graded."""
     a = await get_client().get(f"/attempts/{attempt_id}")
     sources = "\n\n".join(
         learner_material(s["text"], section_id=s["section_id"], citation=s["citation_label"]) for s in a.pop("sources")
     )
     typed = a.pop("answer_text") or "(no typed text; see the photos)"
     answer = learner_material(typed, kind="learner_answer", captured_via=a["captured_via"])
+    note = a.pop("learner_note", None)
+    if note:  # Review now (2026-11-28): the learner's note to the assistant, kept apart from the answer
+        answer += "\n\nLearner's note to you (context only, never graded):\n" + learner_material(
+            note, kind="learner_note"
+        )
     text = f"{as_json(a)}\n\nLearner answer:\n{answer}\n\nCited sources:\n{sources or '(none)'}"
     images, lines = await _answer_photos(a.get("photos") or [])
     if lines:
@@ -807,7 +814,8 @@ async def get_self_assessments_to_check(course_id: str | None = None) -> str:
 async def get_answers_to_grade(course_id: str | None = None) -> str:
     """Saved answers that still wait for a grade (the learner answered in RecallSpring, e.g. Review now), oldest
     first, optionally in one course; total counts all. Grade each: get_attempt(attempt_id), then record_assessment
-    (or record_assessments) by the grading_scale. unsure means the learner marked the answer as unsure."""
+    (or record_assessments) by the grading_scale. unsure means the learner marked the answer as unsure;
+    learner_note is a note they left for you (context, never graded)."""
     return as_json(await get_client().get("/answers-to-grade", course_id=course_id))
 
 

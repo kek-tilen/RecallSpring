@@ -459,6 +459,27 @@ class AttemptIn(BaseModel):
     )
 
 
+class ReviewRunStartIn(BaseModel):
+    course_id: uuid.UUID
+
+
+class ReviewRunAnswerIn(BaseModel):
+    """One answer in a Review now run (2026-11-28): the fields of an attempt, plus a note for the assistant, the
+    option of a multiple-choice question, and ``replace`` for Change answer."""
+
+    client_request_id: uuid.UUID
+    kind: Literal["answer", "dont_know"] = "answer"
+    answer_text: str = Field(default="", max_length=20_000)
+    answer_mode: Literal["closed_notes", "open_notes"] = "closed_notes"
+    photo_ids: list[uuid.UUID] = Field(default_factory=list, max_length=4)
+    answer_seconds: AnswerSeconds = None
+    unsure: bool = False
+    learner_note: str | None = Field(default=None, max_length=1000)
+    option: str | None = Field(default=None, max_length=10)
+    guessing: bool = False
+    replace: bool = False
+
+
 class AttemptCreatedOut(BaseModel):
     attempt_id: uuid.UUID
     status: str
@@ -502,6 +523,10 @@ class AttemptOut(BaseModel):
     photos: list[dict[str, Any]] = Field(default_factory=list)  # [{id, filename, available}]
     answer_seconds: int | None = None  # time spent in the answer form (ADR-014 §3), never a measure of learning
     unsure: bool = False  # marked unsure (an open answer) or a guess (a closed one) by the learner
+    # Review now (2026-11-28): the learner's note for the assistant (read when grading, never graded) and, for a
+    # changed answer, the attempt that replaced it (a replaced answer is never graded).
+    learner_note: str | None = None
+    replaced_by_id: uuid.UUID | None = None
 
 
 class SelfAssessmentIn(BaseModel):

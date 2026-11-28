@@ -1,108 +1,437 @@
-import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
-import { Link, useParams } from "react-router";
-import { get } from "../api";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRef, useState, type KeyboardEvent } from "react";
+import { Link, useNavigate, useParams } from "react-router";
+import { newKey, request } from "../api";
+import { MathText } from "../components/Markdown";
+import { SavedPhotos } from "../components/Photos";
 import { StudyIn } from "../components/StudyIn";
-import { Async, PageHead } from "../components/ui";
+import { Async, ErrorNote, GradeChip, PageHead } from "../components/ui";
 import { WaitingForGrade } from "../components/WaitingForGrade";
-import { plural } from "../format";
-import { courseTitles, useCourses } from "../queries";
-import type { ReviewQuestions } from "../types";
-import { ReviewAnswer, type AnswerKind } from "./Answer";
-
-interface Done {
-  term: string;
-  kind: AnswerKind;
-  unsure: boolean;
-}
+import { plural, timeOnly } from "../format";
+import { courseTitles, keys, useCourses } from "../queries";
+import type { ReviewRunItem, ReviewRunStart, ReviewRunView } from "../types";
+import { ReviewAnswer, SAVE_KEY, SAVE_KEY_ARIA, isSaveKey } from "./Answer";
 
 /**
  * Review now (UI direction, 2026-11-27): the concepts of a course that are due, one saved question each, answered from
- * memory here; then one summary and Grade my answers in…. The list is fixed when the review starts.
+ * memory here; then one summary and Grade my answers in….
+ *
+ * 2026-11-28: the review is kept on the server (``/reviews/runs``), so leaving and coming back continues at the first
+ * question without an answer. The numbered dots and Previous / Next move around it; a saved answer shows read-only,
+ * with Change answer while it still waits for a grade. A concept with only a multiple-choice question is asked that way
+ * and checked at once.
  */
 export function ReviewRunPage() {
   const { courseId = "" } = useParams();
   const title = courseTitles(useCourses().data)[courseId] ?? "this course";
+  // Every visit asks the server again: it continues the open review, or starts one with what is due now.
   const q = useQuery({
     queryKey: ["review-run", courseId],
-    queryFn: () => get<ReviewQuestions>("/reviews/questions", { course_id: courseId }),
+    queryFn: () => request<ReviewRunStart>("/reviews/runs", { json: { course_id: courseId } }),
     staleTime: Infinity,
     refetchOnWindowFocus: false,
+    refetchOnMount: "always",
+    retry: false,
   });
-  const [done, setDone] = useState<Done[]>([]);
   return (
     <div className="page review-run">
       <Async q={q} lines={4}>
-        {(r) => {
-          const item = r.items[done.length];
-          if (r.items.length > 0 && item) {
-            return (
-              <>
-                <div className="review-run-top">
-                  <Link to="/review" className="muted small">
-                    <span aria-hidden="true">✕</span> End review
-                  </Link>
-                  <span className="muted small">
-                    {done.length + 1} of {r.items.length}
-                  </span>
-                </div>
-                <ol className="review-progress" aria-hidden="true">
-                  {r.items.map((i, n) => (
-                    <li key={i.concept_id} className={n < done.length ? "done" : n === done.length ? "now" : undefined} />
-                  ))}
-                </ol>
-                <p className="muted small review-run-what">
-                  {title} · {item.term} · from memory
-                </p>
-                <ReviewAnswer
-                  key={item.question_id}
-                  questionId={item.question_id}
-                  onSaved={(kind, unsure) => setDone((d) => [...d, { term: item.term, kind, unsure }])}
-                />
-              </>
-            );
-          }
-          return <Finished done={done} r={r} courseId={courseId} title={title} />;
-        }}
+        {(r) =>
+          r.run ? (
+            <Run key={r.run.id} first={r.run} title={title} />
+          ) : (
+            <NothingToAsk r={r} courseId={courseId} title={title} />
+          )
+        }
       </Async>
     </div>
   );
 }
 
-function Finished({ done, r, courseId, title }: { done: Done[]; r: ReviewQuestions; courseId: string; title: string }) {
-  const answered = done.filter((d) => d.kind === "answer").length;
+function NothingToAsk({ r, courseId, title }: { r: ReviewRunStart; courseId: string; title: string }) {
+  const without = r.without_question ?? [];
+  const waiting = r.waiting ?? [];
   return (
     <>
-      <PageHead title={done.length ? "Review done" : `Review ${title}`} />
-      {done.length > 0 ? (
-        <>
-          <p className="review-run-sum">
-            {answered > 0
-              ? `${plural(answered, "answer")} saved. Each is waiting for a grade; the next review dates follow the grades.`
-              : "Nothing to grade: the concepts you did not know come back soon."}
-          </p>
-          <ul className="review-done">
-            {done.map((d) => (
-              <li key={d.term}>
-                <span>{d.term}</span>
-                <span className="muted small">{d.kind === "dont_know" ? "I don't know" : d.unsure ? "Saved · unsure" : "Saved"}</span>
-              </li>
-            ))}
-          </ul>
-          <WaitingForGrade courseId={courseId} />
-        </>
-      ) : (
-        r.without_question.length === 0 && <p className="muted">Nothing is due in {title} now.</p>
+      <PageHead title={`Review ${title}`} />
+      {waiting.length > 0 && (
+        <p>
+          {waiting.length === 1 ? `${waiting[0]!.term} is` : `${plural(waiting.length, "concept")} are`} answered and waiting for a grade.
+          The next review dates follow the grades.
+        </p>
       )}
-      {r.without_question.length > 0 && (
-        <div className="review-run-without">
-          <p className="small">
-            {r.without_question.map((c) => c.term).join(", ")} {r.without_question.length === 1 ? "has" : "have"} no saved question to answer here
-            yet. Your assistant asks new ones:
-          </p>
-          <StudyIn course={{ id: courseId, title }} review={{}} />
+      {without.length === 0 && waiting.length === 0 && <p className="muted">Nothing is due in {title} now.</p>}
+      <Without courseId={courseId} title={title} without={without} />
+      <WaitingForGrade courseId={courseId} />
+      <p>
+        <Link to="/review" className="btn">
+          Back to Review
+        </Link>
+      </p>
+    </>
+  );
+}
+
+function Without({ courseId, title, without }: { courseId: string; title: string; without: { term: string }[] }) {
+  if (without.length === 0) return null;
+  return (
+    <div className="review-run-without">
+      <p className="small">
+        {without.map((c) => c.term).join(", ")} {without.length === 1 ? "has" : "have"} no saved question to answer here yet. Your
+        assistant asks new ones:
+      </p>
+      <StudyIn course={{ id: courseId, title }} review={{}} />
+    </div>
+  );
+}
+
+/** The next question without an answer after ``from`` (then from the start), or null when all have one. */
+function nextOpen(run: ReviewRunView, from: number): number | null {
+  const open = run.items.filter((i) => !i.answer).map((i) => i.position);
+  return open.find((p) => p > from) ?? open[0] ?? null;
+}
+
+function stateOf(item: ReviewRunItem): "saved" | "dont_know" | "open" {
+  return !item.answer ? "open" : item.answer.kind === "dont_know" ? "dont_know" : "saved";
+}
+
+const STATE_WORDS = { saved: "saved", dont_know: "I don't know", open: "not answered" };
+
+function Run({ first, title }: { first: ReviewRunView; title: string }) {
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const [run, setRun] = useState(first);
+  // null = the summary at the end
+  const [pos, setPos] = useState<number | null>(first.next_position);
+  const [changing, setChanging] = useState(false);
+  const [confirmEnd, setConfirmEnd] = useState(false);
+  const left = run.total - run.answered;
+  const end = useMutation({
+    mutationFn: () => request<ReviewRunView>(`/reviews/runs/${run.id}/end`, { method: "POST" }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.reviewRuns });
+      void navigate("/review");
+    },
+  });
+  const go = (p: number | null) => {
+    setChanging(false);
+    setConfirmEnd(false);
+    setPos(p);
+  };
+  const saved = (next: ReviewRunView, at: number, closed: boolean) => {
+    setRun(next);
+    setChanging(false);
+    // a multiple-choice answer stays on screen with its check; an open answer moves on
+    if (!closed) setPos(nextOpen(next, at));
+  };
+  const item = pos === null ? undefined : run.items[pos];
+  return (
+    <>
+      <div className="review-run-top">
+        {run.open && left > 0 ? (
+          <button type="button" className="linklike muted small" aria-expanded={confirmEnd} onClick={() => setConfirmEnd(!confirmEnd)}>
+            <span aria-hidden="true">✕</span> End review
+          </button>
+        ) : (
+          <Link to="/review" className="muted small">
+            <span aria-hidden="true">✕</span> Back to Review
+          </Link>
+        )}
+        <span className="muted small">
+          {item ? `${item.position + 1} of ${run.total}` : `${run.answered} of ${run.total} answered`}
+          {item?.answer && run.answered > 0 ? ` · ${run.answered} saved` : ""}
+        </span>
+      </div>
+      {confirmEnd && (
+        <div className="notice small row" role="group" aria-label="End the review">
+          <span>
+            {plural(left, "question")} {left === 1 ? "is" : "are"} not answered. {left === 1 ? "It stays" : "They stay"} due.
+          </span>
+          <button type="button" className="btn small" disabled={end.isPending} onClick={() => end.mutate()}>
+            End review
+          </button>
+          <button type="button" className="btn small ghost" onClick={() => setConfirmEnd(false)}>
+            Keep going
+          </button>
+          {end.error && <ErrorNote error={end.error} />}
         </div>
       )}
+      <ol className="review-dots" aria-label="Questions in this review">
+        {run.items.map((i) => {
+          const state = stateOf(i);
+          return (
+            <li key={i.position}>
+              <button
+                type="button"
+                className={`review-dot ${state}`}
+                aria-current={i.position === pos ? "step" : undefined}
+                aria-label={`Question ${i.position + 1}: ${i.term}, ${STATE_WORDS[state]}`}
+                title={`${i.term} · ${STATE_WORDS[state]}`}
+                onClick={() => go(i.position)}
+              >
+                {i.position + 1}
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+      {item ? (
+        <>
+          <p className="muted small review-run-what">
+            {title} · {item.term} · {item.question_type === "mcq" ? "choose one" : "from memory"}
+            {item.question_type === "mcq" && !item.answer ? " · no open question saved yet" : ""}
+          </p>
+          {!item.answer ? (
+            !run.open ? (
+              <p className="notice small">This review has ended, so this question was not answered here. It stays due.</p>
+            ) : item.question_type === "mcq" ? (
+              <ChoiceAnswer key={item.position} run={run} item={item} onSaved={(r) => saved(r, item.position, true)} />
+            ) : (
+              <ReviewAnswer
+                key={item.position}
+                courseId={run.course_id}
+                item={item}
+                review={{ runId: run.id, position: item.position, onSaved: (r) => saved(r, item.position, false) }}
+              />
+            )
+          ) : changing && item.answer.can_change ? (
+            <ReviewAnswer
+              courseId={run.course_id}
+              item={item}
+              review={{
+                runId: run.id,
+                position: item.position,
+                change: { text: item.answer.answer_text, note: item.answer.learner_note, unsure: item.answer.unsure },
+                onSaved: (r) => saved(r, item.position, false),
+                onCancel: () => setChanging(false),
+              }}
+            />
+          ) : (
+            <Answered item={item} onChange={() => setChanging(true)} />
+          )}
+          {!changing && (
+            <div className="row review-run-nav">
+              <button type="button" className="btn ghost" disabled={item.position === 0} onClick={() => go(item.position - 1)}>
+                ← Previous
+              </button>
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => go(item.position + 1 < run.total ? item.position + 1 : null)}
+              >
+                {item.position + 1 < run.total ? "Next →" : "Summary →"}
+              </button>
+              {item.answer && (
+                <>
+                  <span style={{ flex: 1 }} />
+                  {run.next_position !== null && run.open ? (
+                    <button type="button" className="btn primary" onClick={() => go(nextOpen(run, item.position))}>
+                      Go to the next open one · {(nextOpen(run, item.position) ?? 0) + 1}
+                    </button>
+                  ) : (
+                    <button type="button" className="btn primary" onClick={() => go(null)}>
+                      See the summary
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+        </>
+      ) : (
+        <Summary run={run} title={title} onOpen={go} />
+      )}
+    </>
+  );
+}
+
+function Answered({ item, onChange }: { item: ReviewRunItem; onChange: () => void }) {
+  const a = item.answer!;
+  const waiting = a.status === "saved_awaiting_evaluation" || a.status === "evaluating";
+  return (
+    <div className="card stack review-answered" style={{ gap: 10 }}>
+      <p className="pre" style={{ margin: 0, fontWeight: 600 }}>
+        <MathText text={item.prompt} />
+      </p>
+      {item.question_type === "mcq" && item.options ? (
+        <ul className="review-choices" aria-label="Options">
+          {item.options.map((o) => {
+            const chosen = o.key === a.selected_option;
+            const right = o.key === a.correct_option;
+            return (
+              <li key={o.key} className={right ? "right" : chosen ? "wrong" : undefined}>
+                <span>
+                  {o.key}) {o.text}
+                </span>
+                {chosen && <span className="small muted"> · your choice</span>}
+                {right && !chosen && <span className="small muted"> · correct</span>}
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+      <p className="tiny muted review-answer-label" style={{ margin: 0 }}>
+        {a.kind === "dont_know" ? "You said you don't know" : "Your answer"} · saved {timeOnly(a.submitted_at)}
+        {waiting ? " · waiting for a grade" : ""}
+      </p>
+      {a.kind === "answer" && item.question_type === "open" && (
+        <div className="chat-form-answer pre" aria-label="Your answer">
+          {a.answer_text || "(photos only)"}
+        </div>
+      )}
+      <SavedPhotos ids={a.photos} label="Photos saved with your answer" />
+      {(a.unsure || a.guessing || a.grade !== null) && (
+        <div className="row tiny" style={{ gap: 8, flexWrap: "wrap" }}>
+          {a.unsure && <span className="chip">Unsure</span>}
+          {a.guessing && <span className="chip">I guessed</span>}
+          {a.grade !== null && <GradeChip grade={a.grade} status={a.grade_status} />}
+        </div>
+      )}
+      {a.feedback && (a.evaluator_kind === "deterministic" || !waiting) && <p className="small review-feedback">{a.feedback}</p>}
+      {a.learner_note && (
+        <p className="small muted" style={{ margin: 0 }}>
+          Note for your assistant: {a.learner_note}
+        </p>
+      )}
+      {a.can_change && (
+        <p className="small" style={{ margin: 0 }}>
+          <button type="button" className="linklike" onClick={onChange}>
+            Change answer
+          </button>
+          <span className="muted"> · possible until it is graded</span>
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** A concept with only a multiple-choice question (2026-11-28): checked at once by RecallSpring, no model. */
+function ChoiceAnswer({ run, item, onSaved }: { run: ReviewRunView; item: ReviewRunItem; onSaved: (r: ReviewRunView) => void }) {
+  const qc = useQueryClient();
+  const [choice, setChoice] = useState<string | null>(null);
+  const [guess, setGuess] = useState(false);
+  // one client request per choice, so a retry never saves twice and a new choice is a new answer
+  const keyFor = useRef(new Map<string, string>());
+  const options = item.options ?? [];
+  const save = useMutation({
+    mutationFn: (kind: "answer" | "dont_know") => {
+      const sig = `${kind}:${choice}:${guess}`;
+      if (!keyFor.current.has(sig)) keyFor.current.set(sig, newKey());
+      const key = keyFor.current.get(sig)!;
+      return request<ReviewRunView>(`/reviews/runs/${run.id}/items/${item.position}/answer`, {
+        key,
+        json: { client_request_id: key, kind, option: kind === "answer" ? choice : null, guessing: kind === "answer" && guess },
+      });
+    },
+    onSuccess: (r) => {
+      void qc.invalidateQueries({ queryKey: keys.reviews });
+      void qc.invalidateQueries({ queryKey: keys.reviewRuns });
+      void qc.invalidateQueries({ queryKey: keys.dashboard });
+      onSaved(r);
+    },
+  });
+  const onKey = (e: KeyboardEvent<HTMLFormElement>) => {
+    if (isSaveKey(e)) {
+      if (choice && !save.isPending) save.mutate("answer");
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = e.key.toLowerCase();
+    const n = /^[1-9]$/.test(k) ? Number(k) - 1 : -1;
+    const hit = options[n] ?? options.find((o) => o.key.toLowerCase() === k);
+    if (hit && !(e.target instanceof HTMLTextAreaElement)) setChoice(hit.key);
+  };
+  return (
+    <form
+      className="card stack"
+      style={{ gap: 10 }}
+      onKeyDown={onKey}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (choice) save.mutate("answer");
+      }}
+    >
+      <fieldset className="review-choice-set">
+        <legend className="pre" style={{ fontWeight: 600 }}>
+          <MathText text={item.prompt} />
+        </legend>
+        {options.map((o, n) => (
+          <label key={o.key} className="review-choice" title={`Key ${n + 1}`}>
+            <input type="radio" name={`choice-${item.position}`} checked={choice === o.key} onChange={() => setChoice(o.key)} />
+            <span>
+              {o.key}) {o.text}
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      {save.error && <ErrorNote error={save.error} />}
+      <div className="row">
+        <button
+          type="submit"
+          className="btn primary"
+          disabled={!choice || save.isPending}
+          title={`Check my answer · ${SAVE_KEY}`}
+          aria-keyshortcuts={SAVE_KEY_ARIA}
+        >
+          Check my answer
+        </button>
+        <button type="button" className="guess-toggle" aria-pressed={guess} disabled={!choice || save.isPending} onClick={() => setGuess(!guess)}>
+          I guessed
+        </button>
+        {!choice && (
+          <button type="button" className="btn ghost" disabled={save.isPending} onClick={() => save.mutate("dont_know")}>
+            I don't know
+          </button>
+        )}
+      </div>
+      <p className="tiny muted" style={{ margin: 0 }}>
+        RecallSpring checks this at once. A guess never counts as known.
+      </p>
+    </form>
+  );
+}
+
+function Summary({ run, title, onOpen }: { run: ReviewRunView; title: string; onOpen: (p: number) => void }) {
+  const answered = run.items.filter((i) => i.answer?.kind === "answer" && i.question_type === "open").length;
+  const left = run.total - run.answered;
+  return (
+    <>
+      <PageHead title={left === 0 ? "Review done" : `Review ${title}`} />
+      <p className="review-run-sum">
+        {answered > 0
+          ? `${plural(answered, "answer")} saved. Each is waiting for a grade; the next review dates follow the grades.`
+          : run.answered > 0
+            ? "Nothing to grade: the concepts you did not know come back soon."
+            : "No answers yet."}
+        {left > 0 && run.open ? ` ${plural(left, "question")} still open.` : ""}
+      </p>
+      <ul className="review-done">
+        {run.items.map((i) => {
+          const a = i.answer;
+          return (
+            <li key={i.position}>
+              <button type="button" className="linklike" onClick={() => onOpen(i.position)}>
+                {i.term}
+              </button>
+              <span className="muted small">
+                {!a
+                  ? "Not answered"
+                  : a.kind === "dont_know"
+                    ? "I don't know"
+                    : a.grade !== null && i.question_type === "mcq"
+                      ? a.grade > 0
+                        ? "Correct"
+                        : "Not correct"
+                      : a.unsure
+                        ? "Saved · unsure"
+                        : "Saved"}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <WaitingForGrade courseId={run.course_id} />
+      <Without courseId={run.course_id} title={title} without={run.without_question} />
       <p>
         <Link to="/review" className="btn">
           Back to Review

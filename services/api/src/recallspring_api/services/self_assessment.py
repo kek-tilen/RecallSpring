@@ -53,6 +53,8 @@ def suggested_grade(states: list[str]) -> int:
 def unavailable(attempt: Attempt, question: Question, assessments: list[Assessment]) -> str | None:
     if attempt.kind != "answer":
         return "not_an_answer"
+    if attempt.status == "replaced":
+        return "answer_replaced"
     if any(a.evaluator_kind == "self" for a in assessments):
         return "already_self_assessed"
     if assessments:

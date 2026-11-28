@@ -3,8 +3,9 @@ from __future__ import annotations
 import uuid
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Path, Query
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import clock
@@ -13,7 +14,8 @@ from ..deps import Ctx, WriteCtx, commit_with_response, current_ctx, replay_if_s
 from ..errors import ApiError
 from ..learning.scheduler import local_day_start
 from ..models import Concept, Course, ReviewDeferral, ReviewState
-from ..schemas import DeferIn, ReviewItemOut, ReviewQueueOut
+from ..schemas import DeferIn, ReviewItemOut, ReviewQueueOut, ReviewRunAnswerIn, ReviewRunStartIn
+from ..services import review_runs
 from ..services.events import audit, learning_event
 from ..services.ownership import owned
 from ..services.review_now import questions_for_review, waiting_answers
@@ -57,6 +59,81 @@ def review_questions(
     in the app; concepts without an open question are listed apart."""
     course = owned(db, Course, course_id, ctx.user.id)
     return questions_for_review(db, ctx.user, course, clock.now())
+
+
+@router.post("/reviews/runs")
+def start_review_run(
+    payload: ReviewRunStartIn, ctx: WriteCtx = Depends(write_ctx), db: Session = Depends(get_db)
+) -> JSONResponse:
+    """Review now (2026-11-28): continue the course's open review, or start one with the questions due now. The
+    questions are fixed for the run; ``run`` is null when nothing can be asked here (none saved, or every due
+    concept's answer waits for a grade)."""
+    if replay := replay_if_seen(db, ctx, payload):
+        return replay
+    course = owned(db, Course, payload.course_id, ctx.user.id)
+    try:
+        body = review_runs.start(db, ctx.user, course, clock.now(), ctx.request_id)
+    except IntegrityError:  # another tab started the same course's run at the same moment: continue that one
+        db.rollback()
+        body = review_runs.start(db, ctx.user, course, clock.now(), ctx.request_id)
+    return commit_with_response(db, ctx, payload, 200, body)
+
+
+@router.get("/reviews/runs")
+def open_review_runs(ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db)) -> dict[str, object]:
+    """The learner's open reviews (Continue review on the Review page)."""
+    return {"items": review_runs.open_runs(db, ctx.user, clock.now())}
+
+
+@router.get("/reviews/runs/{run_id}")
+def get_review_run(
+    run_id: uuid.UUID, ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db)
+) -> dict[str, object]:
+    return review_runs.view(db, ctx.user, review_runs.get_run(db, ctx.user, run_id), clock.now())
+
+
+@router.post("/reviews/runs/{run_id}/items/{position}/answer")
+def answer_review_item(
+    run_id: uuid.UUID,
+    payload: ReviewRunAnswerIn,
+    position: int = Path(ge=0, le=499),
+    ctx: WriteCtx = Depends(write_ctx),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    """Save the answer to one question of the run (persist-first), or change it while it waits for a grade
+    (``replace``). A multiple-choice answer is checked at once, without a model."""
+    if replay := replay_if_seen(db, ctx, payload):
+        return replay
+    run = review_runs.get_run(db, ctx.user, run_id, for_update=True)
+    try:
+        body = review_runs.answer(db, ctx.user, run, position, payload, clock.now(), ctx.request_id)
+    except IntegrityError as exc:
+        db.rollback()
+        raise ApiError(
+            409, "client_request_id_conflict", "This client_request_id was already used for a different answer."
+        ) from exc
+    return commit_with_response(db, ctx, payload, 200, body)
+
+
+@router.post("/reviews/runs/{run_id}/end")
+def end_review_run(
+    run_id: uuid.UUID, ctx: WriteCtx = Depends(write_ctx), db: Session = Depends(get_db)
+) -> JSONResponse:
+    """End the review; unanswered concepts stay due."""
+    if replay := replay_if_seen(db, ctx, None):
+        return replay
+    run = review_runs.get_run(db, ctx.user, run_id, for_update=True)
+    body = review_runs.end(db, ctx.user, run, clock.now(), ctx.request_id)
+    audit(
+        db,
+        actor_id=ctx.user.id,
+        action="review_run.end",
+        target_type="review_run",
+        target_id=run.id,
+        details={"answered": body["answered"], "questions": body["total"]},
+        request_id=ctx.request_id,
+    )
+    return commit_with_response(db, ctx, None, 200, body)
 
 
 @router.get("/answers/waiting")

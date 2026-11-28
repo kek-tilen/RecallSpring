@@ -936,11 +936,79 @@ export interface NoteRevision {
   saved_at: string;
 }
 
-/** Review now (2026-11-27): one saved open question per due concept of a course. */
+/** Review now (2026-11-27): one saved question per due concept of a course (an open one first). */
 export interface ReviewQuestions {
   course_id: string;
-  items: { concept_id: string; term: string; question_id: string; bloom_level: number }[];
+  items: { concept_id: string; term: string; question_id: string; question_type: "open" | "mcq"; bloom_level: number }[];
   without_question: { concept_id: string; term: string }[];
+  waiting: { concept_id: string; term: string }[];
+}
+
+/** Review now's kept run (2026-11-28): leave and continue, look back at saved answers, change one. */
+export interface ReviewRunAnswer {
+  attempt_id: string;
+  kind: "answer" | "dont_know";
+  answer_text: string;
+  selected_option: string | null;
+  correct_option: string | null;
+  unsure: boolean;
+  guessing: boolean;
+  learner_note: string | null;
+  status: string;
+  submitted_at: string;
+  photos: { id: string; filename?: string; available?: boolean }[];
+  grade: number | null;
+  grade_status: string | null;
+  evaluator_kind: string | null;
+  feedback: string | null;
+  can_change: boolean;
+}
+
+export interface ReviewRunItem {
+  position: number;
+  concept_id: string;
+  term: string;
+  question_id: string;
+  question_type: "open" | "mcq";
+  bloom_level: number;
+  prompt: string;
+  options: { key: string; text: string }[] | null;
+  answer: ReviewRunAnswer | null;
+}
+
+export interface ReviewRunView {
+  id: string;
+  course_id: string;
+  course_title: string;
+  started_at: string;
+  last_active_at: string;
+  expires_at: string | null;
+  ended_at: string | null;
+  end_reason: "finished" | "ended" | "expired" | null;
+  open: boolean;
+  total: number;
+  answered: number;
+  next_position: number | null;
+  items: ReviewRunItem[];
+  without_question: { concept_id: string; term: string }[];
+}
+
+export interface ReviewRunStart {
+  run: ReviewRunView | null;
+  started: boolean;
+  without_question?: { concept_id: string; term: string }[];
+  waiting?: { concept_id: string; term: string }[];
+}
+
+export interface OpenReviewRun {
+  id: string;
+  course_id: string;
+  started_at: string;
+  last_active_at: string;
+  total: number;
+  answered: number;
+  next_position: number | null;
+  states: ("answer" | "dont_know" | null)[];
 }
 
 export interface WaitingAnswer {

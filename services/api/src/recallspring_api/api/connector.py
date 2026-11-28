@@ -25,7 +25,7 @@ from ..deps import Ctx, WriteCtx, commit_with_response, replay_if_seen
 from ..errors import ApiError
 from ..ingest import renderer, visuals
 from ..ingest.storage import blob_path
-from ..learning.grading import GRADE_NAMES, GRADING_SCALE, TELL_THE_LEARNER, UNSURE_NOTE
+from ..learning.grading import GRADE_NAMES, GRADING_SCALE, LEARNER_NOTE_HINT, TELL_THE_LEARNER, UNSURE_NOTE
 from ..models import (
     Assessment,
     Attempt,
@@ -533,6 +533,7 @@ def get_attempt(
         **attempt_svc.attempt_view(db, attempt),
         "grading_scale": GRADING_SCALE,
         **({"unsure_note": UNSURE_NOTE} if unsure else {}),
+        **({"learner_note_hint": LEARNER_NOTE_HINT} if attempt.learner_note else {}),
         "question": question_view(db, question, ctx.user.id),
         "sources": [
             {
@@ -568,6 +569,7 @@ def record_one_assessment(
     attempt = owned(db, Attempt, attempt_id, ctx.user.id, for_update=True)
     if attempt.kind != "answer":
         raise ApiError(409, "not_evaluable", "Only written answers can be assessed.")
+    attempt_svc.refuse_replaced(attempt)
     if db.scalar(select(Assessment.id).where(Assessment.attempt_id == attempt.id, Assessment.evaluator_kind == "ai")):
         raise ApiError(
             409,
