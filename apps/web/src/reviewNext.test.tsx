@@ -91,8 +91,26 @@ describe("Next 14 days", () => {
     expect(bars[2]!.getAttribute("aria-label")).toMatch(/: no reviews$/);
     fireEvent.mouseEnter(bars[3]!);
     expect(screen.getByRole("tooltip", { hidden: true }).textContent).toMatch(/: 1 review$/);
+    fireEvent.mouseLeave(bars[3]!);
+    // a click opens only that day and marks its bar until the day is closed
     fireEvent.click(bars[3]!);
     expect(fold(/in 3 days/).open).toBe(true);
+    expect(fold(/^Tomorrow$/).open).toBe(false);
+    expect(bars[3]!.getAttribute("aria-pressed")).toBe("true");
+    expect(bars[3]!.className).toContain("picked");
+    fireEvent.click(bars[1]!);
+    expect(fold(/^Tomorrow$/).open).toBe(true);
+    expect(fold(/in 3 days/).open).toBe(false);
+    expect(bars[3]!.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("shows the tip on a tap, for phones", async () => {
+    serve();
+    show();
+    const bars = within(await screen.findByRole("group", { name: "Reviews per day, the next 14 days" })).getAllByRole("button");
+    fireEvent.pointerDown(bars[1]!, { pointerType: "touch" });
+    fireEvent.click(bars[1]!);
+    expect(screen.getByRole("tooltip", { hidden: true }).textContent).toMatch(/^Tomorrow, .+: 2 reviews/);
   });
 
   it("filters the days and the bars by course, and remembers it", async () => {

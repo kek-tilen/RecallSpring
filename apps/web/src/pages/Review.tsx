@@ -103,6 +103,7 @@ function NextDays({
   const chosen = course !== "all" && inPlan.includes(course) ? course : "all";
   const setCourse = (c: string) => {
     setCourseState(c);
+    setPicked(null);
     try {
       localStorage.setItem(COURSE_STORE, c);
     } catch {
@@ -115,15 +116,37 @@ function NextDays({
   const firstDay = byDay.findIndex((list, d) => d > 0 && list.length > 0);
   const [open, setOpen] = useState<Set<number>>(() => new Set([firstDay > 0 ? firstDay : 1]));
   const [tip, setTip] = useState<number | null>(null);
+  // the day opened from its bar (2026-11-28): only that day open, its bar marked until it is closed
+  const [picked, setPicked] = useState<number | null>(null);
+  const touch = useRef(false);
+  const tipTimer = useRef<number | undefined>(undefined);
   const folds = useRef<Record<number, HTMLDetailsElement | null>>({});
   const max = Math.max(1, ...byDay.map((l) => l.length));
-  const toggle = (d: number, on: boolean) =>
+  const toggle = (d: number, on: boolean) => {
+    if (!on && d === picked) setPicked(null);
     setOpen((prev) => {
       const next = new Set(prev);
       if (on) next.add(d);
       else next.delete(d);
       return next;
     });
+  };
+  const pick = (d: number) => {
+    if (touch.current) {
+      // a phone has no pointing: a tap shows the tip for a moment, as well as opening the day
+      setTip(d);
+      window.clearTimeout(tipTimer.current);
+      tipTimer.current = window.setTimeout(() => setTip(null), 2500);
+    }
+    if (d === 0) {
+      // today's reviews are the courses on the left (above on a phone)
+      document.querySelector(".review-now")?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+      return;
+    }
+    setPicked(d);
+    setOpen(new Set([d]));
+    requestAnimationFrame(() => folds.current[d]?.scrollIntoView?.({ block: "nearest", behavior: "smooth" }));
+  };
   const tipText = (d: number) => {
     const list = byDay[d]!;
     const head = `${d === 0 ? "Today" : d === 1 ? `Tomorrow, ${shortDay(dates[d]!)}` : shortDay(dates[d]!)}: ${
@@ -154,18 +177,22 @@ function NextDays({
             <button
               key={d}
               type="button"
-              className={`review-day${d === 0 ? " today" : list.length ? " on" : ""}`}
+              className={`review-day${d === 0 ? " today" : list.length ? " on" : ""}${picked === d ? " picked" : ""}`}
               aria-label={tipText(d)}
+              aria-pressed={d === 0 ? undefined : picked === d}
               disabled={list.length === 0}
-              onMouseEnter={() => setTip(d)}
-              onMouseLeave={() => setTip(null)}
+              onPointerDown={(e) => {
+                touch.current = e.pointerType === "touch";
+              }}
+              onMouseEnter={() => {
+                if (!touch.current) setTip(d);
+              }}
+              onMouseLeave={() => {
+                if (!touch.current) setTip(null);
+              }}
               onFocus={() => setTip(d)}
               onBlur={() => setTip(null)}
-              onClick={() => {
-                if (d === 0) return;
-                toggle(d, true);
-                requestAnimationFrame(() => folds.current[d]?.scrollIntoView?.({ block: "nearest", behavior: "smooth" }));
-              }}
+              onClick={() => pick(d)}
             >
               <span className="review-day-bar" style={{ height: h }} />
               {tip === d && (
@@ -177,7 +204,7 @@ function NextDays({
           );
         })}
       </div>
-      <p className="tiny muted review-days-note">Today highlighted · point at a day to see how many · the dates follow your grades</p>
+      <p className="tiny muted review-days-note">Today highlighted · point at or tap a day to see how many · the dates follow your grades</p>
       {upcoming === 0 ? (
         <p className="small muted">Nothing else in the next 14 days.</p>
       ) : (
