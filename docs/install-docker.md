@@ -126,8 +126,6 @@ A restore never overwrites anything: it goes into a **new** database, and you sw
 
 ```sh
 cd ~/RecallSpring          # on Windows: cd $env:USERPROFILE\RecallSpring, and .\recallspring instead of ./recallspring
-ecallspring instead of ./recallspring
-ecallspring instead of ./recallspring
 ./recallspring admin backup-status
 ./recallspring admin backup-restore --database recallspring_restored --storage /data/storage-restored
 ```

@@ -59,17 +59,34 @@ then `recallspring start`.
 - With SELinux enforcing (Fedora, RHEL, Rocky, Alma): if a container cannot write its data folder (`recallspring logs`
   shows "Permission denied", `sudo ausearch -m avc -ts recent` shows denials), give the folders the container label:
   `sudo semanage fcontext -a -t container_file_t "/opt/recallspring/(data|backups)(/.*)?"` and then
-  `sudo restorecon -R /opt/recallspring`. Not needed when Docker runs without SELinux support (its default).
+  `sudo restorecon -R /opt/recallspring`. Not needed when Docker runs without SELinux support (its default:
+  `docker info` lists no `selinux` under Security Options), which is how it was tested on Rocky Linux 10.1.
+
+### Rocky Linux, RHEL and Alma 10
+
+Docker's packages install, but the daemon may not start (`journalctl -u docker` says why). Two gaps were found on
+Rocky Linux 10.1 on 2026-11-28:
+
+- `failed to create NAT chain DOCKER: ... 'ipv4' is not a valid backend`: firewalld needs the `iptables` command
+  to add Docker's rules. `sudo dnf install iptables-nft`, then `sudo systemctl restart firewalld` (it checks for
+  `iptables` only when it starts) and `sudo systemctl start docker`.
+- `Extension addrtype revision 0 not supported, missing kernel module?`: the running kernel has no
+  `kernel-modules-extra` (where RHEL 10 keeps `xt_addrtype`, `nft_compat` and `br_netfilter`). Install it for the
+  running kernel (`sudo dnf install kernel-modules-extra-$(uname -r)`). If the repository only has it for a newer
+  kernel, install that kernel with it (`kernel`, `kernel-modules-extra`, and `kernel-devel` when drivers are built
+  with DKMS) and reboot. Before the reboot, `sudo dkms status` should show every DKMS driver (a graphics driver, for
+  example) as `installed` for the new kernel; build it with `sudo dkms install <module>/<version> -k <kernel>`, or a
+  newer driver version if it does not build. The previous kernel stays in the boot menu.
 
 ## 2. The proxy
 
-An nginx example: one new server block in its own file, so nothing else served there changes. Check it with
-`nginx -t` and load it with `systemctl reload nginx` (no restart).
+An nginx example: one new site in its own file (for example `/etc/nginx/sites-available/recallspring`, linked from
+`sites-enabled`), so nothing else served there changes. Check it with `nginx -t` and load it with
+`systemctl reload nginx` (no restart).
 
 ```nginx
 server {
-    listen 443 ssl;
-    http2 on;
+    listen 443 ssl http2;         # nginx 1.25.1 and newer: "listen 443 ssl;" and "http2 on;" instead
     server_name study.example.org;
     ssl_certificate     /etc/letsencrypt/live/study.example.org/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/study.example.org/privkey.pem;
@@ -81,6 +98,7 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;
         proxy_read_timeout 120s;
     }
 
@@ -97,19 +115,44 @@ server {
 server {
     listen 80;
     server_name study.example.org;
-    location /.well-known/acme-challenge/ { root /var/www/letsencrypt; }
+    location ^~ /.well-known/acme-challenge/ { root /var/www/letsencrypt; }
     location / { return 301 https://$host$request_uri; }
 }
 ```
 
-- The DNS name points to the proxy. The certificate comes from Let's Encrypt (e.g. certbot with the webroot above).
+- The DNS name points to the proxy. Add the port 80 block first (it is enough for the certificate), reload, then get
+  the certificate from Let's Encrypt with certbot and the webroot above:
+  `sudo certbot certonly --webroot -w /var/www/letsencrypt -d study.example.org`. Then add the 443 block and reload
+  again. Certbot from the distribution renews by itself (`systemctl list-timers certbot.timer`); a deploy hook in
+  `/etc/letsencrypt/renewal-hooks/deploy/` with `nginx -t && systemctl reload nginx` makes nginx use the new
+  certificate. `sudo certbot renew --dry-run` checks the renewal.
+- If this is the only site on port 443 there, nginx also answers HTTPS for any other name and for the bare IP with
+  this certificate and RecallSpring. To refuse those instead, add
+  `server { listen 443 ssl default_server; ssl_reject_handshake on; }` to the same file.
 - `X-Forwarded-For $remote_addr` replaces whatever the client sent, so the address RecallSpring sees is the one nginx
   saw.
 - Behind the proxy, RecallSpring sees the request from the proxy's VPN address when Docker forwards the port with
   the source kept (Linux default). To check: sign in once, then `recallspring logs` shows your own public address,
   not the proxy's.
 
-## 3. What works from where
+## 3. Moving your data from another computer
+
+Make a backup there (Settings › Backups › Back up now, or `recallspring backup`), copy its snapshot folder and the
+`files` folder next to it (from the backups folder) into a folder under the server's backups folder, for example
+`<backups>/from-laptop/snapshots/<name>` and `<backups>/from-laptop/files`, and restore it into a new database:
+
+```sh
+/opt/recallspring/recallspring admin backup-restore --from /backups/from-laptop --snapshot <name> \
+  --database recallspring_restored --storage /data/storage-restored
+```
+
+Then switch to it as in [install-docker.md](install-docker.md) › Going back (stop, two lines in `.env`, start). You
+do not need the setup link: the restored database has your account, so sign in as before. Stop RecallSpring on the
+old computer before the backup, so nothing is added there afterwards; its data stays as it was.
+Passkeys are bound to the address they were made at, so add a new one at the HTTPS address. A connector token
+moves with the database: an assistant that used it keeps working once it points to the new address.
+
+## 4. What works from where
 
 - **Web app and passkeys**: from anywhere, at the HTTPS address. Passkeys need that name; they do not work at an IP
   address.
@@ -123,4 +166,10 @@ server {
 Tested locally on 2026-11-28 with nginx in front of a Docker install: the web app and health check through HTTPS,
 `Secure` cookies over HTTPS (not over plain HTTP), passkey options for the HTTPS name (refused for another origin),
 the connector answering through `/mcp`, the client address taken from the proxy only (a forged `X-Forwarded-For`
-sent directly is ignored). Not tested yet: SELinux enforcing on a real server, and a certificate from Let's Encrypt.
+sent directly is ignored).
+
+Tested on a real server the same day: Rocky Linux 10.1 (SELinux enforcing, firewalld, Docker CE 29) listening on its
+WireGuard address, nginx 1.24 on Ubuntu 24.04 as the proxy with a Let's Encrypt certificate (certbot webroot,
+renewal dry run), the web app and a phone install of it, a backup moved from a Windows computer and restored, and
+Codex with the remote connector (a question answered and graded). Not reachable on the server's home network
+address. Not tested yet: Docker with SELinux support turned on, and Claude through the remote connector.
