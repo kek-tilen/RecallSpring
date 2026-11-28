@@ -400,6 +400,12 @@ class Attempt(Base):
     # ADR-014 §3 (migration 0032): seconds the question was open and visible in a RecallSpring answer form, without
     # pauses over 5 minutes. None for chat answers. Time spent, never learning or mastery.
     answer_seconds: Mapped[int | None] = mapped_column(SmallInteger)
+    # Review now (migration 0045, 2026-11-28): a note for the assistant saved with the answer; read when grading,
+    # never graded itself and never part of the answer.
+    learner_note: Mapped[str | None] = mapped_column(Text)
+    # "Change answer" while the answer still waits for a grade: the earlier attempt keeps its text, gets status
+    # ``replaced`` and points to the new one; a replaced answer is never graded.
+    replaced_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("attempts.id"))
     evaluation_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_evaluation_error: Mapped[str | None] = mapped_column(String(80))
     submitted_at: Mapped[datetime] = _created()
@@ -413,8 +419,10 @@ class Attempt(Base):
         CheckConstraint("captured_via IN ('app_ui','answer_form','assistant_transcription')", name="captured_via"),
         CheckConstraint("answer_seconds IS NULL OR answer_seconds BETWEEN 1 AND 7200", name="answer_seconds"),
         CheckConstraint(
-            "status IN ('saved_awaiting_evaluation','evaluating','evaluated','not_applicable')", name="status"
+            "status IN ('saved_awaiting_evaluation','evaluating','evaluated','not_applicable','replaced')",
+            name="status",
         ),
+        CheckConstraint("learner_note IS NULL OR char_length(learner_note) <= 1000", name="learner_note"),
     )
 
 
@@ -1290,3 +1298,49 @@ class CheatSheetItem(Base):
         CheckConstraint("kind <> 'formula' OR formula IS NOT NULL", name="formula_present"),
         Index("ix_cheat_sheet_items_sheet_live", "sheet_id", "deleted_at"),
     )
+
+
+class ReviewRun(Base):
+    """Review now (migration 0045, 2026-11-28): one run through a course's due concepts, kept so the learner can
+    leave and continue where they stopped. The questions are fixed when the run starts; at most one open run per
+    course. A run ends when every question has an answer, when the learner ends it, or 3 days after it was last used
+    (``end_reason``); unanswered concepts simply stay due."""
+
+    __tablename__ = "review_runs"
+
+    id: Mapped[uuid.UUID] = _pk()
+    user_id: Mapped[uuid.UUID] = _owner()
+    course_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("courses.id"), nullable=False, index=True)
+    # concepts that were due but had no saved question: [{"concept_id", "term"}]
+    without_question: Mapped[list[Any]] = _json_list()
+    started_at: Mapped[datetime] = _created()
+    last_active_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    end_reason: Mapped[str | None] = mapped_column(String(10))
+
+    __table_args__ = (
+        CheckConstraint("end_reason IS NULL OR end_reason IN ('finished','ended','expired')", name="end_reason"),
+        CheckConstraint("(ended_at IS NULL) = (end_reason IS NULL)", name="ended"),
+        Index(
+            "uq_review_runs_open_course",
+            "user_id",
+            "course_id",
+            unique=True,
+            postgresql_where=text("ended_at IS NULL"),
+        ),
+    )
+
+
+class ReviewRunItem(Base):
+    """One question of a review run, in order. ``attempt_id`` is the answer in force (after Change answer, the new
+    one)."""
+
+    __tablename__ = "review_run_items"
+
+    run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("review_runs.id"), primary_key=True)
+    position: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    concept_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("concepts.id"), nullable=False)
+    question_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("questions.id"), nullable=False)
+    attempt_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("attempts.id"))
+
+    __table_args__ = (CheckConstraint("position BETWEEN 0 AND 499", name="position"),)
