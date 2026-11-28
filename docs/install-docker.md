@@ -184,5 +184,6 @@ and `install.sh` / `install.ps1` with the version and the hash of `SHA256SUMS` w
 Tested locally on 2026-11-28: the install from Git Bash and from Windows PowerShell, the setup link, backups and a
 restore with the switch to it, the worker, the connector over HTTP, and both images built: LibreOffice converting a
 document inside the hardened full image, and the arm64 image starting under emulation. Not tested yet: arm64 on real
-hardware (e.g. a Mac with Apple silicon), Claude Desktop, ChatGPT sign-in from inside Docker, iCloud Drive as the
-sync folder, and `update` from one release to the next. Report what you find.
+hardware (e.g. a Mac with Apple silicon), Claude Desktop, ChatGPT sign-in from inside Docker and iCloud Drive as the
+sync folder. Report what you find. `update` from one release to the next was tested on 2026-11-28: from
+v0.1.0-beta.1 with data to v0.1.0-beta.2 (backup first, database updated, data kept).
