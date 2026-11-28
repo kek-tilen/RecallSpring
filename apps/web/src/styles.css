@@ -7771,3 +7771,13 @@ input.switch:focus-visible {
 .cheat-check > input {
   margin: 3px 0 0;
 }
+
+/* the question above an opened answer, and Let's improve under a 0-2 grade (2026-11-28) */
+.answer-question {
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+.answer-improve {
+  margin-top: -2px;
+}

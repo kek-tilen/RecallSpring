@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { improveMessage } from "./pages/Course";
 import { ResultsPage, families } from "./pages/Results";
 import type { AttemptRow, QuizSummary } from "./types";
 
@@ -82,6 +83,24 @@ function serve() {
       });
     if (path === "/attempts") return json([row("a", 3), row("b", 1, { course_id: "k2" }), row("c", null)]);
     if (path === "/courses") return json([{ id: "k1", title: "Cell Biology" }, { id: "k2", title: "Linear Algebra" }]);
+    const one = path.match(/^\/attempts\/(\w+)$/);
+    if (one) {
+      const grade = one[1] === "a" ? 3 : 1;
+      return json({
+        id: one[1],
+        question_id: `q-${one[1]}`,
+        kind: "answer",
+        answer_text: "It saturates.",
+        answer_mode: "closed_book",
+        captured_via: "app_ui",
+        status: "evaluated",
+        submitted_at: "2026-11-26T08:00:00Z",
+        effective_assessment_id: "s1",
+        assessments: [
+          { id: "s1", grade, status: "final", confidence: "medium", evaluator_kind: "ai", feedback: "Name the carrier.", evidence_refs: [], strengths: [], gaps: [], remediation: null, factuality_flags: [], created_at: "2026-11-26T09:00:00Z" },
+        ],
+      });
+    }
     return json({});
   });
 }
@@ -146,5 +165,28 @@ describe("Results (2026-11-27)", () => {
     const waiting = within(screen.getByRole("list", { name: "Answers" })).getAllByRole("listitem");
     expect(waiting.map((li) => li.textContent)).toEqual([expect.stringContaining("Concept c")]);
     expect(screen.getByText("AI grades are study feedback, not a score.")).toBeTruthy();
+  });
+
+  it("shows the question of an opened answer, and Let's improve only for grades 0-2", async () => {
+    serve();
+    show("/simulations?view=answers");
+    const list = await screen.findByRole("list", { name: "Answers" });
+    const [good, weak] = within(list).getAllByRole("listitem");
+    fireEvent.click(within(weak!).getByRole("button", { expanded: false }));
+    expect(await within(weak!).findByText("Why does it stop speeding up?")).toBeTruthy();
+    expect(within(weak!).getByText(/^Question · Bloom 3 · Apply/)).toBeTruthy();
+    expect(await within(weak!).findByRole("button", { name: "Let's improve in" })).toBeTruthy();
+    fireEvent.click(within(good!).getByRole("button", { expanded: false }));
+    expect(await within(good!).findByText("Name the carrier.")).toBeTruthy();
+    expect(within(good!).queryByRole("button", { name: "Let's improve in" })).toBeNull();
+  });
+
+  it("asks the assistant to explain the gaps, then one new question at the same level", () => {
+    const message = improveMessage(row("b", 1), 1);
+    expect(message).toContain("attempt_id b");
+    expect(message).toContain("on Concept b");
+    expect(message).toContain("what was missing in the feedback");
+    expect(message).toContain("one new question on the same concept at the same level (Bloom 3, Apply), not the same question");
+    expect(improveMessage(row("b", 0), 0)).toContain("first explain the concept briefly");
   });
 });

@@ -599,6 +599,21 @@ function itemText(x: unknown): string {
 const CONFIDENCE: Record<string, string> = { high: "high", medium: "medium", low: "low" };
 
 /** The learner's exact answer and the explanation of its grade, opened from the Answers tab. */
+/**
+ * Let's improve (2026-11-28): for an answer graded 0-2, the assistant explains what was missing from the learner's
+ * material, then asks one new question on the same concept and level (the same question right after the feedback
+ * would only test the feedback).
+ */
+export function improveMessage(row: AttemptRow, grade: number): string {
+  const terms = row.concepts?.map((c) => c.term).join(", ");
+  const level = BLOOM[row.bloom_level] ? `Bloom ${row.bloom_level}, ${BLOOM[row.bloom_level]}` : `Bloom ${row.bloom_level}`;
+  const first =
+    grade === 0
+      ? "I could not answer it, so first explain the concept briefly from my material, with page citations"
+      : "Go through what was missing in the feedback and explain it from my material, with page citations";
+  return `Let's improve my answer (attempt_id ${row.attempt_id}, course_id ${row.course_id})${terms ? ` on ${terms}` : ""}: read it with its grade and feedback (get_attempt). ${first}. Then ask me one new question on the same concept at the same level (${level}), not the same question, and grade my answer.`;
+}
+
 export function AnswerDetail({ row }: { row: AttemptRow }) {
   const q = useQuery({ queryKey: ["attempt", row.attempt_id], queryFn: () => get<AttemptDetail>(`/attempts/${row.attempt_id}`) });
   return (
@@ -610,6 +625,18 @@ export function AnswerDetail({ row }: { row: AttemptRow }) {
         const earlier = a.assessments.filter((s) => s.id !== current?.id);
         return (
           <div className="stack answer-detail" style={{ gap: 10 }}>
+            {row.question && (
+              <div>
+                <div className="tiny muted">
+                  Question · Bloom {row.bloom_level}
+                  {BLOOM[row.bloom_level] ? ` · ${BLOOM[row.bloom_level]}` : ""}
+                  {row.question_type === "mcq" ? " · multiple choice" : ""}
+                </div>
+                <div className="answer-question">
+                  <MathText text={row.question} />
+                </div>
+              </div>
+            )}
             <div>
               <div className="tiny muted">
                 Your answer · {a.answer_mode === "open_notes" ? "with notes or material" : "from memory"} · {dateTime(a.submitted_at)}
@@ -638,6 +665,14 @@ export function AnswerDetail({ row }: { row: AttemptRow }) {
                     {current.evidence_refs.length > 0 && ` · based on ${plural(current.evidence_refs.length, "passage")} of your material`}
                   </span>
                 </div>
+                {current.grade !== null && current.grade <= 2 && (
+                  <div className="answer-improve">
+                    <StudyIn
+                      course={{ id: row.course_id, title: "" }}
+                      ask={{ label: "Let's improve", message: improveMessage(row, current.grade) }}
+                    />
+                  </div>
+                )}
                 {current.feedback && <div className="pre small">{current.feedback}</div>}
                 {strengths.length > 0 && (
                   <div className="small">
