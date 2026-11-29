@@ -162,7 +162,10 @@ the learner pays for, also on the phone, where no assistant works yet. Guide for
   transaction that claims the answer, under a lock on the settings row, so two calls at once cannot pass the limit
   together; over the limit nothing is sent (`grading_limit_reached`) and the answer keeps waiting. Afterwards the
   row is settled from the provider's reported usage. A refused request (an HTTP error) costs 0; a timeout keeps the
-  reservation, since the provider may have billed it. The month follows the learner's time zone. No text is stored.
+  reservation, since the provider may have billed it. A test the provider billed although nothing was saved (an
+  unreadable reply, or a model without a price) is in the ledger too; without a price it costs 0 until the learner
+  enters one, then it is priced in the month it was made (2026-11-29). The cost is the reported tokens times the
+  learner's prices (cached input at the full price), not the provider's bill. The month follows the learner's time zone. No text is stored.
 - **Grading** (`services/grading.py`, also behind `POST /attempts/{id}/evaluate`): the same three phases as before
   (claim, call outside any transaction, validate and append). The strict schema leaves out `rubric_version` and
   `rubric_scores`; RecallSpring adds `rubric_version = app-eval-v2` and validates the reply against the full

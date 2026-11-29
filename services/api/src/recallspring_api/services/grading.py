@@ -135,10 +135,13 @@ def month_spent(db: Session, user: User) -> Decimal:
 
 
 def cost(row: AiGradingSettings, input_tokens: int, output_tokens: int) -> Decimal:
-    usd = (
-        Decimal(input_tokens) * Decimal(row.price_in_per_mtok)
-        + Decimal(output_tokens) * Decimal(row.price_out_per_mtok)
-    ) / Decimal(1_000_000)
+    return _usd((Decimal(row.price_in_per_mtok), Decimal(row.price_out_per_mtok)), input_tokens, output_tokens)
+
+
+def _usd(prices: tuple[Decimal, Decimal] | None, input_tokens: int, output_tokens: int) -> Decimal:
+    if prices is None:
+        return Decimal(0)
+    usd = (Decimal(input_tokens) * prices[0] + Decimal(output_tokens) * prices[1]) / Decimal(1_000_000)
     return usd.quantize(Decimal("0.000001"))
 
 
@@ -461,40 +464,94 @@ async def _try(row: AiGradingSettings, key: str, values: dict[str, Any], user_id
     except ProviderError as exc:
         usage = getattr(exc, "usage", None)
         await run_in_threadpool(_audit_test, user_id, row.provider, row.model, exc.code, request_id, usage)
+        if usage is not None:  # a reply came back and was billed, even though the test failed
+            billed_as = getattr(exc, "model", "") or row.model
+            prices = _given_or_list(values, billed_as, row.model)
+            await run_in_threadpool(_ledger_unsaved_test, user_id, row.provider, billed_as, usage, prices, exc.code)
         message = REASONS.get(exc.code, "The test request failed.").split(". Your answer")[0] + "."
         raise ApiError(422, "grading_test_failed", f"Test failed: {message}", {"reason": exc.code}) from exc
     reported = result.model
-    if values.get("price_in_per_mtok") is not None and values.get("price_out_per_mtok") is not None:
-        row.price_in_per_mtok = Decimal(str(values["price_in_per_mtok"]))
-        row.price_out_per_mtok = Decimal(str(values["price_out_per_mtok"]))
-    else:
-        known = price_for(reported) or price_for(row.model)
-        if known is None:
-            raise ApiError(
-                422,
-                "grading_price_missing",
-                f"The test worked ({reported}). Enter its price per million tokens from your provider's price page.",
-                {"reported_model": reported},
+    prices = _given_or_list(values, reported, row.model)
+    if prices is None:
+        if result.usage is not None:
+            billed_as = reported or row.model
+            await run_in_threadpool(
+                _ledger_unsaved_test, user_id, row.provider, billed_as, result.usage, None, "price_missing"
             )
-        row.price_in_per_mtok, row.price_out_per_mtok = Decimal(str(known[0])), Decimal(str(known[1]))
+        raise ApiError(
+            422,
+            "grading_price_missing",
+            f"The test worked ({reported}). Enter its price per million tokens from your provider's price page.",
+            {"reported_model": reported},
+        )
+    row.price_in_per_mtok, row.price_out_per_mtok = prices
     return result
+
+
+def _given_or_list(values: dict[str, Any], reported: str | None, model: str) -> tuple[Decimal, Decimal] | None:
+    """The prices the learner gave, else the list price of the reported (or named) model, else None."""
+    if values.get("price_in_per_mtok") is not None and values.get("price_out_per_mtok") is not None:
+        return Decimal(str(values["price_in_per_mtok"])), Decimal(str(values["price_out_per_mtok"]))
+    known = price_for(reported) or price_for(model)
+    return (Decimal(str(known[0])), Decimal(str(known[1]))) if known else None
+
+
+def _ledger_unsaved_test(
+    user_id: uuid.UUID,
+    provider: str,
+    model: str,
+    usage: Usage,
+    prices: tuple[Decimal, Decimal] | None,
+    error_code: str,
+) -> None:
+    """A test the provider billed although nothing was saved (2026-11-29): its tokens count towards the monthly
+    limit like every other call. Without a price it costs 0 until the learner enters one (``_ledger_test``)."""
+    with new_session() as db:
+        db.add(
+            AiUsageLedger(
+                user_id=user_id,
+                provider=provider,
+                model=model[:120],
+                task="test",
+                input_tokens=usage.input_tokens,
+                output_tokens=usage.output_tokens,
+                cached_tokens=usage.cache_read_input_tokens,
+                cost_usd=_usd(prices, usage.input_tokens, usage.output_tokens),
+                outcome="failed",
+                error_code=error_code,
+                created_at=clock.now(),
+            )
+        )
+        db.commit()
 
 
 def _ledger_test(db: Session, user_id: uuid.UUID, row: AiGradingSettings, result: Any) -> None:
     usage = result.usage
+    billed_as = (result.model or row.model)[:120]
     db.add(
         AiUsageLedger(
             user_id=user_id,
             provider=row.provider,
-            model=result.model or row.model,
+            model=billed_as,
             task="test",
             input_tokens=usage.input_tokens if usage else 0,
             output_tokens=usage.output_tokens if usage else 0,
+            cached_tokens=usage.cache_read_input_tokens if usage else 0,
             cost_usd=cost(row, usage.input_tokens, usage.output_tokens) if usage else Decimal(0),
             outcome="ok",
             created_at=clock.now(),
         )
     )
+    # Earlier tests of this model that had no price yet: priced now, in the month they were made.
+    unpriced = select(AiUsageLedger).where(
+        AiUsageLedger.user_id == user_id,
+        AiUsageLedger.task == "test",
+        AiUsageLedger.error_code == "price_missing",
+        AiUsageLedger.cost_usd == 0,
+        AiUsageLedger.model.in_({billed_as, row.model[:120]}),
+    )
+    for entry in db.scalars(unpriced.with_for_update()):
+        entry.cost_usd = cost(row, entry.input_tokens, entry.output_tokens)
 
 
 def _upsert_model(db: Session, user_id: uuid.UUID, row: AiGradingSettings, reported: str | None) -> AiGradingModel:

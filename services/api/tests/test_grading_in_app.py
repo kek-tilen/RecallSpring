@@ -51,6 +51,15 @@ class FakeAzure:
         status = self.plan.pop(0) if self.plan else 200
         if status == 401:
             return httpx.Response(401, json={"error": {"code": "401", "message": "Access denied"}})
+        if status == 299:  # a billed reply that is not JSON
+            return httpx.Response(
+                200,
+                json={
+                    "model": REPORTED,
+                    "choices": [{"finish_reason": "stop", "message": {"content": "Sorry, no JSON."}}],
+                    "usage": {"prompt_tokens": 1500, "completion_tokens": 400},
+                },
+            )
         if status != 200:
             return httpx.Response(status, json={"error": {"code": "rate_limit_exceeded"}})
         content = {
@@ -139,6 +148,17 @@ def test_a_key_that_fails_the_test_is_not_kept(owner_api: Api, azure: FakeAzure)
     assert r.json()["details"]["reason"] == "ai_key_rejected" and KEY not in r.text
     assert owner_api.get("/settings/grading").json()["configured"] is False
     assert not list(get_settings().secrets_dir.glob("grading-*.age"))
+    assert _ledger() == []  # refused, so not billed
+
+
+def test_a_billed_test_that_failed_counts_towards_the_limit(owner_api: Api, azure: FakeAzure) -> None:
+    azure.plan = [299]
+    r = _set_up(owner_api)
+    assert r.status_code == 422 and r.json()["details"]["reason"] == "ai_invalid_output"
+    [entry] = _ledger()
+    assert (entry.task, entry.outcome, entry.error_code) == ("test", "failed", "ai_invalid_output")
+    assert (entry.input_tokens, entry.output_tokens, entry.model) == (1500, 400, REPORTED)
+    assert entry.cost_usd == Decimal("0.001175")  # at the list price of the reported model
 
 
 def test_an_unknown_model_needs_a_price(owner_api: Api, azure: FakeAzure, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -146,8 +166,19 @@ def test_an_unknown_model_needs_a_price(owner_api: Api, azure: FakeAzure, monkey
     r = _set_up(owner_api)
     assert r.status_code == 422 and r.json()["code"] == "grading_price_missing"
     assert r.json()["details"]["reported_model"] == REPORTED
+    # the test was billed: its tokens are in the ledger, with no cost until there is a price
+    [first] = _ledger()
+    assert (first.outcome, first.error_code, first.input_tokens, first.cost_usd) == (
+        "failed",
+        "price_missing",
+        1500,
+        Decimal(0),
+    )
     r = _set_up(owner_api, price_in_per_mtok=0.3, price_out_per_mtok=2.4)
     assert r.status_code == 200 and r.json()["price_out_per_mtok"] == 2.4
+    # both tests now cost 1500 in and 400 out at the price entered
+    assert [e.cost_usd for e in _ledger()] == [Decimal("0.001410"), Decimal("0.001410")]
+    assert r.json()["month_spent_usd"] == pytest.approx(0.00282)
 
 
 def test_a_saved_key_is_never_sent_to_a_new_address(owner_api: Api, azure: FakeAzure) -> None:
