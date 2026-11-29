@@ -806,6 +806,66 @@ def seed(api: Client, conn: Client, clock: Clock) -> dict[str, int]:
         },
     )
 
+    # ---- facts to learn by heart (ADR-015): made by the assistant six days ago, answered since; some due today
+    clock.day(-6, 18)
+
+    def fact(group: str, term: str, prompt: str, answer: str, accepted: list[str] | None = None) -> dict[str, Any]:
+        return {
+            "prompt": prompt,
+            "answer": answer,
+            "accepted": accepted or [],
+            "group": group,
+            "concept_id": bio_ids[term],
+            "source_refs": [section_of[term]],
+        }
+
+    made = conn.post(
+        "/facts",
+        {
+            "course_id": bio,
+            "model_name": "demo (simulated)",
+            "facts": [
+                fact("Where it happens", "Glycolysis", "Where in the cell does glycolysis take place?", "Cytoplasm", ["cytosol"]),
+                fact("Where it happens", "Citric acid cycle", "Where does the citric acid cycle take place?", "Mitochondrial matrix", ["matrix"]),
+                fact("Where it happens", "Light reactions", "Where do the light reactions take place?", "Thylakoid membranes", ["thylakoid", "thylakoids"]),
+                fact("Where it happens", "Calvin cycle", "Where does the Calvin cycle take place?", "Stroma"),
+                fact("Numbers", "Active transport", "How many Na+ ions does the sodium-potassium pump move out per cycle?", "3"),
+                fact("Numbers", "Active transport", "How many K+ ions does the sodium-potassium pump move in per cycle?", "2"),
+                fact("Names", "Oxidative phosphorylation", "What is the final electron acceptor of the electron transport chain?", "O2", ["oxygen"]),
+                fact("Names", "Calvin cycle", "Which enzyme fixes CO2 in the Calvin cycle?", "RuBisCO"),
+                fact("Names", "Glycolysis", "What does ATP stand for?", "Adenosine triphosphate"),
+            ],
+        },
+    )
+    fact_ids = {f["prompt"]: f["id"] for f in made["created"]}
+
+    def recall(prompt: str, text: str) -> None:
+        api.post(
+            f"/facts/{fact_ids[prompt]}/answers",
+            {"client_request_id": str(uuid.uuid4()), "mode": "typed", "text": text, "answer_seconds": 6},
+        )
+
+    for prompt, text in [
+        ("Where in the cell does glycolysis take place?", "cytoplasm"),
+        ("Where does the citric acid cycle take place?", "mitochondrial matrix"),
+        ("Where do the light reactions take place?", "thylakoid membranes"),
+        ("Where does the Calvin cycle take place?", "stroma"),
+        ("How many Na+ ions does the sodium-potassium pump move out per cycle?", "3"),
+        ("How many K+ ions does the sodium-potassium pump move in per cycle?", "2"),
+        ("What is the final electron acceptor of the electron transport chain?", "oxygen"),
+    ]:
+        recall(prompt, text)
+    clock.day(-3, 19)
+    for prompt, text in [
+        ("Where in the cell does glycolysis take place?", "cytosol"),
+        ("Where does the citric acid cycle take place?", "matrix"),
+        ("Where do the light reactions take place?", "thylakoids"),
+        ("Where does the Calvin cycle take place?", "stroma"),
+        ("How many Na+ ions does the sodium-potassium pump move out per cycle?", "3"),
+        ("How many K+ ions does the sodium-potassium pump move in per cycle?", "3"),  # mixed up: back soon
+    ]:
+        recall(prompt, text)
+
     # ---- today: the cheat sheet for the midterm, written by the (simulated) assistant from the material
     def line(term: str, text: str, formula: str | None = None) -> dict[str, Any]:
         kind = "formula" if formula else "point"

@@ -165,6 +165,10 @@ ol.steps span { color: var(--muted); font-size: 16px; }
 .session img { display: block; width: 100%; height: auto; border: 1px solid var(--border); border-radius: 12px; background: #fff; }
 .session figcaption { color: var(--muted); font-size: 15px; margin-top: 8px; }
 .session figcaption b, .gallery figcaption b { color: var(--ink); font-weight: 600; }
+.more-shots { margin-top: 36px; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.more-shots figure { grid-column: span 3; }
+.more-shots figure.wide { grid-column: span 4; }
+.more-shots figure.tall { grid-column: span 2; }
 .themes { display: grid; gap: 16px; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 16px; }
 .themes figure { margin: 0; }
 .themes img { display: block; width: 100%; height: auto; border: 1px solid var(--border); border-radius: 10px; }
@@ -202,6 +206,8 @@ footer a { color: var(--muted); }
   .lead { font-size: 18px; }
   section { padding: 48px 0; }
   .gallery, .session { grid-template-columns: 1fr; }
+  .more-shots figure, .more-shots figure.wide, .more-shots figure.tall { grid-column: auto; }
+  .more-shots figure.tall a { max-width: 300px; margin: 0 auto; }
   .themes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .viewer-stage { padding: 0 8px; }
   .viewer-nav { top: auto; bottom: 10px; transform: none; }
@@ -313,6 +319,12 @@ footer a { color: var(--muted); }
         <div class="card"><h3>A cheat sheet per exam</h3><p>Key points and formulas from your material with page references, plus your own mistakes if you like. Print it on one A4 side or longer.</p></div>
         <div class="card"><h3>Grading in the app, if you want it</h3><p>Add your own key (Azure OpenAI, Claude or another compatible service) to grade what you answer in RecallSpring. It stops at the monthly limit you set.</p></div>
         <div class="card"><h3>On your phone</h3><p>Install the web app from the browser. Review now and Results are laid out for a small screen; reach it over HTTPS when it runs on a computer at home.</p></div>
+      </div>
+      <div class="gallery more-shots" data-gallery>
+        <figure><a href="assets/screenshots/facts-tab.webp"><img src="assets/screenshots/facts-tab.webp" width="1600" height="1190" loading="lazy" alt="A course's Facts tab: nine facts in three groups, each with its state (recalled, due today or new) and next date"></a><figcaption><b>The course's facts</b> by group, with what is due today and what is new.</figcaption></figure>
+        <figure><a href="assets/screenshots/cheat-sheet.webp"><img src="assets/screenshots/cheat-sheet.webp" width="1600" height="1250" loading="lazy" alt="The cheat sheet for the midterm exam: key points and formulas by lecture with page references, and options for length and columns"></a><figcaption><b>Cheat sheet.</b> Lines with their references; pin, edit or hide any, then print.</figcaption></figure>
+        <figure class="wide"><a href="assets/screenshots/facts-round.webp"><img src="assets/screenshots/facts-round.webp" width="760" height="515" loading="lazy" alt="A round of facts: the question from memory, the typed answer oxygen counted right for O2, and the next review in 20 days"></a><figcaption><b>Facts.</b> Type the answer from memory; any accepted form counts.</figcaption></figure>
+        <figure class="tall"><a href="assets/screenshots/facts-phone.webp"><img src="assets/screenshots/facts-phone.webp" width="585" height="940" loading="lazy" alt="The same round of facts on a phone, with the tab bar at the bottom"></a><figcaption><b>On a phone.</b> The same round, laid out for a small screen.</figcaption></figure>
       </div>
     </div>
   </section>

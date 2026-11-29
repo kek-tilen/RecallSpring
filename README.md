@@ -123,6 +123,14 @@ A full study session, from a lesson with a diagram to an exam simulation and its
     <td align="center"><sub>Every grade with its reasons and sources</sub></td>
     <td align="center"><sub>Use one assistant or several</sub></td>
   </tr>
+  <tr>
+    <td width="50%"><img src="assets/screenshots/facts-tab.webp" alt="A course's Facts tab: nine facts in three groups, each with its state (recalled, due today or new) and next date" /></td>
+    <td width="50%"><img src="assets/screenshots/cheat-sheet.webp" alt="The cheat sheet for the midterm exam: key points and formulas by lecture with page references, and options for length and columns" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Facts to learn by heart, apart from concepts</sub></td>
+    <td align="center"><sub>A printable cheat sheet per exam</sub></td>
+  </tr>
 </table>
 
 <sub>Screenshots from demo data in the default RecallSpring White theme (one of eight in Settings → Appearance).</sub>
