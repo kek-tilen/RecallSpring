@@ -17,7 +17,7 @@ export const READINESS_LABEL: Record<ReadinessState, string> = {
   solid: "Solid",
 };
 const STEP: Record<ReadinessState, number | "w"> = { not_studied: 0, weak: "w", not_practised: 1, developing: 2, solid: 3 };
-const CHIP: Record<ReadinessState, string> = {
+export const READINESS_CHIP: Record<ReadinessState, string> = {
   not_studied: "chip",
   weak: "chip warn",
   not_practised: "chip",
@@ -73,7 +73,7 @@ function ConceptRow({ c }: { c: ReadinessConcept }) {
         <span className="row" style={{ gap: 6 }}>
           {c.due && <span className="chip warn">Review due</span>}
           {c.exam_weight !== null && c.exam_weight >= 1.5 && <span className="chip">Frequent in old papers</span>}
-          <span className={CHIP[c.state]}>{READINESS_LABEL[c.state]}</span>
+          <span className={READINESS_CHIP[c.state]}>{READINESS_LABEL[c.state]}</span>
         </span>
       </div>
       <div className="tiny muted">

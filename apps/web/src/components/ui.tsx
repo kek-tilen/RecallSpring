@@ -306,20 +306,6 @@ export function StudyMeter({ progress, compact }: { progress: Progress; compact?
   );
 }
 
-export function BandMeter({ progress }: { progress: Progress }) {
-  return (
-    <Meter
-      label="Knowledge estimate"
-      segments={[
-        { label: "Not started", value: progress.bands.not_started, step: 0 },
-        { label: "Emerging", value: progress.bands.emerging, step: 1 },
-        { label: "Developing", value: progress.bands.developing, step: 2 },
-        { label: "Reliable", value: progress.bands.reliable, step: 3 },
-      ]}
-    />
-  );
-}
-
 export function Confirm({ open, title, children, confirmLabel, danger, busy, onConfirm, onClose }: {
   open: boolean;
   title: string;

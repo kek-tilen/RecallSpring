@@ -171,6 +171,12 @@ Deterministic, no model calls; recomputed on every request from the review state
 - The time check (`capacity`) is the planner's own (`plan-v2`) for each course's active target; later targets show a
   rough estimate of minutes left instead.
 - The page and the connector say it plainly: estimated from answers so far, not a prediction of the grade.
+- **The course page uses the same states (2026-11-30).** Its Concepts tab shows one bar, "Where you stand", instead
+  of separate study-status and knowledge-band bars. With an upcoming kolokvij or exam that covers part of the course,
+  it counts that exam's concepts first; the whole course is one switch away, and the concept list and its filters
+  follow the same switch. The course overview returns each concept's `readiness` state, the whole-course counts
+  (`progress.readiness`) and the active exam's concept ids (`active_scope`). When more than half of what is counted is
+  not studied yet and no concept in it was checked, the page offers Check first once.
 
 ### Implemented: weekly review (`week-v1`)
 

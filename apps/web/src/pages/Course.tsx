@@ -4,23 +4,25 @@ import { Fragment, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { get, request } from "../api";
 import { MathText } from "../components/Markdown";
-import { Async, BandChip, BandMeter, Card, Difficulty, Empty, ErrorNote, GradeChip, HeadLoading, PageHead, StudyChip, StudyMeter } from "../components/ui";
+import { Async, Card, Difficulty, Empty, ErrorNote, GradeChip, HeadLoading, PageHead, StudyChip } from "../components/ui";
 import { CourseDialog, CourseDot, FocusControl, groupPath } from "../components/organise";
 import { TargetDialog } from "../components/TargetDialog";
 import { CheckChip, CheckFirstPanel, PracticeLimitControl } from "../components/CheckFirst";
+import { CourseProgress, hasTargetScope, readinessOf, scopedConcepts, countReadiness, type ProgressScope } from "../components/CourseProgress";
 import { ExplanationPaceControl } from "../components/ExplanationPace";
 import { StudiedInControl } from "../components/StudiedIn";
 import { SelfAssessOffer, SelfCheckNote, SelfTag } from "../components/SelfAssess";
 import { GradeWithKey } from "../components/GradeWithKey";
-import { ATTEMPT_KIND, CAPTURED_VIA, STUDY_LABEL, TARGET_KIND, attemptKind, dateLabel, dateTime, gradeLabel, gradedBy, plural, relativeDay } from "../format";
+import { ATTEMPT_KIND, CAPTURED_VIA, TARGET_KIND, attemptKind, dateLabel, dateTime, gradeLabel, gradedBy, plural, relativeDay } from "../format";
 import { keys, useCourseOverview, useGroups, useReviews, useSources } from "../queries";
 import { StudyIn } from "../components/StudyIn";
-import type { AttemptDetail, AttemptRow, ConceptRow, CourseOverview, ProfileTopic, StudyStatus, Target, TargetProfile } from "../types";
+import type { AttemptDetail, AttemptRow, ConceptRow, CourseOverview, ProfileTopic, ReadinessState, Target, TargetProfile } from "../types";
 import { NewNoteButton, NoteList } from "./Notes";
 import { FolderBrowser } from "./Library";
 import { CourseResults } from "./Results";
 import { CourseFactsTab } from "./Facts";
 import { ConfirmProfile, Papers } from "./WhyPlan";
+import { READINESS_CHIP, READINESS_LABEL, READINESS_ORDER } from "./Readiness";
 
 // A course as drawn (UI direction, 2026-11-27): four tabs instead of six. Material and notes share one tab, the
 // course's simulations and answers are its Results; colour, pace, practice limit and archive sit behind Course
@@ -114,16 +116,7 @@ export function CoursePage() {
                 ))}
               </nav>
 
-              {tab === "concepts" && (
-                <>
-                  <section className="course-progress" aria-label="Progress">
-                    <StudyMeter progress={o.progress} />
-                    <BandMeter progress={o.progress} />
-                    <p className="tiny muted">{o.note}</p>
-                  </section>
-                  <ConceptsTab o={o} />
-                </>
-              )}
+              {tab === "concepts" && <ConceptsTab o={o} />}
               {tab === "facts" && <CourseFactsTab courseId={o.course.id} concepts={o.concepts} />}
               {tab === "targets" && !isInterest && <TargetsTab targets={o.targets} activeId={o.active_target_id} courseId={o.course.id} />}
               {tab === "materials" && (
@@ -160,29 +153,48 @@ export function CoursePage() {
   );
 }
 
-const STUDY_FILTERS: (StudyStatus | "all")[] = ["all", "not_studied", "studied", "known"];
-
 function ConceptsTab({ o }: { o: CourseOverview }) {
-  const [filter, setFilter] = useState<StudyStatus | "all">("all");
+  // The next kolokvij first (course progress, 2026-11-30); the list follows the same switch and the same words.
+  const [scope, setScope] = useState<ProgressScope>("target");
+  const [filter, setFilter] = useState<ReadinessState | "all">("all");
   const [text, setText] = useState("");
+  const [checkOpen, setCheckOpen] = useState(false);
+  const inScope = useMemo(() => scopedConcepts(o, hasTargetScope(o) ? scope : "course"), [o, scope]);
+  const counts = useMemo(() => countReadiness(inScope), [inScope]);
   const rows = useMemo(() => {
     const needle = text.trim().toLocaleLowerCase();
-    return o.concepts.filter(
-      (c) => (filter === "all" || c.study_status === filter) && (!needle || c.term.toLocaleLowerCase().includes(needle)),
+    return inScope.filter(
+      (c) => (filter === "all" || readinessOf(c) === filter) && (!needle || c.term.toLocaleLowerCase().includes(needle)),
     );
-  }, [o.concepts, filter, text]);
+  }, [inScope, filter, text]);
 
   if (o.concepts.length === 0) {
     return <Empty title="No concepts yet">Your assistant creates concepts from your material when it reads it with you.</Empty>;
   }
+  const openCheck = () => {
+    setCheckOpen(true);
+    requestAnimationFrame(() => document.getElementById("check-first")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
   return (
     <div className="stack">
-      <CheckFirstPanel o={o} />
+      <CourseProgress
+        o={o}
+        scope={scope}
+        onScope={(next) => {
+          setScope(next);
+          setFilter("all");
+        }}
+        onCheckFirst={o.chapters?.length ? openCheck : undefined}
+      />
+      <CheckFirstPanel o={o} open={checkOpen} onToggle={setCheckOpen} />
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <div className="row" role="group" aria-label="Filter by study status">
-          {STUDY_FILTERS.map((f) => (
+        <div className="row" role="group" aria-label="Filter by where you stand">
+          <button type="button" className="chip chip-filter" aria-pressed={filter === "all"} onClick={() => setFilter("all")}>
+            All {inScope.length}
+          </button>
+          {READINESS_ORDER.filter((f) => counts[f] > 0 || filter === f).map((f) => (
             <button key={f} type="button" className="chip chip-filter" aria-pressed={filter === f} onClick={() => setFilter(f)}>
-              {f === "all" ? `All ${o.concepts.length}` : `${STUDY_LABEL[f]} ${o.progress.study[f]}`}
+              {READINESS_LABEL[f]} {counts[f]}
             </button>
           ))}
         </div>
@@ -198,7 +210,7 @@ function ConceptsTab({ o }: { o: CourseOverview }) {
               <th>Concept</th>
               <th>Study</th>
               <th>Check first</th>
-              <th>Knowledge</th>
+              <th>Where you stand</th>
               <th>Difficulty</th>
               <th>Next review</th>
               <th>Where in the material</th>
@@ -231,7 +243,7 @@ function ConceptTr({ c }: { c: ConceptRow }) {
         <CheckChip check={c.check} />
       </td>
       <td>
-        <BandChip band={c.band} />
+        <span className={READINESS_CHIP[readinessOf(c)]}>{READINESS_LABEL[readinessOf(c)]}</span>
       </td>
       <td>
         <Difficulty value={c.difficulty} source={c.difficulty_source} />

@@ -12,7 +12,32 @@ from recallspring_api.config import get_settings
 from recallspring_api.main import create_app
 
 from .conftest import Api, ConnectorApi, FrozenClock, make_user
-from .test_planning_and_simulations import course_with_concepts, make_quiz
+from .test_planning_and_simulations import course_with_concepts, make_quiz, target
+
+
+def test_course_page_counts_the_next_kolokvij_first(owner_api: Api, conn: ConnectorApi) -> None:
+    """One bar in the exam page's words: each concept carries its readiness state, and the overview names the
+    concepts of the next kolokvij so the page can count those first (2026-11-30)."""
+    course, ids = course_with_concepts(owner_api, conn, ["Nmap", "TCP", "DNS"])
+    assert conn.post("/concepts/known", {"concept_ids": [ids["DNS"]], "reason": "lectures"}).status_code == 200
+    target(
+        conn,
+        course,
+        "1. kolokvij",
+        "2026-12-10",
+        [{"kind": "concept", "concept_id": i} for i in (ids["Nmap"], ids["DNS"])],
+    )
+    view = owner_api.get(f"/courses/{course}/overview").json()
+    assert sorted(view["active_scope"]) == sorted([ids["Nmap"], ids["DNS"]])
+    states = {c["term"]: c["readiness"] for c in view["concepts"]}
+    assert states == {"Nmap": "not_studied", "TCP": "not_studied", "DNS": "not_practised"}
+    assert view["progress"]["readiness"] == {
+        "not_studied": 2,
+        "weak": 0,
+        "not_practised": 1,
+        "developing": 0,
+        "solid": 0,
+    }
 
 
 def test_dashboard_course_concept_and_history_views(owner_api: Api, conn: ConnectorApi, frozen: FrozenClock) -> None:
@@ -41,6 +66,8 @@ def test_dashboard_course_concept_and_history_views(owner_api: Api, conn: Connec
     assert rows["Nmap"]["study_status"] == "known" and rows["TCP"]["study_status"] == "not_studied"
     assert rows["Nmap"]["review"] is not None and rows["TCP"]["review"] is None
     assert view["progress"]["study"] == {"not_studied": 1, "studied": 0, "known": 1}
+    assert rows["TCP"]["readiness"] == "not_studied"
+    assert sum(view["progress"]["readiness"].values()) == 2 and view["active_scope"] is None
     assert view["quizzes"][0]["items"] == 4 and view["quizzes"][0]["status"] == "submitted"
     assert view["quizzes"][0]["pending_items"] == 1
 

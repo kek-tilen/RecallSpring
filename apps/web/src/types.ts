@@ -38,6 +38,8 @@ export interface SessionInfo {
 export interface Progress {
   study: Record<StudyStatus, number>;
   bands: Record<Band, number>;
+  /** The exam page's states (services/readiness.py), over the whole course. */
+  readiness?: ReadinessCounts;
   concepts: number;
 }
 
@@ -108,6 +110,8 @@ export interface ConceptRow {
   definition_draft: string | null;
   study_status: StudyStatus;
   band: Band;
+  /** Where the learner stands on it, in the exam page's words (readiness-v1). */
+  readiness?: ReadinessState;
   difficulty: number;
   difficulty_source: string;
   review: ReviewInfo | null;
@@ -345,6 +349,8 @@ export interface QuizComparison {
 export interface CourseOverview {
   course: CourseInfo;
   active_target_id: string | null;
+  /** The concepts of the active kolokvij or exam; null without one. */
+  active_scope?: string[] | null;
   targets: Target[];
   progress: Progress;
   concepts: ConceptRow[];

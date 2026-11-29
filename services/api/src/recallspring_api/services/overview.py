@@ -38,14 +38,14 @@ from ..models import (
     StudyTarget,
     User,
 )
-from . import assistants, check_first, exports, mastery, my_drive
+from . import assistants, check_first, exports, mastery, my_drive, readiness
 from .attempts import assessments_for
 from .folders import tree as folder_tree
 from .learning import effective_status
 from .quizzes import results_view
 from .reviews import effective_assessment
 from .sources import source_view
-from .targets import active_target, duplicate_groups, live_targets, target_view
+from .targets import active_target, duplicate_groups, live_targets, scope_concepts, target_view
 
 CLOUD_FAILURE = {
     "revoked": "access withdrawn",
@@ -134,14 +134,17 @@ def course_overview(db: Session, user: User, course: Course) -> dict[str, Any]:
     checks = check_first.results(db, user.id, [c.id for c in concepts])
     study = {"not_studied": 0, "studied": 0, "known": 0}
     bands = {b: 0 for b in mastery.BANDS}
+    ready = {s: 0 for s in readiness.STATES}
     rows = []
     for c in concepts:
         state = states.get(c.id)
         status = effective_status(c, state is not None)
         band = mastery.band(state)
         diff = mastery.difficulty(c, state)
+        state_now = readiness.concept_state(status, state)
         study[status] += 1
         bands[band] += 1
+        ready[state_now] += 1
         rows.append(
             {
                 "id": str(c.id),
@@ -149,6 +152,7 @@ def course_overview(db: Session, user: User, course: Course) -> dict[str, Any]:
                 "definition_draft": c.definition_draft,
                 "study_status": status,
                 "band": band,
+                "readiness": state_now,
                 "difficulty": diff.value,
                 "difficulty_source": diff.source,
                 "review": _review(state, now),
@@ -167,7 +171,9 @@ def course_overview(db: Session, user: User, course: Course) -> dict[str, Any]:
         "targets": [
             {**target_view(db, t, today), "duplicates": [str(d) for d in dupes.get(t.id, [])]} for t in targets
         ],
-        "progress": {"study": study, "bands": bands, "concepts": len(concepts)},
+        "progress": {"study": study, "bands": bands, "readiness": ready, "concepts": len(concepts)},
+        # The concepts of the next kolokvij or exam, so the course page can count them first (2026-11-30).
+        "active_scope": sorted(str(i) for i in scope_concepts(db, active)) if active else None,
         "concepts": rows,
         "chapters": [
             {"key": g["key"], "title": g["title"], "concept_ids": [str(c) for c in g["concept_ids"]]}

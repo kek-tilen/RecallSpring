@@ -53,7 +53,7 @@ function Ask({ text }: { text: string }) {
 }
 
 /** Check first, offered quietly: per chapter, and a bit of everything for the next exam (or the whole course). */
-export function CheckFirstPanel({ o }: { o: CourseOverview }) {
+export function CheckFirstPanel({ o, open, onToggle }: { o: CourseOverview; open?: boolean; onToggle?: (open: boolean) => void }) {
   const [asking, setAsking] = useState<string | null>(null);
   const byId = new Map(o.concepts.map((c) => [c.id, c]));
   const chapters = (o.chapters ?? []).map((ch) => ({
@@ -65,7 +65,12 @@ export function CheckFirstPanel({ o }: { o: CourseOverview }) {
   const scope = active ? active.name : "the whole course";
   const toggle = (key: string) => setAsking(asking === key ? null : key);
   return (
-    <details className="check-first">
+    <details
+      id="check-first"
+      className="check-first"
+      open={open}
+      onToggle={onToggle ? (e) => onToggle((e.currentTarget as HTMLDetailsElement).open) : undefined}
+    >
       <summary>Already know some of this? You can check first</summary>
       <div className="stack" style={{ gap: 10, marginTop: 10 }}>
         <p className="small muted" style={{ margin: 0 }}>
