@@ -7,6 +7,7 @@ import type { QuizView } from "../types";
 import { CopyButton } from "./Copy";
 import { useAssistant } from "../assistant";
 import { MathText } from "./Markdown";
+import { OneSwitch } from "./OneSwitch";
 import { Confirm, ErrorNote } from "./ui";
 
 type Answer = {
@@ -58,8 +59,40 @@ function remaining(deadline: string | null | undefined, now: number): string | n
   return `${m}:${String(s).padStart(2, "0")} left`;
 }
 
+type Item = QuizView["items"][number];
+
+/** How a question is answered so far, shown on its row in One at a time (mockup `simulation-answering`, 2026-11-29). */
+export type AnswerMark = "answered" | "guess" | "unsure" | "dont_know" | "empty";
+
+export const MARK_LABEL: Record<AnswerMark, string> = {
+  answered: "Answered",
+  guess: "Guess",
+  unsure: "Unsure",
+  dont_know: "I don't know",
+  empty: "Not answered",
+};
+
+export function answerMark(item: Item, a: Answer | undefined): AnswerMark {
+  if (!a) return "empty";
+  if (a.dont_know) return "dont_know";
+  if (item.type === "mcq" && item.options) return a.option ? (a.guessing ? "guess" : "answered") : "empty";
+  if (!(a.text ?? "").trim()) return "empty";
+  return a.unsure ? "unsure" : "answered";
+}
+
+/**
+ * One at a time for the form, owned by the simulation page: the switch (shared with the submitted view) and the open
+ * question in the address (?q=<number>, 0 for none; null lets the form open the first question without an answer).
+ */
+export type OneAtATimeProps = {
+  on: boolean;
+  onToggle: (on: boolean) => void;
+  q: string | null;
+  setQ: (q: string | null) => void;
+};
+
 /** The simulation form in the web app: the same questions the assistant's form shows, saved as a draft while you work. */
-export function QuizForm({ quiz }: { quiz: QuizView }) {
+export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps }) {
   const qc = useQueryClient();
   const [view, setView] = useState(quiz);
   const [answers, setAnswers] = useState<Record<string, Answer>>(quiz.draft ?? {});
@@ -102,6 +135,7 @@ export function QuizForm({ quiz }: { quiz: QuizView }) {
     onSuccess: (result) => {
       window.clearTimeout(timer.current);
       qc.setQueryData(["quiz", quiz.quiz_id], result);
+      one?.setQ(null); // the submitted view opens at the first question without full points
       void qc.invalidateQueries({ queryKey: ["quizzes"] });
       void qc.invalidateQueries({ queryKey: ["dashboard"] });
       void qc.invalidateQueries({ queryKey: ["courses"] });
@@ -132,6 +166,33 @@ export function QuizForm({ quiz }: { quiz: QuizView }) {
   }).length;
   const left = remaining(view.deadline, now);
 
+  // One at a time while answering: rows with how each question is answered, one open, Previous and Next.
+  const [onlyEmpty, setOnlyEmpty] = useState(false);
+  const oneOn = Boolean(one?.on) && !needsStart;
+  const q = one?.q ?? null;
+  const markOf = (item: Item) => answerMark(item, answers[item.question_id]);
+  // With the filter, a question answered while it is open stays until you move on, so it does not vanish under your hand.
+  const shown = oneOn && onlyEmpty ? view.items.filter((i) => markOf(i) === "empty" || String(i.position) === q) : view.items;
+  const at = q === null ? -1 : shown.findIndex((i) => String(i.position) === q);
+  const firstToOpen = (shown.find((i) => markOf(i) === "empty") ?? shown[0])?.position;
+  const openId = shown[at]?.question_id ?? null;
+  const moved = useRef(false);
+  useEffect(() => {
+    if (oneOn && q === null && firstToOpen !== undefined) one?.setQ(String(firstToOpen));
+    // `one` is a new object on every render, so it stays out of the dependencies.
+  }, [oneOn, q, firstToOpen, onlyEmpty]);
+  useEffect(() => {
+    if (!moved.current || !openId) return;
+    moved.current = false;
+    // The opened question's heading takes the focus, so it comes into view and a screen reader reads it.
+    document.getElementById(`q-${openId}`)?.focus();
+  }, [openId]);
+  const go = (item: Item | null | undefined) => {
+    if (item === undefined) return;
+    moved.current = true;
+    one?.setQ(item ? String(item.position) : "0");
+  };
+
   if (needsStart) {
     return (
       <div className="card stack">
@@ -150,6 +211,88 @@ export function QuizForm({ quiz }: { quiz: QuizView }) {
     );
   }
 
+  function question(item: Item) {
+    const a = answers[item.question_id] ?? {};
+    return (
+      <div key={item.question_id} className="quiz-q" data-question-id={item.question_id}>
+        <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
+          <strong id={`q-${item.question_id}`} tabIndex={oneOn ? -1 : undefined}>
+            {item.position}. <MathText text={item.prompt} />
+          </strong>
+          <span className="small muted nowrap">{plural(item.points, "point")}</span>
+        </div>
+        {item.type === "mcq" && item.options ? (
+          <fieldset aria-labelledby={`q-${item.question_id}`}>
+            {item.options.map((o) => (
+              <label key={o.key} className="choice">
+                <input
+                  type="radio"
+                  name={item.question_id}
+                  checked={a.option === o.key && !a.dont_know}
+                  onChange={() => change(item.question_id, { option: o.key, dont_know: false })}
+                />
+                <span>
+                  <strong>{o.key}</strong> <MathText text={o.text} />
+                </span>
+              </label>
+            ))}
+          </fieldset>
+        ) : (
+          <label>
+            <span className="sr-only">Your answer</span>
+            <textarea
+              rows={5}
+              value={a.text ?? ""}
+              aria-labelledby={`q-${item.question_id}`}
+              onChange={(e) => change(item.question_id, { text: e.target.value, dont_know: false })}
+              disabled={a.dont_know}
+            />
+          </label>
+        )}
+        <div className="row" style={{ gap: 14, flexWrap: "wrap" }}>
+          {item.type !== "mcq" && !a.dont_know && (a.text ?? "").trim() ? (
+            // an open answer with text: "Unsure" takes the place of "I don't know"
+            <button
+              type="button"
+              className="guess-toggle"
+              aria-pressed={Boolean(a.unsure)}
+              title={UNSURE_HINT}
+              onClick={() => change(item.question_id, { unsure: !a.unsure })}
+            >
+              Unsure
+            </button>
+          ) : (
+            <label className="row small muted">
+              <input
+                type="checkbox"
+                checked={Boolean(a.dont_know)}
+                onChange={(e) =>
+                  change(item.question_id, {
+                    dont_know: e.target.checked,
+                    ...(e.target.checked ? { option: null, guessing: false, unsure: false } : {}),
+                  })
+                }
+              />
+              I don't know
+            </label>
+          )}
+          {item.type === "mcq" && (
+            <button
+              type="button"
+              className="guess-toggle"
+              aria-pressed={Boolean(a.guessing)}
+              disabled={a.dont_know}
+              title="A guess never counts as known, even when it is right"
+              onClick={() => change(item.question_id, { guessing: !a.guessing })}
+            >
+              I'm guessing
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <form
       className="quiz-form"
@@ -158,95 +301,114 @@ export function QuizForm({ quiz }: { quiz: QuizView }) {
         setConfirm(true);
       }}
     >
-      {view.items.map((item) => {
-        const a = answers[item.question_id] ?? {};
-        return (
-          <div key={item.question_id} className="quiz-q" data-question-id={item.question_id}>
-            <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
-              <strong id={`q-${item.question_id}`}>
-                {item.position}. <MathText text={item.prompt} />
-              </strong>
-              <span className="small muted nowrap">{plural(item.points, "point")}</span>
-            </div>
-            {item.type === "mcq" && item.options ? (
-              <fieldset aria-labelledby={`q-${item.question_id}`}>
-                {item.options.map((o) => (
-                  <label key={o.key} className="choice">
-                    <input
-                      type="radio"
-                      name={item.question_id}
-                      checked={a.option === o.key && !a.dont_know}
-                      onChange={() => change(item.question_id, { option: o.key, dont_know: false })}
-                    />
-                    <span>
-                      <strong>{o.key}</strong> <MathText text={o.text} />
-                    </span>
-                  </label>
-                ))}
-              </fieldset>
-            ) : (
-              <label>
-                <span className="sr-only">Your answer</span>
-                <textarea
-                  rows={5}
-                  value={a.text ?? ""}
-                  aria-labelledby={`q-${item.question_id}`}
-                  onChange={(e) => change(item.question_id, { text: e.target.value, dont_know: false })}
-                  disabled={a.dont_know}
-                />
-              </label>
-            )}
-            <div className="row" style={{ gap: 14, flexWrap: "wrap" }}>
-              {item.type !== "mcq" && !a.dont_know && (a.text ?? "").trim() ? (
-                // an open answer with text: "Unsure" takes the place of "I don't know"
-                <button
-                  type="button"
-                  className="guess-toggle"
-                  aria-pressed={Boolean(a.unsure)}
-                  title={UNSURE_HINT}
-                  onClick={() => change(item.question_id, { unsure: !a.unsure })}
-                >
-                  Unsure
-                </button>
-              ) : (
-                <label className="row small muted">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(a.dont_know)}
-                    onChange={(e) =>
-                      change(item.question_id, {
-                        dont_know: e.target.checked,
-                        ...(e.target.checked ? { option: null, guessing: false, unsure: false } : {}),
-                      })
-                    }
-                  />
-                  I don't know
-                </label>
-              )}
-              {item.type === "mcq" && (
-                <button
-                  type="button"
-                  className="guess-toggle"
-                  aria-pressed={Boolean(a.guessing)}
-                  disabled={a.dont_know}
-                  title="A guess never counts as known, even when it is right"
-                  onClick={() => change(item.question_id, { guessing: !a.guessing })}
-                >
-                  I'm guessing
-                </button>
-              )}
-            </div>
-          </div>
-        );
-      })}
-      <div className="sticky-bar">
+      {one && (
+        <div className="sim-view-bar">
+          {oneOn && (
+            <label className="row small sim-only-missed">
+              <input
+                type="checkbox"
+                checked={onlyEmpty}
+                onChange={(e) => {
+                  setOnlyEmpty(e.target.checked);
+                  one.setQ(null);
+                }}
+              />
+              Show only questions without an answer
+            </label>
+          )}
+          <OneSwitch on={one.on} onChange={one.onToggle} />
+        </div>
+      )}
+      {oneOn ? (
+        <div className="card">
+          {shown.length === 0 && <p className="small muted">Every question has an answer.</p>}
+          <ul className="sim-rows" aria-label="Questions">
+            {shown.map((i, k) => {
+              const isOpen = k === at;
+              const m = markOf(i);
+              return (
+                <li key={i.question_id} className={isOpen ? "open" : undefined}>
+                  <button type="button" className="sim-row" aria-expanded={isOpen} onClick={() => go(isOpen ? null : i)}>
+                    <span className="sim-row-n">{i.position}.</span>
+                    <span className="sim-row-q">{i.prompt}</span>
+                    <span className={`answer-mark ${m}`}>{MARK_LABEL[m]}</span>
+                    <span className="tiny muted sim-row-p">{i.points} pt</span>
+                  </button>
+                  {isOpen && (
+                    <div className="sim-open">
+                      {question(i)}
+                      <div className="sim-nav qf-nav-inline">
+                        <button type="button" className="btn small" disabled={k === 0} onClick={() => go(shown[k - 1])}>
+                          ‹ Previous
+                        </button>
+                        <span className="tiny muted">
+                          {k + 1} of {shown.length}
+                        </span>
+                        <button
+                          type="button"
+                          className="btn small primary"
+                          disabled={k === shown.length - 1}
+                          onClick={() => go(shown[k + 1])}
+                        >
+                          Next ›
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : (
+        view.items.map(question)
+      )}
+      <div className={oneOn ? "sticky-bar qf-one" : "sticky-bar"}>
+        {oneOn && (
+          <button
+            type="button"
+            className="btn small qf-nav-bar"
+            aria-label="Previous question"
+            disabled={at <= 0}
+            onClick={() => go(shown[at - 1])}
+          >
+            ‹
+          </button>
+        )}
         <span className="small" role="status" aria-live="polite">
-          {answered} of {view.items.length} answered ·{" "}
-          {draft.isPending ? "Saving…" : saved ? "Draft saved" : answered ? "Unsaved changes" : "Nothing answered yet"}
-          {left && <strong style={{ marginLeft: 8 }}>{left}</strong>}
+          <span className="qf-status-long">
+            {answered} of {view.items.length} answered ·{" "}
+            {draft.isPending ? "Saving…" : saved ? "Draft saved" : answered ? "Unsaved changes" : "Nothing answered yet"}
+            {left && <strong style={{ marginLeft: 8 }}>{left}</strong>}
+          </span>
+          {oneOn && (
+            // On a phone the bar also holds Previous and Next, so it says the same in fewer words.
+            <span className="qf-nav-bar qf-status-short">
+              {at >= 0 && (
+                <span className="qf-line">
+                  {at + 1} of {shown.length}
+                </span>
+              )}
+              <span className="qf-line">
+                {answered} answered · {draft.isPending ? "Saving…" : saved ? "Saved" : answered ? "Not saved" : "Nothing yet"}
+              </span>
+              {left && <strong className="qf-line">{left}</strong>}
+            </span>
+          )}
         </span>
+        {oneOn && (
+          <button
+            type="button"
+            className="btn small qf-nav-bar"
+            aria-label="Next question"
+            disabled={at < 0 || at >= shown.length - 1}
+            onClick={() => go(shown[at + 1])}
+          >
+            ›
+          </button>
+        )}
         <button type="submit" className="btn primary" disabled={submit.isPending}>
-          Submit simulation
+          Submit<span className="qf-long"> simulation</span>
         </button>
       </div>
       {draft.error && <ErrorNote error={draft.error} />}

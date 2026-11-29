@@ -8552,3 +8552,95 @@ input.switch:focus-visible {
     border-radius: 0 0 12px 12px;
   }
 }
+
+/* Answering one at a time (2026-11-29): the same rows, marked with how each question is answered so far. */
+.sim-one-switch {
+  margin-left: auto;
+}
+.answer-mark {
+  display: inline-block;
+  padding: 2px 9px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.answer-mark.answered {
+  background: var(--tint, var(--surface));
+  color: var(--tint-ink, var(--primary));
+}
+.answer-mark.guess {
+  background: var(--warning-bg);
+  color: var(--warning);
+  border: 1px dashed currentColor;
+}
+.answer-mark.unsure {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+.answer-mark.dont_know {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--muted);
+}
+.answer-mark.empty {
+  border-color: var(--border-strong);
+  color: var(--muted);
+}
+.sim-open .quiz-q {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.sticky-bar .qf-nav-bar {
+  display: none;
+}
+@media (max-width: 860px) {
+  .sim-one-switch {
+    margin-left: 0;
+  }
+  /* A question gets up to two lines in its row, so it stays readable. */
+  .sim-row-q {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    line-height: 1.3;
+  }
+  /* The bar with Submit stays above the tab bar. */
+  .sticky-bar {
+    bottom: calc(60px + env(safe-area-inset-bottom, 0px));
+  }
+  /* One bar under the thumb: Previous and Next join Submit. */
+  .qf-nav-inline {
+    display: none;
+  }
+  .sticky-bar.qf-one {
+    flex-wrap: nowrap;
+    gap: 6px;
+    padding: 8px 10px;
+  }
+  .sticky-bar.qf-one > [role="status"] {
+    flex: 1;
+    min-width: 0;
+    text-align: center;
+  }
+  .sticky-bar.qf-one .qf-status-long,
+  .sticky-bar.qf-one .qf-long {
+    display: none;
+  }
+  .sticky-bar.qf-one .qf-status-short {
+    display: flex;
+    flex-direction: column;
+    font-size: 0.8rem;
+    line-height: 1.3;
+  }
+  .sticky-bar.qf-one button.qf-nav-bar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

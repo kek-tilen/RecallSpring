@@ -5,6 +5,7 @@ import { request } from "../api";
 import { CopyButton } from "../components/Copy";
 import { StudyIn } from "../components/StudyIn";
 import { AwaitingGrade, QuizForm } from "../components/QuizForm";
+import { OneSwitch, readOne, writeOne } from "../components/OneSwitch";
 import { MathText } from "../components/Markdown";
 import { Async, Card, Empty, ErrorNote, GradeChip, HeadLoading, PageHead } from "../components/ui";
 import { ATTEMPT_KIND, GRADE_LABEL, dateLabel, dateTime, gradeLabel, gradedBy, plural } from "../format";
@@ -268,25 +269,6 @@ function Item({ item, submitted, titleId }: { item: QuizItemView; submitted: boo
  * Answers, one question open, Previous and Next. Off (the default) every question is open. Remembered in this
  * browser; the open question is in the address (?q=<number>, 0 for none).
  */
-const ONE_KEY = "rs.simOneAtATime";
-
-function readOne(): boolean {
-  try {
-    return localStorage.getItem(ONE_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function writeOne(on: boolean): void {
-  try {
-    if (on) localStorage.setItem(ONE_KEY, "1");
-    else localStorage.removeItem(ONE_KEY);
-  } catch {
-    /* private mode: the switch simply is not remembered */
-  }
-}
-
 /** The first question without full points, else the first. */
 function firstToOpen(items: QuizItemView[]): QuizItemView | undefined {
   return items.find((i) => (i.earned ?? 0) < i.points) ?? items[0];
@@ -376,7 +358,23 @@ export function SimulationPage() {
   const titles = courseTitles(courses.data);
   const [onlyMissed, setOnlyMissed] = useState(false);
   const [one, setOne] = useState(readOne);
-  const [, setParams] = useSearchParams();
+  const [params, setParams] = useSearchParams();
+  // The open question in the address (?q=<number>, 0 for none); null lets the view pick the first one to open.
+  const setQ = (q: string | null) =>
+    setParams(
+      (p) => {
+        const next = new URLSearchParams(p);
+        if (q === null) next.delete("q");
+        else next.set("q", q);
+        return next;
+      },
+      { replace: true },
+    );
+  const toggleOne = (on: boolean) => {
+    setOne(on);
+    writeOne(on);
+    setQ(null);
+  };
   return (
     <div className="page">
       <Async q={q} lines={8} head={<HeadLoading crumbs />}>
@@ -410,7 +408,7 @@ export function SimulationPage() {
                   <p className="small muted">
                     Answer here or in your assistant's form; both save to the same simulation. Answer keys appear after you submit.
                   </p>
-                  <QuizForm key={quiz.quiz_id} quiz={quiz} />
+                  <QuizForm key={quiz.quiz_id} quiz={quiz} one={{ on: one, onToggle: toggleOne, q: params.get("q"), setQ }} />
                 </>
               )}
               {submitted && !!quiz.pending_items && <AwaitingGrade quiz={quiz} />}
@@ -423,28 +421,8 @@ export function SimulationPage() {
                     <input type="checkbox" checked={onlyMissed} onChange={(e) => setOnlyMissed(e.target.checked)} />
                     Show only questions without full points
                   </label>
-                  <label className="row small sim-one-switch">
-                    <span>One at a time</span>
-                    <input
-                      type="checkbox"
-                      role="switch"
-                      className="switch"
-                      checked={one}
-                      onChange={(e) => {
-                        setOne(e.target.checked);
-                        writeOne(e.target.checked);
-                        // Switched on: the first question without full points opens (no question in the address).
-                        setParams(
-                          (p) => {
-                            const next = new URLSearchParams(p);
-                            next.delete("q");
-                            return next;
-                          },
-                          { replace: true },
-                        );
-                      }}
-                    />
-                  </label>
+                  {/* Switched on: the first question without full points opens (no question in the address). */}
+                  <OneSwitch on={one} onChange={toggleOne} />
                 </div>
               )}
               {submitted && one && <OneAtATime items={items} />}
