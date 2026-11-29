@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { ASSISTANTS } from "../assistant";
-import { useTouch } from "../media";
+import { sayOnComputer, useTouch } from "../media";
 import { Sheet } from "./ui";
 import { useAssistants, useCourses, useSession } from "../queries";
 import type { AssistantKey, AssistantsStatus, WaitingAnswers } from "../types";
@@ -145,6 +145,10 @@ export function StudyIn({
         title={`${menuName}…`}
         offered={offered.length ? offered : ASSISTANTS.map((a) => a.key)}
         reviewHere={reviewHere && reviewHere !== here ? reviewHere : null}
+        onComputer={() => {
+          sayOnComputer();
+          setOpen(true);
+        }}
       />
     );
   }
@@ -241,7 +245,19 @@ export function StudyIn({
  * Antigravity connect from a computer, and Claude's and ChatGPT's phone apps need their own sign-in to RecallSpring
  * (OAuth), which is planned. The button stays, so the feature is not a secret, and says so; nothing opens.
  */
-function NotYetOnPhone({ button, title, offered, reviewHere }: { button: string; title: string; offered: AssistantKey[]; reviewHere: string | null }) {
+function NotYetOnPhone({
+  button,
+  title,
+  offered,
+  reviewHere,
+  onComputer,
+}: {
+  button: string;
+  title: string;
+  offered: AssistantKey[];
+  reviewHere: string | null;
+  onComputer: () => void;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <div className="study-in">
@@ -265,6 +281,12 @@ function NotYetOnPhone({ button, title, offered, reviewHere }: { button: string;
         <p className="small muted sheet-note">
           Assistants work with RecallSpring on a computer for now. Claude's and ChatGPT's phone apps need their own sign-in to
           RecallSpring, which is planned.
+        </p>
+        <p className="small sheet-note">
+          On a computer after all?{" "}
+          <button type="button" className="linklike" onClick={onComputer}>
+            Show the assistants
+          </button>
         </p>
         {reviewHere && (
           <Link to={reviewHere} className="btn primary" onClick={() => setOpen(false)}>

@@ -14,7 +14,9 @@ afterEach(() => {
 });
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
-const PROGRESS = { concepts: 8, study: { not_studied: 2, studied: 4, known: 2 }, bands: { not_started: 2, emerging: 2, developing: 2, reliable: 2 } };
+const PROGRESS = { concepts: 8, study: { not_studied: 2, studied: 4, known: 2 }, bands: { not_started: 2, emerging: 2, developing: 2, reliable: 2 },
+  readiness: { not_studied: 2, weak: 1, not_practised: 2, developing: 2, solid: 1 },
+};
 const TARGET = { id: "t1", name: "Midterm 1", kind: "midterm", due_date: "2026-12-07", days_left: 10, status: "active", concepts_in_scope: 8, scope_description: "" };
 const COURSE = { id: "k1", title: "Cell Biology", kind: "course", group_id: "s1", status: "active", description: null, color: "blue", focus_until: null };
 
@@ -50,7 +52,7 @@ function show(path: string) {
 }
 
 describe("Courses as drawn (2026-11-27)", () => {
-  it("lists each course as one row: its exam, study bar, due count and Study in…", async () => {
+  it("lists each course as one row: its exam, where you stand, due count and Study in…", async () => {
     serve();
     show("/courses");
     const rows = await screen.findByRole("list", { name: "Courses in Winter semester 2026/27" });
@@ -59,7 +61,9 @@ describe("Courses as drawn (2026-11-27)", () => {
     expect(row.textContent).toContain("Midterm 1 · in 10 days");
     expect(row.textContent).toContain("8 concepts");
     expect(row.textContent).toContain("6 due");
-    expect(within(row).getByRole("img", { name: /Study progress/ })).toBeTruthy();
+    expect(within(row).getByRole("img").getAttribute("aria-label")).toBe(
+      "Where you stand. Not studied yet: 2, Weak: 1, Studied, not practised: 2, Getting there: 2, Solid: 1",
+    );
     expect(screen.getByRole("button", { name: "+ New course" })).toBeTruthy();
   });
 

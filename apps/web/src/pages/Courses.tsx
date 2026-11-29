@@ -6,6 +6,7 @@ import { CourseDot, GroupDialog, KIND_LABEL, NewInterestDialog, cc, isFocused, u
 import { NewCourseDialog, RecentlyDeletedCourses } from "../components/CourseForms";
 import { StudyIn } from "../components/StudyIn";
 import { Async, Chevron, Confirm, Empty, ErrorNote, PageHead, SectionMenu, StudyMeter } from "../components/ui";
+import { MiniReadiness } from "./Readiness";
 import { dateLabel, plural } from "../format";
 import { useArchived, useCourseSummary, useGroups } from "../queries";
 import { ArchivedCourses } from "./Archived";
@@ -94,7 +95,8 @@ function CourseRow({ c }: { c: CourseSummary }) {
         </span>
       </div>
       <div className="course-row-meter">
-        <StudyMeter progress={c.progress} compact />
+        {/* The course page's states (2026-11-30), over the whole course. */}
+        {c.progress.readiness ? <MiniReadiness counts={c.progress.readiness} label="Where you stand" /> : <StudyMeter progress={c.progress} compact />}
         <span className="tiny muted">{plural(c.progress.concepts, "concept")}</span>
       </div>
       <span className="small muted course-row-due">{c.due_reviews > 0 ? `${c.due_reviews} due` : ""}</span>

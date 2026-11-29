@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PHONE_QUERY, TOUCH_QUERY } from "./media";
+import { ON_COMPUTER_STORE, PHONE_QUERY, TOUCH_QUERY } from "./media";
 import { DRAFT_DAYS, dropOldDrafts } from "./pages/Answer";
 import { ReviewPage } from "./pages/Review";
 import { ReviewRunPage } from "./pages/ReviewRun";
@@ -191,6 +191,30 @@ describe("Assistants on a touch screen: not yet", () => {
     // answers that wait for a grade: no Grade my answers in…, a plain line instead
     expect(await screen.findByText(/Grade them with Codex on your computer\./)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Grade my answers in/ })).toBeNull();
+  });
+
+  it("trusts a computer's operating system when the browser reports only a touch screen (2026-11-30)", async () => {
+    screenIs(TOUCH_QUERY);
+    Object.defineProperty(navigator, "userAgentData", { value: { platform: "Windows", mobile: false }, configurable: true });
+    try {
+      serve({ waiting: WAITING });
+      show("/review");
+      expect(await screen.findByRole("button", { name: "Review Cell Biology in" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /not yet on phone/ })).toBeNull();
+    } finally {
+      delete (navigator as Navigator & { userAgentData?: unknown }).userAgentData;
+    }
+  });
+
+  it("lets the learner say they are on a computer, and remembers it in this browser", async () => {
+    screenIs(PHONE_QUERY, TOUCH_QUERY);
+    serve({ waiting: WAITING });
+    show("/review");
+    fireEvent.click(await screen.findByRole("button", { name: "Review Cell Biology in, not yet on phone" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show the assistants" }));
+    const menu = await screen.findByRole("menu", { name: "Review Cell Biology in" });
+    expect(within(menu).getByRole("menuitem", { name: /Codex/ })).toBeTruthy();
+    expect(localStorage.getItem(ON_COMPUTER_STORE)).toBe("1");
   });
 });
 
