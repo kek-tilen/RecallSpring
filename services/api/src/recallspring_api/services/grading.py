@@ -66,6 +66,7 @@ RUBRIC_VERSION = f"app-{EVALUATION_PROMPT_VERSION}"
 RETRY_DELAYS: tuple[float, ...] = (2.0, 6.0)
 # Rough characters per token, kept low on purpose: the reservation must never be smaller than the real cost.
 CHARS_PER_TOKEN = 2.0
+CENT = Decimal("0.01")  # the limit is kept in whole cents
 # For the "about N cents" line before anything was graded: a typical grading call.
 TYPICAL_IN_TOKENS, TYPICAL_OUT_TOKENS = 3000, 1200
 
@@ -306,7 +307,7 @@ async def test_and_save(
         model=model,
         price_in_per_mtok=Decimal(str(values.get("price_in_per_mtok") or 0)),
         price_out_per_mtok=Decimal(str(values.get("price_out_per_mtok") or 0)),
-        monthly_limit_usd=Decimal(str(values["monthly_limit_usd"])),
+        monthly_limit_usd=Decimal(str(values["monthly_limit_usd"])).quantize(CENT),
         mode=values.get("mode") or mode_now or "right_away",
         state="working",
     )
@@ -426,7 +427,7 @@ def change_options(db: Session, ctx: WriteCtx, mode: str | None, limit: float | 
     if mode is not None:
         row.mode = mode
     if limit is not None:
-        row.monthly_limit_usd = Decimal(str(limit))
+        row.monthly_limit_usd = Decimal(str(limit)).quantize(CENT)
     audit(
         db,
         actor_id=ctx.user.id,

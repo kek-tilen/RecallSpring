@@ -33,13 +33,13 @@ class GradingSetupIn(BaseModel):
     api_key: SecretStr | None = None
     price_in_per_mtok: float | None = Field(default=None, ge=0, le=1000)
     price_out_per_mtok: float | None = Field(default=None, ge=0, le=1000)
-    monthly_limit_usd: float = Field(gt=0, le=1000)
+    monthly_limit_usd: float = Field(ge=0.01, le=1000)
     mode: Mode | None = None
 
 
 class GradingOptionsIn(BaseModel):
     mode: Mode | None = None
-    monthly_limit_usd: float | None = Field(default=None, gt=0, le=1000)
+    monthly_limit_usd: float | None = Field(default=None, ge=0.01, le=1000)
 
 
 class GradeIn(BaseModel):

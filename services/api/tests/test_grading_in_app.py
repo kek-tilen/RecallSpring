@@ -70,8 +70,9 @@ class FakeAzure:
 
 
 @pytest.fixture
-def azure(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeAzure]:
+def azure(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> Iterator[FakeAzure]:
     fake = FakeAzure()
+    monkeypatch.setattr(get_settings(), "secrets_dir", tmp_path / "secrets")  # each test its own key files
     monkeypatch.setattr(openai_compat, "TRANSPORT", httpx.MockTransport(fake))
     monkeypatch.setattr(grading, "RETRY_DELAYS", (0.0, 0.0))
     yield fake
@@ -187,8 +188,10 @@ def test_when_asked_answers_wait_until_the_learner_grades_them(owner_api: Api, a
 
 
 def test_the_monthly_limit_stops_a_call_before_it_is_sent(owner_api: Api, azure: FakeAzure) -> None:
-    _set_up(owner_api, mode="when_asked")
-    assert owner_api.put("/settings/grading/options", {"monthly_limit_usd": 0.005}).status_code == 200
+    # at $5 per million output tokens the largest answer (4000 tokens) alone costs $0.02
+    _set_up(owner_api, mode="when_asked", price_in_per_mtok=1, price_out_per_mtok=5)
+    assert owner_api.put("/settings/grading/options", {"monthly_limit_usd": 0.001}).status_code == 422
+    assert owner_api.put("/settings/grading/options", {"monthly_limit_usd": 0.01}).status_code == 200
     ids = owner_api.course_with_question()
     attempt_id = owner_api.answer(ids["question_id"]).json()["attempt_id"]
     calls = len(azure.requests)
