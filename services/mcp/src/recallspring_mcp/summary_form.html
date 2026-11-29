@@ -115,7 +115,11 @@
                     : " Please read it, tell me what is right, wrong or missing compared with the material, then continue with 2-3 short check questions on it.") } }).catch(() => {});
     } catch (err) {
       setBusy(false);
-      setStatus("Not saved: " + (err && err.message ? err.message : "unknown error") + " Your text is still here.", true);
+      const why = err && err.message ? err.message : "unknown error";
+      // A form opened without valid concepts (an older connector): say what to do instead of "The request is invalid".
+      setStatus(why.indexOf("invalid_request") >= 0
+        ? "Not saved: this form was opened without the concepts it is about. Your text is still here: copy it, then ask your assistant to open the summary form again or to save your text as a note."
+        : "Not saved: " + why + " Your text is still here.", true);
     }
   }
   window.addEventListener("message", (event) => {

@@ -502,6 +502,11 @@ async def submit_quiz(quiz_id: str, client_request_id: str, answers: list[QuizAn
     return CallToolResult(content=[TextContent(type="text", text=as_json(result))], structured_content=result)
 
 
+# The same bounds as the API's learning summary (schemas.LearningSummaryIn).
+MAX_SUMMARY_CONCEPTS = 20
+MAX_SUMMARY_TITLE = 200
+
+
 @apps.tool(resource_uri=SUMMARY_URI, annotations=APPEND, title="Ask for the learner's summary")
 async def open_summary_form(
     course_id: str, concept_ids: list[str], title: str, covered: str | None = None, ctx: Context | None = None
@@ -510,8 +515,29 @@ async def open_summary_form(
     words. Saving it stores the summary exactly as their note and marks the concepts studied (practice is allowed
     afterwards). covered = the pages or sections you taught, e.g. "Predavanje 3, p. 12-15". If your app cannot
     show the form, you get a link to the same form in RecallSpring instead."""
+    concept_ids = list(dict.fromkeys(concept_ids))
+    # Checked before the form is shown, so the learner never writes a summary that cannot be saved (2026-11-29).
+    if not concept_ids:
+        raise ToolError(
+            "Nothing was shown to the learner: pass concept_ids, the ids of the concepts you just taught "
+            "(from get_course_outline), then open the form again."
+        )
+    if len(concept_ids) > MAX_SUMMARY_CONCEPTS:
+        raise ToolError(
+            f"At most {MAX_SUMMARY_CONCEPTS} concepts in one summary: split this part into smaller chunks, then open "
+            "the form again. Nothing was shown to the learner."
+        )
+    if not title.strip() or len(title) > MAX_SUMMARY_TITLE:
+        raise ToolError(f"Give the summary a title of 1 to {MAX_SUMMARY_TITLE} characters. Nothing was shown.")
     outline = await get_client().get(f"/courses/{course_id}/outline")
-    terms = [c["term"] for c in outline["concepts"] if c["id"] in set(concept_ids)]
+    known = {c["id"]: c["term"] for c in outline["concepts"]}
+    unknown = [c for c in concept_ids if c not in known]
+    if unknown:
+        raise ToolError(
+            "These concept_ids are not in this course: " + ", ".join(unknown[:5]) + ". Use the ids from "
+            "get_course_outline (create_concepts first if they do not exist yet). Nothing was shown to the learner."
+        )
+    terms = [known[c] for c in concept_ids]
     data = {"course_id": course_id, "concept_ids": concept_ids, "title": title, "covered": covered, "terms": terms}
     if not shows_forms(ctx):
         link = web_link("/summary", course=course_id, concepts=",".join(concept_ids), title=title, covered=covered)

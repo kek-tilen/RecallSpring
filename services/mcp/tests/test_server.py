@@ -661,6 +661,33 @@ async def test_without_forms_the_summary_link_carries_the_chunk(api: FakeApi, mo
     )
 
 
+async def test_the_summary_form_is_not_shown_without_concepts_it_can_save(api: FakeApi) -> None:
+    # Codex once opened it with concept_ids [] and the learner's summary could not be saved (2026-11-29).
+    api.route("GET", "/courses/k1/outline", 200, {"concepts": [{"id": "c1", "term": "Glycolysis"}]})
+    async with Client(mcp) as client:
+        empty = await client.call_tool("open_summary_form", {"course_id": "k1", "concept_ids": [], "title": "OSI"})
+        unknown = await client.call_tool(
+            "open_summary_form", {"course_id": "k1", "concept_ids": ["c9"], "title": "OSI"}
+        )
+        many = await client.call_tool(
+            "open_summary_form", {"course_id": "k1", "concept_ids": [f"c{i}" for i in range(21)], "title": "OSI"}
+        )
+        twice = await client.call_tool(
+            "open_summary_form", {"course_id": "k1", "concept_ids": ["c1", "c1"], "title": "OSI"}
+        )
+    assert empty.is_error and "pass concept_ids" in text_of(empty) and "Nothing was shown" in text_of(empty)
+    assert unknown.is_error and "c9" in text_of(unknown) and "get_course_outline" in text_of(unknown)
+    assert many.is_error and "At most 20 concepts" in text_of(many)
+    assert not twice.is_error and twice.structured_content["concept_ids"] == ["c1"]
+    assert twice.structured_content["terms"] == ["Glycolysis"]
+
+
+async def test_the_summary_form_explains_a_save_it_cannot_make() -> None:
+    async with Client(mcp) as client:
+        html = (await client.read_resource("ui://recallspring/summary")).contents[0].text
+    assert "opened without the concepts it is about" in html and "Your text is still here" in html
+
+
 async def test_get_answer_reads_the_latest_answer_or_says_none_yet(api: FakeApi) -> None:
     api.route("GET", "/questions/q1", 200, {"id": "q1", "latest_attempt": None})
     async with Client(mcp) as client:
