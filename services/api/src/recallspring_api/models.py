@@ -1008,6 +1008,14 @@ class AiGradingSettings(Base):
     state: Mapped[str] = mapped_column(String(20), nullable=False)
     last_error: Mapped[str | None] = mapped_column(String(80))
     tested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Several models (migration 0047): the one that grades by default, and optionally one for harder questions
+    # (Bloom 4-5). model, reported_model and the prices above keep the default model's values.
+    default_model_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("ai_grading_models.id", ondelete="SET NULL")
+    )
+    harder_model_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("ai_grading_models.id", ondelete="SET NULL")
+    )
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _updated()
 
@@ -1016,6 +1024,27 @@ class AiGradingSettings(Base):
         CheckConstraint("mode IN ('right_away','when_asked','assistant')", name="mode"),
         CheckConstraint("state IN ('working','not_working')", name="state"),
         CheckConstraint("monthly_limit_usd > 0 AND monthly_limit_usd <= 1000", name="monthly_limit"),
+        CheckConstraint("price_in_per_mtok >= 0 AND price_out_per_mtok >= 0", name="prices"),
+    )
+
+
+class AiGradingModel(Base):
+    """One model (an Azure deployment, or a model name) a learner grades with through their connection, with its own
+    price (migration 0047, 2026-11-29)."""
+
+    __tablename__ = "ai_grading_models"
+
+    id: Mapped[uuid.UUID] = _pk()
+    user_id: Mapped[uuid.UUID] = _owner()
+    model: Mapped[str] = mapped_column(String(120), nullable=False)
+    reported_model: Mapped[str | None] = mapped_column(String(120))
+    price_in_per_mtok: Mapped[float] = mapped_column(Numeric(10, 4), nullable=False)
+    price_out_per_mtok: Mapped[float] = mapped_column(Numeric(10, 4), nullable=False)
+    tested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = _created()
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "model", name="uq_ai_grading_models_user_model"),
         CheckConstraint("price_in_per_mtok >= 0 AND price_out_per_mtok >= 0", name="prices"),
     )
 
