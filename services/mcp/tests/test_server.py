@@ -797,6 +797,14 @@ async def test_instructions_explain_concept_to_clarity() -> None:
     assert "not a grade and does not affect reviews" in text
 
 
+async def test_instructions_offer_facts_once_and_never_instead_of_explaining() -> None:
+    # 2026-11-29 (ADR-015): facts are offered for what is learnt by heart; the assistant does not quiz them itself
+    text = " ".join(INSTRUCTIONS.split())
+    assert "FACTS:" in text and "offer once, in one short sentence, to save them as facts" in text
+    assert "never instead of explaining them" in text and "get_facts (never repeat one it has)" in text
+    assert "Do not quiz facts in the chat" in text and "never count toward a concept's grade" in text
+
+
 async def test_a_note_from_the_chat_is_sent_exactly_with_its_key(api: FakeApi) -> None:
     api.route("POST", "/notes", 201, {"note_id": "n1", "captured_via": "assistant_transcription", "concepts": []})
     text = "• Ranljivost" + chr(10) + "  ◦ šibkost [?]"

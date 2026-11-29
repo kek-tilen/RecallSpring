@@ -120,6 +120,8 @@ def test_study_folders_are_read_only_and_keep_your_edits(tmp_path: Path, monkeyp
     assert "one new question from memory" in agents and "Concept-to-Clarity explanation is not a review" in agents
     assert "explanation_pace in get_study_context" in agents and "set_explanation_pace, only on my yes" in agents
     assert "retake_quiz" in agents and "The first version stays the benchmark" in agents
+    flat = " ".join(agents.split())
+    assert "save them as facts; never instead" in flat and "Do not quiz facts in the chat" in flat
     planning = (root / "Planning" / "AGENTS.md").read_text(encoding="utf-8")
     assert "go through today's plan" in planning and "Never assume what I have studied" in planning
     assert "interest" in (root / "CON (course)" / "AGENTS.md").read_text(encoding="utf-8")
