@@ -889,6 +889,46 @@ async def create_questions(course_id: str, questions: list[QuestionDraft], model
     return as_json(await get_client().post("/questions", payload))
 
 
+class FactSide(BaseModel):
+    prompt: str = Field(min_length=1, max_length=500, description="A short question with one short answer")
+    answer: str = Field(min_length=1, max_length=200, description="The answer as the material gives it")
+    accepted: list[str] = Field(
+        default_factory=list,
+        max_length=10,
+        description="Other answers that count (abbreviation, full name, other spelling). Case, spaces and "
+        "punctuation never matter, so do not list those.",
+    )
+
+
+class FactDraft(FactSide):
+    group: str | None = Field(default=None, max_length=80, description='A short group, e.g. "Ports"')
+    concept_id: str | None = Field(default=None, description="The concept it belongs to, if one fits")
+    source_refs: list[str] = Field(default_factory=list, max_length=10, description="Section IDs you read")
+    reverse: FactSide | None = Field(
+        default=None, description="The same fact asked the other way round, only when both directions are useful"
+    )
+
+
+@mcp.tool(annotations=APPEND)
+async def create_facts(course_id: str, facts: list[FactDraft], model_name: str | None = None) -> str:
+    """Save up to 40 facts to learn by heart from this course's material: ports, abbreviations, definitions,
+    dates, formulas, terms. Each is a short question with one short answer that can be typed; use questions
+    (create_questions) for anything that needs explaining. Read get_facts first so you do not repeat facts; a
+    question the course already has is skipped. RecallSpring shows each new fact first, then asks it from memory
+    and schedules it itself (FSRS-6, more often before an exam); answers are checked without a model, and facts do
+    not affect concept mastery. RecallSpring rejects source_refs that are not real sections of this course.
+    model_name: the model you are running as, if known."""
+    payload = {"course_id": course_id, "facts": [f.model_dump() for f in facts], "model_name": model_name}
+    return as_json(await get_client().post("/facts", payload))
+
+
+@mcp.tool(annotations=READ)
+async def get_facts(course_id: str) -> str:
+    """The course's facts and their state (new, learning, due, recalled), how many are due today, and whether 15
+    new a day is enough before the next exam. The learner goes through facts in RecallSpring (Review › Facts)."""
+    return as_json(await get_client().get("/facts", course_id=course_id))
+
+
 @mcp.tool(annotations=APPEND)
 async def submit_chat_answer(
     question_id: str,

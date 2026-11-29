@@ -8,6 +8,7 @@ The worker builds a ZIP under ``storage_dir/exports/<user id>/<export id>.zip`` 
       <course>/notes/<date> <title>.md        (the note's text exactly as saved)
       <course>/cheat sheets/<exam>.md         (with notes: each exam's cheat sheet, as on its page)
       <course>/answers.csv                    (one row per answer, grade in force)
+      <course>/facts.csv                      (with answers: the course's facts and when each comes back)
       answers.json                            (every answer with its question, sources and all assessments)
 
 Only the learner's own, not deleted records; never another learner's, the audit log, tokens or settings. The ZIP is
@@ -49,6 +50,7 @@ from ..models import (
     Concept,
     Course,
     Export,
+    Fact,
     Note,
     Question,
     QuestionConcept,
@@ -395,6 +397,7 @@ def _readme(user: User, now: datetime, zone: ZoneInfo, options: dict[str, Any]) 
     if options.get("answers"):
         parts.append("  <course>/answers.csv one row per answer with the grade in force (opens in a spreadsheet)")
         parts.append("  answers.json         every answer with its question, sources and every assessment")
+        parts.append("  <course>/facts.csv   your facts to learn by heart, with their state and next review")
     return (
         f"RecallSpring export\n"
         f"Made {_local(now, zone)} ({user.timezone}) for {user.username}.\n\n"
@@ -513,9 +516,33 @@ def _answer_rows(
     return csv_rows, full
 
 
-def _csv(rows: list[dict[str, Any]]) -> bytes:
+def _fact_rows(db: Session, user: User, course_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[dict[str, Any]]]:
+    out: dict[uuid.UUID, list[dict[str, Any]]] = {}
+    rows = db.scalars(
+        select(Fact)
+        .where(Fact.user_id == user.id, Fact.course_id.in_(course_ids), Fact.deleted_at.is_(None))
+        .order_by(Fact.course_id, Fact.group_name.nulls_last(), Fact.created_at, Fact.id)
+    )
+    for f in rows:
+        out.setdefault(f.course_id, []).append(
+            {
+                "group": f.group_name or "",
+                "question": f.prompt,
+                "answer": f.answer,
+                "also accepted": " | ".join(f.accepted),
+                "state": f.state,
+                "next review": f.due_on.isoformat() if f.due_on else "",
+                "reviews": f.reviews,
+                "missed": f.lapses,
+                "added by": "you" if f.provenance.get("origin") == "learner" else "assistant",
+            }
+        )
+    return out
+
+
+def _csv(rows: list[dict[str, Any]], columns: list[str] | None = None) -> bytes:
     out = io.StringIO()
-    writer = csv.DictWriter(out, fieldnames=CSV_COLUMNS, lineterminator="\r\n")
+    writer = csv.DictWriter(out, fieldnames=columns or CSV_COLUMNS, lineterminator="\r\n")
     writer.writeheader()
     writer.writerows(rows)
     return out.getvalue().encode("utf-8-sig")  # the BOM lets spreadsheet apps read accented letters
@@ -624,6 +651,7 @@ def _build(export_id: uuid.UUID) -> None:
         notes = _notes(db, user, course_ids) if options.get("notes") else []
         sheets = _cheat_sheets(db, user, course_ids, now) if options.get("notes") else []
         csv_rows, full = _answer_rows(db, user, courses, zone) if options.get("answers") else ({}, [])
+        fact_rows = _fact_rows(db, user, course_ids) if options.get("answers") else {}
         folders = _folder_paths(db, user, course_ids) if sources else {}
         readme = _readme(user, now, zone, options)
         target = zip_path(row)
@@ -635,7 +663,13 @@ def _build(export_id: uuid.UUID) -> None:
     course_dir: dict[uuid.UUID, str] = {}
     for c in courses:
         course_dir[c.id] = names.take(root, safe_name(c.title, "course"))
-    total = len(material) + len(note_rows) + len(sheets) + (len(csv_rows) + 1 if options.get("answers") else 0)
+    total = (
+        len(material)
+        + len(note_rows)
+        + len(sheets)
+        + (len(csv_rows) + 1 if options.get("answers") else 0)
+        + len(fact_rows)
+    )
     done, last_tick = 0, time.monotonic()
 
     def tick() -> None:
@@ -672,6 +706,9 @@ def _build(export_id: uuid.UUID) -> None:
         if options.get("answers"):
             for course_id, rows in csv_rows.items():
                 zf.writestr(f"{course_dir[course_id]}/answers.csv", _csv(rows))
+                tick()
+            for course_id, rows in fact_rows.items():
+                zf.writestr(f"{course_dir[course_id]}/facts.csv", _csv(rows, list(rows[0])))
                 tick()
             document = {
                 "exported_at": now.isoformat(),

@@ -1265,7 +1265,7 @@ export interface FocusSummary {
 
 /** One item in Settings › Data & backups › Recently deleted (GET /deleted, 2026-11-27). */
 export interface DeletedItem {
-  type: "course" | "exam" | "note" | "focus" | "chat";
+  type: "course" | "exam" | "note" | "focus" | "chat" | "fact";
   id: string;
   title: string;
   course_title: string | null;
@@ -1277,6 +1277,8 @@ export interface DeletedItem {
   due_date?: string;
   started_at?: string;
   ended_at?: string;
+  /** A fact (ADR-015): its answer, shown after the question. */
+  answer?: string;
 }
 
 export interface DeletedList {

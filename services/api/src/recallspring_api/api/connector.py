@@ -54,6 +54,7 @@ from ..schemas import (
     ConnectorAssessmentIn,
     ConnectorAttemptIn,
     ConnectorConceptsIn,
+    ConnectorFactsIn,
     ConnectorPaceIn,
     ConnectorQuestionsIn,
     ConnectorSessionIn,
@@ -101,6 +102,7 @@ from ..services import (
 )
 from ..services import attempts as attempt_svc
 from ..services import explanations as explanation_svc
+from ..services import facts as facts_svc
 from ..services import folders as folder_svc
 from ..services import interests as interest_svc
 from ..services import quizzes as quiz_svc
@@ -506,6 +508,30 @@ def get_question(
         else None
     )
     return view
+
+
+@router.post("/facts", status_code=201)
+def create_facts(
+    payload: ConnectorFactsIn, ctx: WriteCtx = Depends(connector_write_ctx), db: Session = Depends(get_db)
+) -> JSONResponse:
+    """Facts to learn by heart, written by the assistant from the course material (ADR-015). Each has one short
+    answer (with other accepted answers) and the sections it comes from; ``reverse`` adds the same fact asked the
+    other way round. RecallSpring checks answers and schedules them itself, without a model."""
+    if replay := replay_if_seen(db, ctx, payload):
+        return replay
+    course = owned(db, Course, payload.course_id, ctx.user.id)
+    provenance = assistants.provenance(ctx.client, ctx.model, payload.model_name)
+    body = facts_svc.create(db, ctx.user, course, [f.model_dump() for f in payload.facts], provenance, ctx.request_id)
+    return commit_with_response(db, ctx, payload, 201, body)
+
+
+@router.get("/facts")
+def list_facts(
+    course_id: uuid.UUID = Query(), ctx: Ctx = Depends(connector_ctx), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """The course's facts with their state, so new ones do not repeat them, and the pace for the next exam."""
+    course = owned(db, Course, course_id, ctx.user.id)
+    return facts_svc.course_facts(db, ctx.user, course, clock.now())
 
 
 @router.post("/attempts", status_code=201)

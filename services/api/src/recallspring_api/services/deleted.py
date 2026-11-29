@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import clock
-from ..models import AiConversation, Course, FocusSession, Note, Source, StudyTarget, User
+from ..models import AiConversation, Course, Fact, FocusSession, Note, Source, StudyTarget, User
 
 RESTORE_DAYS = 30
 
@@ -67,6 +67,10 @@ def recently_deleted(db: Session, user: User) -> dict[str, Any]:
     for f in recent(FocusSession):
         extra = {"started_at": f.started_at.isoformat(), "ended_at": f.ended_at.isoformat()}
         items.append(_item("focus", f.id, "Focus block", f.deleted_at, titles.get(f.course_id), **extra))
+    for fact in recent(Fact):
+        items.append(
+            _item("fact", fact.id, fact.prompt, fact.deleted_at, titles.get(fact.course_id), answer=fact.answer)
+        )
     for a in recent(AiConversation):
         items.append(_item("chat", a.id, a.title, a.deleted_at, titles.get(a.course_id)))
 

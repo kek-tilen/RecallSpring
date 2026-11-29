@@ -24,6 +24,7 @@ from ..models import (
     ConceptSource,
     Course,
     CourseGroup,
+    Fact,
     FocusSession,
     LearningEvent,
     Note,
@@ -445,6 +446,11 @@ _EVENT_TEXT = {
     "focus.stopped": "Focus block stopped early",
     "focus.deleted": "Focus block removed",
     "focus.restored": "Focus block restored",
+    "facts.created": "Facts added",
+    "fact.updated": "Fact changed",
+    "fact.deleted": "Fact removed",
+    "fact.restored": "Fact restored",
+    "facts.pace": "New facts a day changed",
 }
 
 
@@ -532,6 +538,12 @@ def _detail(event_type: str, payload: dict[str, Any]) -> str | None:
         return f"{payload.get('minutes')} of {payload.get('planned_minutes')} min"
     if event_type in ("focus.deleted", "focus.restored"):
         return f"{payload.get('minutes')} min"
+    if event_type == "facts.created":
+        n, who = payload.get("count"), "by you" if payload.get("origin") == "learner" else "by your assistant"
+        return f"{n} fact{'' if n == 1 else 's'} {who}"
+    if event_type == "facts.pace":
+        boost, until = payload.get("boost"), payload.get("until")
+        return f"{payload.get('per_day')} a day" + (f", {boost} a day until {until}" if boost else "")
     return None
 
 
@@ -548,6 +560,7 @@ def _labels(db: Session, items: list[tuple[str, uuid.UUID | None]]) -> dict[uuid
         "quiz": (Quiz, Quiz.title),
         "course": (Course, Course.title),
         "note": (Note, Note.title),
+        "fact": (Fact, Fact.prompt),
     }
     for kind, (model, column) in lookups.items():
         ids = by_type.get(kind)
@@ -624,7 +637,7 @@ def history(db: Session, user: User, limit: int) -> list[dict[str, Any]]:
             "type": a.action,
             "text": _EVENT_TEXT.get(a.action, a.action),
             "detail": _detail(a.action, a.details)
-            if a.action.startswith(("backup.", "focus.", "auth.", "drive."))
+            if a.action.startswith(("backup.", "focus.", "auth.", "drive.", "facts."))
             else None,
             "entity_type": a.target_type,
             "entity_id": str(a.target_id) if a.target_id else None,

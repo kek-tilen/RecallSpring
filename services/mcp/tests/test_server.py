@@ -1042,3 +1042,24 @@ async def test_cheat_sheet_tools(api: FakeApi) -> None:
     assert not tools["write_cheat_sheet"].annotations.destructive_hint
     assert "CHEAT SHEET:" in instructions and "material does not have" in instructions
     assert "Never add anything the sources do not contain" in instructions
+
+
+async def test_create_facts_sends_both_ways_and_sources(api: FakeApi) -> None:
+    api.route("POST", "/facts", 201, {"created": [], "skipped": []})
+    api.route("GET", "/facts", 200, {"summary": {"total": 0}, "items": []})
+    fact = {
+        "prompt": "Default port of HTTPS?",
+        "answer": "443",
+        "group": "Ports",
+        "source_refs": ["s1"],
+        "reverse": {"prompt": "Which protocol uses port 443 by default?", "answer": "HTTPS"},
+    }
+    async with Client(mcp) as client:
+        tools = {t.name: t for t in (await client.list_tools()).tools}
+        await client.call_tool("create_facts", {"course_id": "c1", "facts": [fact], "model_name": "m"})
+        await client.call_tool("get_facts", {"course_id": "c1"})
+    assert tools["get_facts"].annotations.read_only_hint is True
+    body = json.loads(api.requests[0].content)
+    assert body["course_id"] == "c1" and body["facts"][0]["reverse"]["answer"] == "HTTPS"
+    assert body["facts"][0]["source_refs"] == ["s1"] and body["facts"][0]["accepted"] == []
+    assert api.requests[1].url.params["course_id"] == "c1"

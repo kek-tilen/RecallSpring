@@ -17,6 +17,7 @@ const KIND: Record<DeletedItem["type"], string> = {
   note: "Note",
   focus: "Focus block",
   chat: "Chat",
+  fact: "Fact",
 };
 
 const RESTORE: Record<DeletedItem["type"], (id: string) => string> = {
@@ -25,6 +26,7 @@ const RESTORE: Record<DeletedItem["type"], (id: string) => string> = {
   note: (id) => `/notes/${id}/restore`,
   focus: (id) => `/focus-sessions/${id}/restore`,
   chat: (id) => `/ai/chatgpt/conversations/${id}/restore`,
+  fact: (id) => `/facts/${id}/restore`,
 };
 
 const WHERE: Record<DeletedItem["type"], [string, string]> = {
@@ -33,6 +35,7 @@ const WHERE: Record<DeletedItem["type"], [string, string]> = {
   note: ["Notes", "/notes"],
   focus: ["Focus", "/focus"],
   chat: ["Chat", "/chat"],
+  fact: ["Review", "/review"],
 };
 
 const FILTER_FROM = 10;
@@ -50,6 +53,7 @@ function leftText(until: string): string {
 function title(i: DeletedItem): string {
   if (i.type === "focus" && i.started_at && i.ended_at)
     return `${dateLabel(i.started_at)}, ${timeOnly(i.started_at)}–${timeOnly(i.ended_at)}`;
+  if (i.type === "fact" && i.answer) return `${i.title} — ${i.answer}`;
   return i.title;
 }
 

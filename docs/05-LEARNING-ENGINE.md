@@ -130,6 +130,16 @@ Suggested baseline weighted priority: overdue duration capped, low recent eviden
   removed words) and earlier versions folded. Versions are soft-deleted after confirmation and can be restored for
   30 days; numbers are never reused.
 
+### Implemented: facts (ADR-015, step 1)
+
+Facts are short questions with one typed answer (ports, abbreviations, terms), apart from concepts: they never change
+concept mastery, readiness or the Bloom ramp. A typed answer is saved, then checked without a model
+(`facts-check-v1`); a close answer and Show answer wait for the learner's decision. The day's first decided answer
+of a fact is replayed through FSRS-6 (`rs-facts-fsrs6-v1`, Good or Again); before the course's next exam a fact comes
+back the day before it when its expected recall on the exam morning is under the target, and every day after a miss
+in the last week until it was recalled on 3 separate days. 15 new facts a day; when that is too few before an exam,
+RecallSpring suggests more and the learner decides. See `learning/facts.py`.
+
 ## Long-term learning
 
 Review should persist after exams to address owner's reported forgetting. Long-term targets prioritize fundamentals and inter-topic transfer. Default schedule and concept importance can be adjusted by user with natural-language commands, but modifications always pass through typed server actions and audit.

@@ -225,6 +225,10 @@ class Course(Base):
     # Usually studied in (migration 0037): the assistant Today and the tips name for this course; NULL = any. Wording
     # only: every connected assistant works with every course.
     usually_studied_in: Mapped[str | None] = mapped_column(String(16))
+    # Facts (migration 0050, ADR-015): new facts a day, and more until an exam when the learner accepted it.
+    facts_new_per_day: Mapped[int] = mapped_column(SmallInteger, nullable=False, server_default="15", default=15)
+    facts_boost_per_day: Mapped[int | None] = mapped_column(SmallInteger)
+    facts_boost_until: Mapped[date | None] = mapped_column(Date)
     revision: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1", default=1)
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _updated()
@@ -232,6 +236,11 @@ class Course(Base):
 
     __table_args__ = (
         CheckConstraint("kind IN ('course','interest')", name="kind"),
+        CheckConstraint(
+            "facts_new_per_day BETWEEN 1 AND 100"
+            " AND (facts_boost_per_day IS NULL OR facts_boost_per_day BETWEEN 1 AND 100)",
+            name="facts_new_per_day",
+        ),
         CheckConstraint("status IN ('active','completed','archived')", name="status"),
         CheckConstraint(
             "color IS NULL OR color IN ('blue','orange','aqua','yellow','magenta','green','violet','red')", name="color"
@@ -1473,3 +1482,74 @@ class ReviewRunItem(Base):
     attempt_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("attempts.id"))
 
     __table_args__ = (CheckConstraint("position BETWEEN 0 AND 499", name="position"),)
+
+
+# --------------------------------------------------------------------------- facts (ADR-015)
+
+
+class Fact(Base):
+    """Something to learn by heart (migration 0050): a short question with one short answer and its accepted
+    variants, checked without a model. The schedule columns cache the FSRS-6 replay of its counted answers
+    (``learning/facts.py``)."""
+
+    __tablename__ = "facts"
+
+    id: Mapped[uuid.UUID] = _pk()
+    user_id: Mapped[uuid.UUID] = _owner()
+    course_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("courses.id"), nullable=False, index=True)
+    concept_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("concepts.id"))
+    group_name: Mapped[str | None] = mapped_column(String(80))
+    prompt: Mapped[str] = mapped_column(String(500), nullable=False)
+    answer: Mapped[str] = mapped_column(String(200), nullable=False)
+    accepted: Mapped[list[Any]] = _json_list()
+    pair_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("facts.id"))
+    source_refs: Mapped[list[Any]] = _json_list()
+    provenance: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    state: Mapped[str] = mapped_column(String(10), nullable=False, server_default="new", default="new")
+    due_on: Mapped[date | None] = mapped_column(Date)
+    introduced_on: Mapped[date | None] = mapped_column(Date)
+    last_review_on: Mapped[date | None] = mapped_column(Date)
+    stability: Mapped[float | None] = mapped_column(Float)
+    difficulty: Mapped[float | None] = mapped_column(Float)
+    reviews: Mapped[int] = mapped_column(SmallInteger, nullable=False, server_default="0", default=0)
+    lapses: Mapped[int] = mapped_column(SmallInteger, nullable=False, server_default="0", default=0)
+    policy_version: Mapped[str | None] = mapped_column(String(30))
+    created_at: Mapped[datetime] = _created()
+    updated_at: Mapped[datetime] = _updated()
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        CheckConstraint("state IN ('new','learning','recalled')", name="state"),
+        Index("ix_facts_user_due", "user_id", "due_on"),
+    )
+
+
+class FactAnswer(Base):
+    """An answer to a fact, saved as written before it is checked. ``counted`` marks the day's first decided answer,
+    the only one the schedule uses."""
+
+    __tablename__ = "fact_answers"
+
+    id: Mapped[uuid.UUID] = _pk()
+    user_id: Mapped[uuid.UUID] = _owner()
+    fact_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("facts.id"), nullable=False, index=True)
+    client_request_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    mode: Mapped[str] = mapped_column(String(10), nullable=False)
+    answer_text: Mapped[str] = mapped_column(String(300), nullable=False)
+    result: Mapped[str | None] = mapped_column(String(10))
+    decision: Mapped[str | None] = mapped_column(String(10))
+    passed: Mapped[bool | None] = mapped_column(Boolean)
+    counted: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"), default=False)
+    local_date: Mapped[date] = mapped_column(Date, nullable=False)
+    answer_seconds: Mapped[int | None] = mapped_column(SmallInteger)
+    check_version: Mapped[str] = mapped_column(String(30), nullable=False)
+    answered_at: Mapped[datetime] = _created()
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "client_request_id", name="uq_fact_answers_user_client_request"),
+        CheckConstraint("mode IN ('typed','shown')", name="mode"),
+        CheckConstraint("result IS NULL OR result IN ('right','wrong','close')", name="result"),
+        CheckConstraint("decision IS NULL OR decision IN ('right','wrong')", name="decision"),
+        CheckConstraint("answer_seconds IS NULL OR answer_seconds BETWEEN 1 AND 3600", name="answer_seconds"),
+    )

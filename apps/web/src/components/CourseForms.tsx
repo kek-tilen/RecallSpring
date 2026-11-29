@@ -20,7 +20,8 @@ type Contents = {
     | "questions"
     | "answers"
     | "conversations"
-    | "focus_blocks",
+    | "focus_blocks"
+    | "facts",
     number
   >;
   restorable_days: number;
@@ -152,6 +153,7 @@ const LINES: [keyof Contents["counts"], string, string][] = [
   ["answers", "answer with its grades", "answers with their grades"],
   ["conversations", "Chat conversation", "Chat conversations"],
   ["focus_blocks", "focus block", "focus blocks"],
+  ["facts", "fact to learn by heart", "facts to learn by heart"],
 ];
 
 /**

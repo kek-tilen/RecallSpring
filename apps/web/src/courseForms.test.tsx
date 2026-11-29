@@ -37,7 +37,7 @@ function routeFetch(sent: Sent[], overrides: (s: Sent) => Response | null = () =
     if (s.path === "/courses/k1/contents") {
       return json(200, {
         title: COURSE.title,
-        counts: { materials: 3, folders: 0, concepts: 12, notes: 2, exams: 1, simulations: 1, questions: 9, answers: 4, conversations: 0, focus_blocks: 0 },
+        counts: { materials: 3, folders: 0, concepts: 12, notes: 2, exams: 1, simulations: 1, questions: 9, answers: 4, conversations: 0, focus_blocks: 0, facts: 0 },
         restorable_days: 30,
       });
     }

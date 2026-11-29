@@ -23,6 +23,7 @@ from ..models import (
     Attempt,
     Concept,
     Course,
+    Fact,
     FocusSession,
     Note,
     Question,
@@ -39,7 +40,7 @@ from .events import audit, learning_event
 RESTORE_DAYS = 30
 
 # Rows with their own deleted_at that are hidden together with the course.
-CASCADE = (Source, SourceFolder, Concept, SyllabusItem, Note, StudyTarget, AiConversation, FocusSession)
+CASCADE = (Source, SourceFolder, Concept, SyllabusItem, Note, StudyTarget, AiConversation, FocusSession, Fact)
 
 
 def contents(db: Session, course: Course) -> dict[str, int]:
@@ -73,6 +74,7 @@ def contents(db: Session, course: Course) -> dict[str, int]:
         "answers": answers,
         "conversations": n(AiConversation),
         "focus_blocks": n(FocusSession),
+        "facts": n(Fact),
     }
 
 

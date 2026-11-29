@@ -16,6 +16,7 @@ from .api import (
     courses,
     explanations,
     exports,
+    facts,
     focus,
     grading,
     health,
@@ -73,6 +74,7 @@ def create_app() -> FastAPI:
         chatgpt,
         grading,
         focus,
+        facts,
         learning,
         connector,
     )

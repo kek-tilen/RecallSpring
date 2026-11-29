@@ -1302,3 +1302,64 @@ class CheatSheetItemPatchIn(BaseModel):
     edited_text: str | None = Field(default=None, max_length=600)
     revert_edit: bool = False
     removed: bool | None = None
+
+
+# ---------------------------------------------------------------- facts (ADR-015, 2026-11-29)
+
+
+class FactSideIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    prompt: str = Field(min_length=1, max_length=500)
+    answer: str = Field(min_length=1, max_length=200)
+    accepted: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(default_factory=list, max_length=10)
+
+
+class FactIn(FactSideIn):
+    group: str | None = Field(default=None, max_length=80)
+    concept_id: uuid.UUID | None = None
+    source_refs: list[str] = Field(default_factory=list, max_length=10)
+    reverse: FactSideIn | None = Field(default=None, description="The same fact asked the other way round")
+
+
+class FactsIn(BaseModel):
+    """The learner's own facts (Course › Facts › Add a fact)."""
+
+    model_config = ConfigDict(extra="forbid")
+    facts: list[FactIn] = Field(min_length=1, max_length=40)
+
+
+class ConnectorFactsIn(FactsIn):
+    course_id: uuid.UUID
+    model_name: str | None = Field(default=None, max_length=120)
+
+
+class FactPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    prompt: str | None = Field(default=None, min_length=1, max_length=500)
+    answer: str | None = Field(default=None, min_length=1, max_length=200)
+    accepted: list[Annotated[str, Field(min_length=1, max_length=200)]] | None = Field(default=None, max_length=10)
+    group: str | None = Field(default=None, max_length=80)
+
+
+class FactAnswerIn(BaseModel):
+    """Saved as written before it is checked. ``shown``: the learner chose Show answer instead of typing."""
+
+    model_config = ConfigDict(extra="forbid")
+    client_request_id: uuid.UUID
+    mode: Literal["typed", "shown"]
+    text: str = Field(default="", max_length=300)
+    answer_seconds: int | None = Field(default=None, ge=1, le=3600)
+
+
+class FactDecisionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    decision: Literal["right", "wrong"]
+
+
+class FactsPaceIn(BaseModel):
+    """New facts a day; ``boost_per_day`` with ``boost_until`` only when the learner accepted more until an exam."""
+
+    model_config = ConfigDict(extra="forbid")
+    per_day: int | None = Field(default=None, ge=1, le=100)
+    boost_per_day: int | None = Field(default=None, ge=1, le=100)
+    boost_until: date | None = None
