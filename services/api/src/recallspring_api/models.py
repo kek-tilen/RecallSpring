@@ -988,6 +988,66 @@ class AiGhostUsage(Base):
     created_at: Mapped[datetime] = _created()
 
 
+class AiGradingSettings(Base):
+    """Grading in the app with the learner's own key (migration 0046, 2026-11-29). The key itself is never here:
+    it lives encrypted in ``secrets_dir`` (ai/keys.py); this row keeps where to send it, the price and the limit."""
+
+    __tablename__ = "ai_grading_settings"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), primary_key=True)
+    provider: Mapped[str] = mapped_column(String(30), nullable=False)
+    base_url: Mapped[str] = mapped_column(String(300), nullable=False)
+    model: Mapped[str] = mapped_column(String(120), nullable=False)
+    # The model the provider reported on the last test (an Azure deployment name says nothing about the model).
+    reported_model: Mapped[str | None] = mapped_column(String(120))
+    price_in_per_mtok: Mapped[float] = mapped_column(Numeric(10, 4), nullable=False)
+    price_out_per_mtok: Mapped[float] = mapped_column(Numeric(10, 4), nullable=False)
+    monthly_limit_usd: Mapped[float] = mapped_column(Numeric(8, 2), nullable=False)
+    mode: Mapped[str] = mapped_column(String(20), nullable=False)
+    key_hint: Mapped[str | None] = mapped_column(String(8))
+    state: Mapped[str] = mapped_column(String(20), nullable=False)
+    last_error: Mapped[str | None] = mapped_column(String(80))
+    tested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = _created()
+    updated_at: Mapped[datetime] = _updated()
+
+    __table_args__ = (
+        CheckConstraint("provider IN ('azure_openai','openai_compatible')", name="provider"),
+        CheckConstraint("mode IN ('right_away','when_asked','assistant')", name="mode"),
+        CheckConstraint("state IN ('working','not_working')", name="state"),
+        CheckConstraint("monthly_limit_usd > 0 AND monthly_limit_usd <= 1000", name="monthly_limit"),
+        CheckConstraint("price_in_per_mtok >= 0 AND price_out_per_mtok >= 0", name="prices"),
+    )
+
+
+class AiUsageLedger(Base):
+    """One call with the learner's own key: tokens and cost in USD, never any text (docs/04 → limits). A row is
+    written as ``pending`` with the largest cost the call can have before it is sent, so two calls at once cannot
+    pass the monthly limit together, and is settled with the provider's reported usage afterwards."""
+
+    __tablename__ = "ai_usage_ledger"
+
+    id: Mapped[uuid.UUID] = _pk()
+    user_id: Mapped[uuid.UUID] = _owner()
+    provider: Mapped[str] = mapped_column(String(30), nullable=False)
+    model: Mapped[str] = mapped_column(String(120), nullable=False)
+    task: Mapped[str] = mapped_column(String(20), nullable=False)
+    attempt_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("attempts.id"))
+    input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0", default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0", default=0)
+    cached_tokens: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0", default=0)
+    cost_usd: Mapped[float] = mapped_column(Numeric(12, 6), nullable=False)
+    outcome: Mapped[str] = mapped_column(String(20), nullable=False)
+    error_code: Mapped[str | None] = mapped_column(String(60))
+    created_at: Mapped[datetime] = _created()
+
+    __table_args__ = (
+        Index("ix_ai_usage_ledger_user_created", "user_id", "created_at"),
+        CheckConstraint("task IN ('evaluation','test')", name="task"),
+        CheckConstraint("outcome IN ('pending','ok','failed')", name="outcome"),
+    )
+
+
 class AiConversation(Base):
     """A conversation the learner had with an AI provider from RecallSpring (today: ChatGPT in Settings). Kept
     after signing out at the provider; deleting is a soft delete the learner confirms (restorable)."""
