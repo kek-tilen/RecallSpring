@@ -30,7 +30,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import clock
-from ..ai import keys, openai_compat
+from ..ai import anthropic_api, keys, openai_compat
 from ..ai.mock import MockProvider
 from ..ai.provider import (
     LLMProvider,
@@ -85,7 +85,23 @@ PRICES: dict[str, tuple[float, float]] = {
     "gpt-4.1-nano": (0.10, 0.40),
     "gpt-4o": (2.50, 10.0),
     "gpt-4o-mini": (0.15, 0.60),
+    # Anthropic's list prices (Claude in Microsoft Foundry bills the same rates); Haiku 5.5 up to 100K input tokens.
+    "claude-fable-5-2": (8.0, 40.0),
+    "claude-fable-5-1": (10.0, 50.0),
+    "claude-fable-5": (10.0, 50.0),
+    "claude-opus-5-5": (4.0, 20.0),
+    "claude-opus-5": (5.0, 25.0),
+    "claude-opus-4-8": (5.0, 25.0),
+    "claude-opus-4-7": (5.0, 25.0),
+    "claude-opus-4-6": (5.0, 25.0),
+    "claude-sonnet-5-5": (2.0, 10.0),
+    "claude-sonnet-5": (2.0, 10.0),
+    "claude-sonnet-4-6": (3.0, 15.0),
+    "claude-haiku-5-5": (0.10, 0.50),
+    "claude-haiku-4-5": (1.0, 5.0),
 }
+
+PROVIDERS = openai_compat.PROVIDERS + anthropic_api.PROVIDERS
 
 # What the learner reads for each failure (the same line in Settings and wherever grading is offered).
 REASONS = {
@@ -98,6 +114,7 @@ REASONS = {
     "ai_unavailable": "The provider could not be reached. Your answer is saved; grade it again later.",
     "ai_timeout": "The provider took too long. Your answer is saved; grade it again later.",
     "ai_invalid_output": "The feedback could not be read. Your answer is saved; grade it again.",
+    "ai_declined": "Claude declined to grade this answer. Your answer is saved; grade it again or with another model.",
     "photos_need_assistant": "Answers with photos are graded by your assistant for now.",
 }
 
@@ -109,7 +126,23 @@ def price_for(model: str | None) -> tuple[float, float] | None:
 
 
 def label(provider: str | None) -> str | None:
-    return openai_compat.LABELS.get(provider or "", provider)
+    return {**openai_compat.LABELS, **anthropic_api.LABELS}.get(provider or "", provider)
+
+
+def _reason(row: AiGradingSettings) -> str | None:
+    reason = REASONS.get(row.last_error or "")
+    if reason and row.last_error == "ai_provider_quota" and row.provider == "anthropic_api":
+        reason = "No credit left at the provider. Top up at console.anthropic.com, then test again."
+    return reason
+
+
+def is_claude(provider: str | None) -> bool:
+    return provider in anthropic_api.PROVIDERS
+
+
+def max_output(provider: str | None) -> int:
+    s = get_settings()
+    return s.grading_claude_max_output_tokens if is_claude(provider) else s.grading_max_output_tokens
 
 
 # --------------------------------------------------------------------------- money
@@ -147,7 +180,7 @@ def _usd(prices: tuple[Decimal, Decimal] | None, input_tokens: int, output_token
 
 def largest_cost(row: AiGradingSettings, request: StructuredRequest) -> Decimal:
     chars = len(request.instructions) + len(request.input_text) + len(json.dumps(request.json_schema))
-    return cost(row, math.ceil(chars / CHARS_PER_TOKEN), get_settings().grading_max_output_tokens)
+    return cost(row, math.ceil(chars / CHARS_PER_TOKEN), max_output(row.provider))
 
 
 def per_answer(db: Session, user: User, row: AiGradingSettings) -> Decimal:
@@ -267,10 +300,10 @@ def _own_model(db: Session, user_id: uuid.UUID, model_id: uuid.UUID) -> AiGradin
 
 def choose_model(
     db: Session, row: AiGradingSettings, bloom_level: int, model_id: uuid.UUID | None = None
-) -> AiGradingSettings:
+) -> tuple[AiGradingSettings, str | None]:
     """The connection with the model for this answer: the one asked for (Grade again with…), else the model for
     harder questions when the rule is on and the question is Bloom 4-5, else the default. A detached copy for one
-    call; its prices are the chosen model's."""
+    call; its prices are the chosen model's. Also the model's thinking (Claude), None for the default."""
     m = None
     if model_id is not None:
         m = _own_model(db, row.user_id, model_id)
@@ -283,19 +316,19 @@ def choose_model(
     if m is not None:
         call.model, call.reported_model = m.model, m.reported_model
         call.price_in_per_mtok, call.price_out_per_mtok = m.price_in_per_mtok, m.price_out_per_mtok
-    return call
+    return call, (m.effort if m is not None else None)
 
 
 def view(db: Session, user: User) -> dict[str, Any]:
     row = settings_row(db, user.id)
     allow_private = get_settings().grading_allow_private_urls
     if row is None:
-        return {"configured": False, "providers": list(openai_compat.PROVIDERS), "allow_private_urls": allow_private}
+        return {"configured": False, "providers": list(PROVIDERS), "allow_private_urls": allow_private}
     spent = month_spent(db, user)
     each = per_answer(db, user, row)
     return {
         "configured": True,
-        "providers": list(openai_compat.PROVIDERS),
+        "providers": list(PROVIDERS),
         "allow_private_urls": allow_private,
         "provider": row.provider,
         "provider_label": label(row.provider),
@@ -310,7 +343,7 @@ def view(db: Session, user: User) -> dict[str, Any]:
         "has_key": keys.load(user.id) is not None,
         "state": row.state,
         "last_error": row.last_error,
-        "reason": REASONS.get(row.last_error or ""),
+        "reason": _reason(row),
         "tested_at": row.tested_at.isoformat() if row.tested_at else None,
         "month_spent_usd": float(spent),
         "limit_reached": spent + each > Decimal(row.monthly_limit_usd),
@@ -327,14 +360,28 @@ def view(db: Session, user: User) -> dict[str, Any]:
                 "price_out_per_mtok": float(m.price_out_per_mtok),
                 "per_answer_usd": float(per_answer_with(db, user, m)),
                 "is_default": m.id == row.default_model_id,
+                # Claude only: how much it thinks before grading; None elsewhere.
+                "effort": (m.effort or anthropic_api.DEFAULT_EFFORT) if is_claude(row.provider) else None,
             }
             for m in models_of(db, user.id)
         ],
     }
 
 
-def _provider(row: AiGradingSettings, api_key: str) -> openai_compat.OpenAICompatibleProvider:
+def _provider(row: AiGradingSettings, api_key: str, effort: str | None = None) -> Any:
+    """The adapter for the learner's connection: Claude through Anthropic's SDK, everything else through the
+    OpenAI-compatible one. Never another provider than the row names."""
     s = get_settings()
+    if is_claude(row.provider):
+        return anthropic_api.AnthropicProvider(
+            row.provider,
+            row.base_url,
+            row.model,
+            api_key,
+            timeout=s.grading_claude_timeout_seconds,
+            max_output=max_output(row.provider),
+            effort=effort,
+        )
     return openai_compat.OpenAICompatibleProvider(
         row.provider,
         row.base_url,
@@ -343,6 +390,16 @@ def _provider(row: AiGradingSettings, api_key: str) -> openai_compat.OpenAICompa
         timeout=s.grading_timeout_seconds,
         max_output=s.grading_max_output_tokens,
     )
+
+
+def _normalize_url(provider: str, raw: str | None) -> str:
+    s = get_settings()
+    try:
+        if is_claude(provider):
+            return anthropic_api.normalize_url(provider, raw)
+        return openai_compat.normalize_url(provider, raw or "", s.grading_allow_private_urls)
+    except (openai_compat.UrlRefused, anthropic_api.UrlRefused) as exc:
+        raise ApiError(422, "grading_url_refused", str(exc)) from exc
 
 
 TEST_QUESTION = "Name the process by which plants turn light into chemical energy."
@@ -354,14 +411,10 @@ async def test_and_save(
 ) -> dict[str, Any]:
     """Check the connection with one tiny grading request, then store the settings (and the key, only if it
     worked). Prices: the ones given, else the list price of the model the provider reported; neither → 422."""
-    s = get_settings()
     provider = values["provider"]
-    if provider not in openai_compat.PROVIDERS:
-        raise ApiError(422, "unknown_provider", "Choose Azure OpenAI or Other (OpenAI-compatible).")
-    try:
-        base_url = openai_compat.normalize_url(provider, values["base_url"], s.grading_allow_private_urls)
-    except openai_compat.UrlRefused as exc:
-        raise ApiError(422, "grading_url_refused", str(exc)) from exc
+    if provider not in PROVIDERS:
+        raise ApiError(422, "unknown_provider", "Choose one of the providers in the list.")
+    base_url = _normalize_url(provider, values.get("base_url"))
     model = (values.get("model") or "").strip()
     if not model or len(model) > 120:
         raise ApiError(422, "grading_model_missing", "Enter the deployment name (Azure) or the model.")
@@ -379,7 +432,7 @@ async def test_and_save(
     if api_key is None and saved_key is not None and (provider != provider_now or base_url != url_now):
         raise ApiError(422, "grading_key_missing", "Paste the key for this address.")
     key = api_key.strip() if api_key else saved_key
-    if key is None and provider == "azure_openai":
+    if key is None and (provider == "azure_openai" or is_claude(provider)):
         raise ApiError(422, "grading_key_missing", "Paste your key.")
 
     row = AiGradingSettings(
@@ -460,7 +513,7 @@ async def _try(row: AiGradingSettings, key: str, values: dict[str, Any], user_id
         )
     )
     try:
-        result = await _provider(row, key).generate_structured(request)
+        result = await _provider(row, key, values.get("effort")).generate_structured(request)
     except ProviderError as exc:
         usage = getattr(exc, "usage", None)
         await run_in_threadpool(_audit_test, user_id, row.provider, row.model, exc.code, request_id, usage)
@@ -698,8 +751,12 @@ async def add_model(user_id: uuid.UUID, values: dict[str, Any], request_id: str)
     return await run_in_threadpool(store)
 
 
-def _prices(m: AiGradingModel) -> dict[str, float]:
-    return {"price_in_per_mtok": float(m.price_in_per_mtok), "price_out_per_mtok": float(m.price_out_per_mtok)}
+def _prices(m: AiGradingModel) -> dict[str, Any]:
+    return {
+        "price_in_per_mtok": float(m.price_in_per_mtok),
+        "price_out_per_mtok": float(m.price_out_per_mtok),
+        "effort": m.effort,
+    }
 
 
 def change_model(
@@ -709,8 +766,10 @@ def change_model(
     price_in: float | None,
     price_out: float | None,
     make_default: bool,
+    effort: str | None = None,
 ) -> None:
-    """A model's prices, or make it the default (no test: the model was tested when it was added)."""
+    """A model's prices or thinking (Claude), or make it the default (no test: the model was tested when it was
+    added)."""
     row = settings_row(db, ctx.user.id, lock=True)
     if row is None:
         raise ApiError(404, "grading_not_set_up", "Grading in the app is not set up.")
@@ -720,6 +779,10 @@ def change_model(
         m.price_in_per_mtok = Decimal(str(price_in))
     if price_out is not None:
         m.price_out_per_mtok = Decimal(str(price_out))
+    if effort is not None:
+        if not is_claude(row.provider) or effort not in anthropic_api.EFFORTS:
+            raise ApiError(422, "grading_effort_unsupported", "Thinking can be chosen for Claude models only.")
+        m.effort = effort
     if make_default and row.harder_model_id == m.id:
         row.harder_model_id = None
     if make_default or m.id == row.default_model_id:
@@ -823,8 +886,8 @@ async def evaluate(
             call: AiGradingSettings | None = None
             provider: LLMProvider
             if row is not None:
-                call = choose_model(db, row, question.bloom_level, model_id)
-                provider, model = _provider(call, api_key or ""), call.model
+                call, effort = choose_model(db, row, question.bloom_level, model_id)
+                provider, model = _provider(call, api_key or "", effort), call.model
             else:
                 provider, model = MockProvider(settings.mock_ai_behavior), "mock-deterministic-v1"
             excerpts = [

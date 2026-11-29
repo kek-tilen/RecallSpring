@@ -152,6 +152,10 @@ class Settings(BaseSettings):
     # Grading calls (ai/openai_compat.py): how long one call may take, and the largest answer the model may write.
     grading_timeout_seconds: float = 60.0
     grading_max_output_tokens: int = 4000
+    # Claude thinks before it answers and thinking counts as output, so its replies get more room (2026-11-29).
+    grading_claude_max_output_tokens: int = 8000
+    # Thinking takes longer than a plain reply: up to 85 s, still inside ai_timeout_seconds around each call.
+    grading_claude_timeout_seconds: float = 85.0
     # Plain http and private addresses (a model server on this network) for "Other (OpenAI-compatible)". Off: the
     # address must be https on the internet, so a learner cannot make the server call inside its own network.
     grading_allow_private_urls: bool = False

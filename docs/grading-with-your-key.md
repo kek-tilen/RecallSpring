@@ -12,6 +12,10 @@ One of these:
 
 - **Azure OpenAI**: an Azure OpenAI resource with a deployed model. You need the endpoint
   (`https://<resource>.openai.azure.com`), the deployment name and a key.
+- **Claude (Anthropic)**: an API key from the Claude Console (`console.anthropic.com` › API keys) and a model id,
+  for example `claude-haiku-5-5` (the least expensive) or `claude-sonnet-5-5`.
+- **Claude in Microsoft Foundry**: a Claude model deployed in a Foundry resource. You need the **Target URI**
+  (`https://<resource>.services.ai.azure.com/anthropic`), the deployment name and the key.
 - **Another OpenAI-compatible service** (OpenAI, Gemini's OpenAI-compatible endpoint, OpenRouter, …): its base URL
   (for example `https://api.openai.com/v1`), a model name and a key.
 
@@ -28,12 +32,25 @@ Azure's pages change from time to time; the names below are as of November 2026.
    at Azure protects you from everything else on the subscription too.
 
 Azure credits pay for the models Microsoft sells itself (Azure OpenAI). Claude in Microsoft Foundry is billed through
-the Azure Marketplace, where credits usually do not apply; RecallSpring's Anthropic support comes later.
+the Azure Marketplace, where credits usually do not apply.
+
+### Claude, step by step
+
+- **With Anthropic's own key:** in the Claude Console, create an API key, add credit (or a payment method) and set a
+  spend limit under Limits. In RecallSpring choose **Claude (Anthropic)** and enter the model and the key; there is no
+  address to type.
+- **In Microsoft Foundry:** in the Foundry portal, deploy a Claude model (Build › Models). Its **Details** tab shows
+  the Target URI and the Key. Choose **Claude in Foundry** and enter both and the deployment name. Check the cost in
+  Azure's **Cost Management**: Claude is billed through the Azure Marketplace.
+- **Thinking:** newer Claude models think a little before they answer, and thinking is paid as output. RecallSpring
+  asks for **Low** by default. Under **Edit** you can choose Medium or High for one model, for example the one for the
+  harder questions: more careful feedback, more output tokens.
 
 ## Setting it up
 
-1. Choose **Azure OpenAI** or **Other (OpenAI-compatible)**.
-2. Enter the endpoint (or base URL), the deployment name (or model) and the key.
+1. Choose **Azure OpenAI**, **Claude (Anthropic)**, **Claude in Foundry** or **Other** (OpenAI-compatible).
+2. Enter the endpoint (or Target URI or base URL; none for Claude with Anthropic's key), the deployment name (or
+   model) and the key.
 3. Set a **monthly limit** in USD ($5 to start). Grading stops at the limit; your answers stay saved and wait.
 4. **Test and save** sends one tiny grading request. Only a key that works is stored.
 
@@ -81,7 +98,8 @@ Your answer is always saved first, and it simply waits. RecallSpring never switc
 | Monthly limit reached | Raise the limit in Settings, wait for the 1st, or grade with your assistant. |
 | The provider did not accept your key | Change the key in Settings (a new key is tested first). |
 | The provider does not know this model or deployment | Check the deployment name or model. |
-| No credit left at the provider | Top up at the provider. |
+| No credit left at the provider | Top up at the provider (for Claude: `console.anthropic.com`), then test again. |
+| Claude declined to grade this answer | Rare. Grade it again, with another of your models, or leave it to your assistant. |
 | The provider is busy / took too long | Grade again later. RecallSpring already tried twice more. |
 
 Grades from the app are AI study feedback, not exam scores. As with an assistant's grade, a grade that cites

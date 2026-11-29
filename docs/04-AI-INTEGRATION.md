@@ -131,17 +131,33 @@ Contract (from the 2026-11-19 research, confirmed 2026-11-21):
 Built 2026-11-29 (mockup approved the same day). Answers saved in RecallSpring's own pages are graded with an AI key
 the learner pays for, also on the phone, where no assistant works yet. Guide for learners: `docs/grading-with-your-key.md`.
 
-- **Providers, one adapter** (`ai/openai_compat.py`, Chat Completions with a strict JSON schema):
+- **Providers, two adapters** (`ai/openai_compat.py`, Chat Completions with a strict JSON schema; `ai/anthropic_api.py`
+  for Claude):
   - `azure_openai`: Azure OpenAI's v1 API, `https://<resource>.openai.azure.com/openai/v1/chat/completions`
     (also `*.services.ai.azure.com` and `*.cognitiveservices.azure.com`); `model` is the learner's deployment name;
     the key goes in the `api-key` header; `max_completion_tokens`. First, because Azure credits pay for the models
-    Microsoft sells itself (Azure OpenAI). Claude in Microsoft Foundry is billed through the Azure Marketplace and needs
-    the Anthropic adapter.
+    Microsoft sells itself (Azure OpenAI). Claude in Microsoft Foundry is billed through the Azure Marketplace and uses
+    the Claude adapter below.
   - `openai_compatible`: any service with the same API (OpenAI, Gemini's compatible endpoint, OpenRouter, a local
     model server); `<base URL>/chat/completions` with a Bearer key. Only `https://` addresses on the internet, unless
     the server sets `RS_GRADING_ALLOW_PRIVATE_URLS=true` (a model on the same network); this keeps a learner from
     making the server call inside its own network.
-  - Anthropic (`anthropic_api`, also Claude in Microsoft Foundry) comes next, with the official SDK.
+  - `anthropic_api` (Claude, built 2026-11-29, mockup `claude-grading`): the Messages API at
+    `https://api.anthropic.com` through Anthropic's official Python SDK (`anthropic`, pinned with hashes); the learner
+    gives only the key and the model id, never an address.
+  - `foundry_anthropic` (Claude in Microsoft Foundry): the same adapter with `AnthropicFoundry`, at the deployment's
+    Target URI `https://<resource>.services.ai.azure.com/anthropic` (other hosts are refused); `model` is the
+    deployment name; keys only, no Microsoft Entra sign-in (so models that need it are not offered).
+  - Claude requests: the grading instructions as `system`, the question, answer and excerpts as one user message, the
+    reply held to the JSON schema (`output_config.format`), `output_config.effort` from the model's **thinking**
+    setting (`ai_grading_models.effort`, migration 0048: `low` by default, `medium` or `high` in Settings › Edit; a
+    model that rejects `effort` is asked once more without it), and up to `RS_GRADING_CLAUDE_MAX_OUTPUT_TOKENS`
+    (default 8000, thinking included) with an 85 s timeout (`RS_GRADING_CLAUDE_TIMEOUT_SECONDS`). The SDK's own retries
+    are off, and its key and address come only from the learner's settings, never from the server's environment.
+    Anthropic's server-side `fallbacks` are not used. A reply with `stop_reason: refusal` leaves the answer waiting
+    with `ai_declined` ("Claude declined to grade this answer"), billed and recorded, and the key keeps working;
+    nothing is sent to another model. "Credit balance is too low" is `ai_provider_quota`.
+  - One connection per learner: Azure OpenAI and Claude at the same time is a later step.
 - **The key** (`ai/keys.py`): tested with one tiny grading request before it is kept; only a key that worked is
   stored, as `secrets_dir/grading-<user id>.age`, age-encrypted to the server identity (`RS_SECRETS_KEY`, or
   `secrets_dir/server.agekey` created once, owner-only). Never in the database (so never in backups), logs, audit,
@@ -158,7 +174,7 @@ the learner pays for, also on the phone, where no assistant works yet. Guide for
   Grade again; `assistant` leaves them for the assistant. Answers given in a conversation with an assistant
   (`answer_form`, `assistant_transcription`) and answers with photos are never graded with the key.
 - **Limit and ledger** (`ai_usage_ledger`): before every call the largest cost it can have (the request's characters
-  / 2 as input tokens, plus `RS_GRADING_MAX_OUTPUT_TOKENS`, default 4000) is reserved as a `pending` row in the
+  / 2 as input tokens, plus `RS_GRADING_MAX_OUTPUT_TOKENS`, default 4000, or the Claude limit) is reserved as a `pending` row in the
   transaction that claims the answer, under a lock on the settings row, so two calls at once cannot pass the limit
   together; over the limit nothing is sent (`grading_limit_reached`) and the answer keeps waiting. Afterwards the
   row is settled from the provider's reported usage. A refused request (an HTTP error) costs 0; a timeout keeps the
@@ -174,7 +190,8 @@ the learner pays for, also on the phone, where no assistant works yet. Guide for
   are AI study feedback, not validated scores.
 - **Failures** (never another model or provider): `ai_key_rejected`, `ai_provider_quota`, `ai_model_not_found` and
   `ai_unsupported` mark the key `not_working` and stop the rest of a batch; `ai_busy` / `ai_unavailable` are tried two
-  more times (after 2 s and 6 s); `ai_timeout` and `ai_invalid_output` leave the answer waiting with Grade again.
+  more times (after 2 s and 6 s); `ai_timeout`, `ai_invalid_output` and `ai_declined` (Claude) leave the answer
+  waiting with Grade again.
   Each reason is one line in Settings and on the answer.
 - **Audit**: `ai.grading_key_added`, `ai.grading_settings_changed`, `ai.grading_key_removed` (settings before and
   after, never the key) and `ai.grading_test_failed`; each grade is the usual `assessment.recorded` learning event

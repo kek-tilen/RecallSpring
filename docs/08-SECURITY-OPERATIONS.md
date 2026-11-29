@@ -233,8 +233,11 @@ stays the main copy.
   (recommended on a server: then the files are useless without the server's environment), otherwise
   `secrets_dir/server.agekey`, created once, owner-only. Not in the database or backups, never in logs, audit,
   idempotency records or the browser (only its last four characters). Errors keep a short code, never the
-  provider's message. Addresses: Azure hosts only for Azure OpenAI; https on the internet for others unless
-  `RS_GRADING_ALLOW_PRIVATE_URLS=true`. A monthly USD limit is required and checked before each call.
+  provider's message. Addresses: Azure hosts only for Azure OpenAI; always `https://api.anthropic.com` for Claude
+  with Anthropic's key, and only `https://<resource>.services.ai.azure.com/anthropic` for Claude in Foundry (2026-11-29);
+  https on the internet for others unless `RS_GRADING_ALLOW_PRIVATE_URLS=true`. A monthly USD limit is required and
+  checked before each call. Claude goes through Anthropic's official SDK (`anthropic` 2.14.0, MIT, pinned with
+  hashes), given the key and address explicitly, so it never reads `ANTHROPIC_*` variables from the server.
 - **Secrets:** only the refresh token is kept, in `secrets_dir` (`cloud-<provider>.bin`, DPAPI on
   Windows, 0600 elsewhere), like the ChatGPT sign-in; the device code or the PKCE verifier waits there while the
   learner signs in (`cloud-<provider>-pending.bin`). Neither reaches the database, a backup, History, logs or the

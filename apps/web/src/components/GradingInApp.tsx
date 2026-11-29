@@ -2,9 +2,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ApiError, request } from "../api";
 import { dateTime } from "../format";
-import { aboutCost, PROVIDER_LABELS, usd } from "../grading";
+import { aboutCost, EFFORT_LABELS, isClaude, PROVIDER_LABELS, usd } from "../grading";
 import { keys, useGrading } from "../queries";
-import type { GradingMode, GradingModel, GradingProvider, GradingSettings } from "../types";
+import type { GradingEffort, GradingMode, GradingModel, GradingProvider, GradingSettings } from "../types";
 import { Async, Confirm, ErrorNote } from "./ui";
 
 /**
@@ -60,13 +60,15 @@ function SetupForm({ g, onDone }: { g: GradingSettings; onDone: () => void }) {
   const [priceOut, setPriceOut] = useState(g.configured ? String(g.price_out_per_mtok ?? "") : "");
   const [showPrices, setShowPrices] = useState(g.configured);
   const azure = provider === "azure_openai";
+  const anthropic = provider === "anthropic_api";
+  const foundry = provider === "foundry_anthropic";
   const save = useMutation({
     mutationFn: () =>
       request<GradingSettings>("/settings/grading", {
         method: "PUT",
         json: {
           provider,
-          base_url: baseUrl.trim(),
+          base_url: anthropic ? "" : baseUrl.trim(),
           model: model.trim(),
           api_key: key.trim() || undefined,
           monthly_limit_usd: Number(limit),
@@ -84,7 +86,8 @@ function SetupForm({ g, onDone }: { g: GradingSettings; onDone: () => void }) {
     },
   });
   const keyNeeded = !g.has_key || provider !== g.provider;
-  const ready = baseUrl.trim() && model.trim() && Number(limit) > 0 && (!keyNeeded || key.trim() || !azure);
+  const keyRequired = azure || isClaude(provider);
+  const ready = (anthropic || baseUrl.trim()) && model.trim() && Number(limit) > 0 && (!keyNeeded || key.trim() || !keyRequired);
   const label = PROVIDER_LABELS[provider];
   return (
     <form
@@ -96,47 +99,75 @@ function SetupForm({ g, onDone }: { g: GradingSettings; onDone: () => void }) {
       }}
     >
       <div className="seg" role="group" aria-label="Provider">
-        {(["azure_openai", "openai_compatible"] as const).map((p) => (
+        {SETUP_PROVIDERS.map(([p, name]) => (
           <button key={p} type="button" aria-pressed={provider === p} onClick={() => setProvider(p)}>
-            {p === "azure_openai" ? "Azure OpenAI" : "Other (OpenAI-compatible)"}
+            {name}
           </button>
         ))}
       </div>
       <div className="grading-two">
+        {!anthropic && (
+          <label className="field">
+            {azure ? "Endpoint" : foundry ? "Target URI" : "Base URL"}
+            <input
+              type="url"
+              inputMode="url"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={
+                azure
+                  ? "https://my-resource.openai.azure.com"
+                  : foundry
+                    ? "https://my-foundry.services.ai.azure.com/anthropic"
+                    : "https://api.example.com/v1"
+              }
+              value={baseUrl}
+              onChange={(e) => setBaseUrl(e.target.value)}
+            />
+            {foundry && <span className="hint">Foundry portal › Build › Models › your deployment › Details.</span>}
+          </label>
+        )}
         <label className="field">
-          {azure ? "Endpoint" : "Base URL"}
+          {azure || foundry ? "Deployment name" : "Model"}
           <input
-            type="url"
-            inputMode="url"
             autoComplete="off"
             spellCheck={false}
-            placeholder={azure ? "https://my-resource.openai.azure.com" : "https://api.example.com/v1"}
-            value={baseUrl}
-            onChange={(e) => setBaseUrl(e.target.value)}
+            placeholder={isClaude(provider) ? "claude-haiku-5-5" : ""}
+            value={model}
+            onChange={(e) => setModel(e.target.value)}
           />
-        </label>
-        <label className="field">
-          {azure ? "Deployment name" : "Model"}
-          <input autoComplete="off" spellCheck={false} value={model} onChange={(e) => setModel(e.target.value)} />
+          {anthropic && (
+            <span className="hint">
+              For example claude-haiku-5-5 (least expensive) or claude-sonnet-5-5. You can add more models after the test.
+            </span>
+          )}
         </label>
       </div>
       <label className="field">
-        API key
+        {foundry ? "Key" : "API key"}
         <input
           type="password"
           autoComplete="off"
           spellCheck={false}
-          placeholder={g.has_key && !keyNeeded ? `Keep the saved key (…${g.key_hint ?? ""})` : ""}
+          placeholder={
+            g.has_key && !keyNeeded ? `Keep the saved key (…${g.key_hint ?? ""})` : anthropic ? "sk-ant-…" : foundry ? "Key from the same page" : ""
+          }
           value={key}
           onChange={(e) => setKey(e.target.value)}
         />
-        <span className="hint">Stored encrypted on your RecallSpring server. It is never shown again, not even to you.</span>
+        <span className="hint">
+          {anthropic ? "From console.anthropic.com › API keys. " : ""}Stored encrypted on your RecallSpring server. It is never
+          shown again, not even to you.
+        </span>
       </label>
       <div className="grading-two">
         <label className="field">
           Monthly limit (USD)
           <input type="number" min={0.5} max={1000} step={0.5} inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value)} />
-          <span className="hint">Grading stops at the limit. Set a budget{azure ? " in Azure" : " with your provider"} as well.</span>
+          <span className="hint">
+            Grading stops at the limit. Set a budget{azure || foundry ? " in Azure" : anthropic ? " in the Claude Console" : " with your provider"} as
+            well.
+          </span>
         </label>
         {showPrices ? (
           <fieldset className="field grading-prices">
@@ -156,6 +187,11 @@ function SetupForm({ g, onDone }: { g: GradingSettings; onDone: () => void }) {
           </p>
         )}
       </div>
+      {foundry && (
+        <p className="notice small" style={{ margin: 0 }}>
+          Claude in Foundry is billed through the Azure Marketplace. Azure credits usually do not cover it; check Cost Management.
+        </p>
+      )}
       <p className="notice small" style={{ margin: 0 }}>
         Sent to {label} with each answer: the question, your answer and the excerpts from your material it is based on. Nothing
         else.
@@ -179,6 +215,13 @@ function SetupForm({ g, onDone }: { g: GradingSettings; onDone: () => void }) {
     </form>
   );
 }
+
+const SETUP_PROVIDERS: [GradingProvider, string][] = [
+  ["azure_openai", "Azure OpenAI"],
+  ["anthropic_api", "Claude (Anthropic)"],
+  ["foundry_anthropic", "Claude in Foundry"],
+  ["openai_compatible", "Other"],
+];
 
 /** The Azure endpoint as the learner typed it, without the /openai/v1 RecallSpring adds. */
 function displayUrl(provider: GradingProvider | undefined, url: string): string {
@@ -215,7 +258,8 @@ function Working({ g, onChange }: { g: GradingSettings; onChange: () => void }) 
       <div className="settings-row">
         <span>
           <span>
-            {g.provider_label} · {resourceName(g.base_url)}
+            {g.provider_label}
+            {g.provider === "anthropic_api" ? "" : ` · ${resourceName(g.base_url)}`}
           </span>
           <span className="small muted">
             {g.has_key ? `Key ending …${g.key_hint ?? ""}` : "The key could not be read on this server: add it again"}
@@ -279,7 +323,7 @@ function Working({ g, onChange }: { g: GradingSettings; onChange: () => void }) 
       {options.error && <ErrorNote error={options.error} />}
       <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
         <button type="button" className="btn small" onClick={onChange}>
-          Change endpoint or key
+          {g.provider === "anthropic_api" ? "Change key" : "Change endpoint or key"}
         </button>
         <button type="button" className="btn small" aria-expanded={limitOpen} onClick={() => setLimitOpen(!limitOpen)}>
           Change limit
@@ -355,7 +399,8 @@ function Models({ g }: { g: GradingSettings }) {
                 {m.reported_model && m.reported_model !== m.model && <span className="muted small"> ({m.reported_model})</span>}
               </span>
               <span className="tiny muted">
-                in {price(m.price_in_per_mtok)} · out {price(m.price_out_per_mtok)} · {aboutCost(m.per_answer_usd)} an answer
+                in {price(m.price_in_per_mtok)} · out {price(m.price_out_per_mtok)}
+                {m.effort ? ` · thinking ${EFFORT_LABELS[m.effort]}` : ""} · {aboutCost(m.per_answer_usd)} an answer
               </span>
               <button type="button" className="linklike small" onClick={() => setEditing(m.id)} aria-label={`Edit ${m.model}`}>
                 Edit
@@ -365,7 +410,7 @@ function Models({ g }: { g: GradingSettings }) {
         )}
       </ul>
       {adding ? (
-        <AddModel onDone={() => setAdding(false)} />
+        <AddModel sameKeyOnly={g.provider === "anthropic_api"} onDone={() => setAdding(false)} />
       ) : (
         <div>
           <button type="button" className="btn small" onClick={() => setAdding(true)}>
@@ -411,6 +456,7 @@ function ModelEdit({ m, onDone }: { m: GradingModel; onDone: () => void }) {
   const qc = useQueryClient();
   const [priceIn, setPriceIn] = useState(String(m.price_in_per_mtok));
   const [priceOut, setPriceOut] = useState(String(m.price_out_per_mtok));
+  const [effort, setEffort] = useState<GradingEffort | null>(m.effort ?? null);
   const done = (view: GradingSettings) => {
     qc.setQueryData(keys.grading, view);
     onDone();
@@ -419,7 +465,12 @@ function ModelEdit({ m, onDone }: { m: GradingModel; onDone: () => void }) {
     mutationFn: (makeDefault: boolean) =>
       request<GradingSettings>(`/settings/grading/models/${m.id}`, {
         method: "PATCH",
-        json: { price_in_per_mtok: Number(priceIn), price_out_per_mtok: Number(priceOut), make_default: makeDefault },
+        json: {
+          price_in_per_mtok: Number(priceIn),
+          price_out_per_mtok: Number(priceOut),
+          make_default: makeDefault,
+          ...(effort ? { effort } : {}),
+        },
       }),
     onSuccess: done,
   });
@@ -446,6 +497,19 @@ function ModelEdit({ m, onDone }: { m: GradingModel; onDone: () => void }) {
           <input aria-label="Output price per million tokens" type="number" min={0} step={0.01} inputMode="decimal" value={priceOut} onChange={(e) => setPriceOut(e.target.value)} placeholder="out" />
         </span>
       </fieldset>
+      {effort && (
+        <div className="field">
+          <span id={`effort-${m.id}`}>Thinking</span>
+          <div className="seg" role="group" aria-labelledby={`effort-${m.id}`}>
+            {(Object.keys(EFFORT_LABELS) as GradingEffort[]).map((e) => (
+              <button key={e} type="button" aria-pressed={effort === e} onClick={() => setEffort(e)}>
+                {EFFORT_LABELS[e]}
+              </button>
+            ))}
+          </div>
+          <span className="hint">More thinking: more careful feedback, more output tokens.</span>
+        </div>
+      )}
       {(save.error || remove.error) && <ErrorNote error={save.error ?? remove.error} />}
       <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
         <button type="submit" className="btn small primary" disabled={!valid || save.isPending}>
@@ -470,7 +534,7 @@ function ModelEdit({ m, onDone }: { m: GradingModel; onDone: () => void }) {
   );
 }
 
-function AddModel({ onDone }: { onDone: () => void }) {
+function AddModel({ sameKeyOnly, onDone }: { sameKeyOnly: boolean; onDone: () => void }) {
   const qc = useQueryClient();
   const [name, setName] = useState("");
   const [priceIn, setPriceIn] = useState("");
@@ -508,7 +572,9 @@ function AddModel({ onDone }: { onDone: () => void }) {
         <label className="field">
           Deployment name or model
           <input autoComplete="off" spellCheck={false} value={name} onChange={(e) => setName(e.target.value)} />
-          <span className="hint">Through the same endpoint and key. Tested with one tiny request first.</span>
+          <span className="hint">
+            {sameKeyOnly ? "With the same key." : "Through the same endpoint and key."} Tested with one tiny request first.
+          </span>
         </label>
         {showPrices ? (
           <fieldset className="field grading-prices">

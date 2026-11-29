@@ -2,7 +2,7 @@
  * Grading in the app with the learner's own key (2026-11-29): the words for each state, the quiet price line, and
  * whether an answer is being graded right now.
  */
-import type { GradingSettings, ReviewRunAnswer } from "./types";
+import type { GradingEffort, GradingSettings, ReviewRunAnswer } from "./types";
 
 /** What the learner reads when grading could not run; the answer is always saved and waits. */
 export const GRADING_REASONS: Record<string, string> = {
@@ -15,13 +15,23 @@ export const GRADING_REASONS: Record<string, string> = {
   ai_unavailable: "The provider could not be reached. Your answer is saved; grade it again later.",
   ai_timeout: "The provider took too long. Your answer is saved; grade it again later.",
   ai_invalid_output: "The feedback could not be read. Your answer is saved; grade it again.",
+  ai_declined: "Claude declined to grade this answer. Your answer is saved; grade it again or with another model.",
   photos_need_assistant: "Answers with photos are graded by your assistant for now.",
 };
 
 export const PROVIDER_LABELS: Record<string, string> = {
   azure_openai: "Azure OpenAI",
   openai_compatible: "OpenAI-compatible",
+  anthropic_api: "Claude (Anthropic)",
+  foundry_anthropic: "Claude in Microsoft Foundry",
 };
+
+/** Claude through Anthropic or Microsoft Foundry (2026-11-29): thinking per model, no endpoint for Anthropic. */
+export function isClaude(provider: string | null | undefined): boolean {
+  return provider === "anthropic_api" || provider === "foundry_anthropic";
+}
+
+export const EFFORT_LABELS: Record<GradingEffort, string> = { low: "Low", medium: "Medium", high: "High" };
 
 /** "less than a cent", "about 2 cents", "about $0.20": small on purpose (owner, 2026-11-29). */
 export function aboutCost(usd: number): string {
@@ -60,7 +70,8 @@ export function beingGraded(a: ReviewRunAnswer | null | undefined, g: GradingSet
 /** "Feedback from Azure OpenAI · gpt-5-mini" for a grade given with the learner's key; null for others. */
 export function feedbackFrom(a: { provider?: string | null; model?: string | null; evaluator_kind?: string | null }): string | null {
   if (a.evaluator_kind !== "ai" || !a.provider || !PROVIDER_LABELS[a.provider]) return null;
-  return `Feedback from ${PROVIDER_LABELS[a.provider]}${a.model ? ` · ${a.model}` : ""}`;
+  const name = isClaude(a.provider) ? "Claude" : PROVIDER_LABELS[a.provider];
+  return `Feedback from ${name}${a.model ? ` · ${a.model}` : ""}`;
 }
 
 /*

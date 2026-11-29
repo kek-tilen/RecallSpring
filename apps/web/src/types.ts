@@ -1042,7 +1042,9 @@ export interface WaitingAnswer {
 
 /** Grading in the app with the learner's own key (Settings › Assistants, 2026-11-29). The key is never sent. */
 export type GradingMode = "right_away" | "when_asked" | "assistant";
-export type GradingProvider = "azure_openai" | "openai_compatible";
+export type GradingProvider = "azure_openai" | "openai_compatible" | "anthropic_api" | "foundry_anthropic";
+/** How much a Claude model thinks before it grades (2026-11-29). */
+export type GradingEffort = "low" | "medium" | "high";
 export interface GradingSettings {
   configured: boolean;
   providers: GradingProvider[];
@@ -1080,6 +1082,8 @@ export interface GradingModel {
   price_out_per_mtok: number;
   per_answer_usd: number;
   is_default: boolean;
+  /** Claude only; null for other providers. */
+  effort?: GradingEffort | null;
 }
 
 /** Saved answers that still wait for a grade, oldest first (at most 50 listed; total counts all). */

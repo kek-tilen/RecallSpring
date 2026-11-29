@@ -26,8 +26,9 @@ Mode = Literal["right_away", "when_asked", "assistant"]
 
 
 class GradingSetupIn(BaseModel):
-    provider: Literal["azure_openai", "openai_compatible"]
-    base_url: str = Field(min_length=8, max_length=300)
+    provider: Literal["azure_openai", "openai_compatible", "anthropic_api", "foundry_anthropic"]
+    # Not needed for the Claude API (one address); required by the others, checked by the service.
+    base_url: str = Field(default="", max_length=300)
     model: str = Field(min_length=1, max_length=120)
     # Only when adding or replacing the key; never returned, never stored in the idempotency record.
     api_key: SecretStr | None = None
@@ -54,6 +55,7 @@ class ModelChangeIn(BaseModel):
     price_in_per_mtok: float | None = Field(default=None, ge=0, le=1000)
     price_out_per_mtok: float | None = Field(default=None, ge=0, le=1000)
     make_default: bool = False
+    effort: Literal["low", "medium", "high"] | None = None  # Claude only
 
 
 class GradeAgainIn(BaseModel):
@@ -108,7 +110,15 @@ def change_grading_model(
 ) -> JSONResponse:
     if replay := replay_if_seen(db, ctx, payload):
         return replay
-    grading.change_model(db, ctx, model_id, payload.price_in_per_mtok, payload.price_out_per_mtok, payload.make_default)
+    grading.change_model(
+        db,
+        ctx,
+        model_id,
+        payload.price_in_per_mtok,
+        payload.price_out_per_mtok,
+        payload.make_default,
+        payload.effort,
+    )
     return commit_with_response(db, ctx, payload, 200, grading.view(db, ctx.user))
 
 

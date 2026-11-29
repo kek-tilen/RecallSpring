@@ -132,6 +132,14 @@ class ProviderModelNotFound(ProviderError):
     retryable = False
 
 
+class ProviderDeclined(ProviderError):
+    """The model declined to answer this request (Claude's ``stop_reason: refusal``). Only this answer waits; the
+    key and the model keep working, and nothing is sent to another model."""
+
+    code = "ai_declined"
+    retryable = False
+
+
 class ProviderUnsupported(ProviderError):
     """The provider refused the request's shape (400), e.g. no structured output for this model."""
 

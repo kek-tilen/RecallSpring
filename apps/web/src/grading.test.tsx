@@ -117,7 +117,7 @@ describe("Settings › Grading in the app", () => {
     });
     wrap(<GradingInApp />);
     fireEvent.click(await screen.findByRole("button", { name: "Set up grading with your key" }));
-    fireEvent.click(screen.getByRole("button", { name: "Other (OpenAI-compatible)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Other" }));
     fireEvent.change(screen.getByLabelText("Base URL"), { target: { value: "https://api.example.com/v1" } });
     fireEvent.change(screen.getByLabelText("Model"), { target: { value: "llama-3" } });
     fireEvent.change(screen.getByLabelText(/API key/), { target: { value: "k" } });
