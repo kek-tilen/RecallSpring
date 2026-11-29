@@ -357,6 +357,10 @@ def _answer_view(db: Session, attempt: Attempt, question: Question, assessments:
         "grade": eff.grade if eff else None,
         "grade_status": eff.status if eff else None,
         "evaluator_kind": eff.evaluator_kind if eff else None,
+        "provider": eff.provider if eff else None,
+        "model": eff.model if eff else None,
+        "evidence": list(eff.evidence_refs or []) if eff else [],
+        "evaluation_error": attempt.last_evaluation_error if attempt.status == "saved_awaiting_evaluation" else None,
         "feedback": eff.feedback if eff else None,
         "can_change": can_change(attempt, question, bool(assessments)),
     }

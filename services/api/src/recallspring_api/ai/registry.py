@@ -1,6 +1,7 @@
 """Per-task provider routing for in-app AI (Mode B).
 
-v1 supports ``none`` and ``mock``; real adapters (anthropic_api, siwc, openai_compatible) plug in here behind
+v1 supports ``none`` and ``mock``. Grading with the learner's own key (2026-11-29) is chosen per learner in
+services/grading.py; other adapters (anthropic_api, siwc) plug in here behind
 the same ``LLMProvider`` interface, together with persisted routing, limits and the usage ledger.
 """
 

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { get } from "./api";
-import type { ArchivedView, AssistantsStatus, BackupStatus, ChatImport, ChatImportSummary, CheatSheet, ConceptDetail, ConnectorSettings, Course, CourseOverview, CourseSummary, Dashboard, DeletedTarget, ExamReadiness, FocusSummary, Folder, Group, HistoryRow, Note, PlanRationale, QuizSummary, ReviewItem, WaitingAnswers, QuizView, SessionInfo, Source, StudyPreferences, StudySettings, TimelineTarget, UploadLimits, WeekReview } from "./types";
+import type { ArchivedView, AssistantsStatus, GradingSettings, BackupStatus, ChatImport, ChatImportSummary, CheatSheet, ConceptDetail, ConnectorSettings, Course, CourseOverview, CourseSummary, Dashboard, DeletedTarget, ExamReadiness, FocusSummary, Folder, Group, HistoryRow, Note, PlanRationale, QuizSummary, ReviewItem, WaitingAnswers, QuizView, SessionInfo, Source, StudyPreferences, StudySettings, TimelineTarget, UploadLimits, WeekReview } from "./types";
 
 export const keys = {
   session: ["session"] as const,
@@ -25,6 +25,7 @@ export const keys = {
   connector: ["settings", "connector"] as const,
   // Under connector, so creating or revoking a token refreshes it too.
   assistants: ["settings", "connector", "assistants"] as const,
+  grading: ["settings", "grading"] as const,
   backup: ["settings", "backup"] as const,
   readiness: (id: string) => ["targets", id, "readiness"] as const,
   cheatSheet: (id: string) => ["targets", id, "cheat-sheet"] as const,
@@ -57,7 +58,12 @@ export const useWaitingAnswers = (courseId?: string) =>
   useQuery({
     queryKey: keys.waiting(courseId),
     queryFn: () => get<WaitingAnswers>("/answers/waiting", courseId ? { course_id: courseId } : undefined),
+    // While answers are being graded in the app, look again until they are done.
+    refetchInterval: (q) => (q.state.data?.items?.some((i) => i.status === "evaluating") ? 2500 : false),
   });
+/** Grading in the app with the learner's own key (2026-11-29). */
+export const useGrading = () =>
+  useQuery({ queryKey: keys.grading, queryFn: () => get<GradingSettings>("/settings/grading"), staleTime: 30_000 });
 /** How many reviews are due now: the same number the Review page shows (today's plan may hold fewer). */
 export const useDueCount = () => useReviews().data?.items.filter((i) => i.is_due).length ?? 0;
 export const useCourses = () => useQuery({ queryKey: keys.courses, queryFn: () => get<Course[]>("/courses"), staleTime: 60_000 });

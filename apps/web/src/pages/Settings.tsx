@@ -9,6 +9,7 @@ import { bytes, dateLabel, dateTime, plural, relativeDay, timeOnly } from "../fo
 import { keys, useAssistants, useBackup, useConnector, useSession, useStudySettings } from "../queries";
 import { PreferencesEditor } from "./Import";
 import { AssistantsPanel } from "../components/Assistants";
+import { GradingInApp } from "../components/GradingInApp";
 import { ExplanationPaceDefault } from "../components/ExplanationPace";
 import { ServiceStatus } from "../components/ServiceStatus";
 import { GettingItBack, RecentlyDeletedRow } from "../components/DataRows";
@@ -962,6 +963,7 @@ export function SettingsPage() {
             <Section id="assistants">
               <div className="settings-rows" id="connector">
                 <Async q={assistants}>{(s) => <AssistantsPanel s={s} c={connector.data} />}</Async>
+                <GradingInApp />
               </div>
             </Section>
           )}

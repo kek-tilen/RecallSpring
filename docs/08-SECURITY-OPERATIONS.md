@@ -228,6 +228,13 @@ stays the main copy.
   whether the sync app has uploaded it, and Settings says "handed over", not "copied". The folder is kept in the
   backup settings file (`cloud`); when `RS_BACKUP_SETTINGS_FROM_WEB=false`, `RS_CLOUD_FOLDER_DIR` turns the copy on
   by itself (Settings cannot connect anything there) and removing it stops the copy.
+- **Grading keys (2026-11-29):** a learner's own AI key for grading in the app is kept only after a test that
+  worked, as `secrets_dir/grading-<user id>.age`, age-encrypted to the server identity: `RS_SECRETS_KEY` when set
+  (recommended on a server: then the files are useless without the server's environment), otherwise
+  `secrets_dir/server.agekey`, created once, owner-only. Not in the database or backups, never in logs, audit,
+  idempotency records or the browser (only its last four characters). Errors keep a short code, never the
+  provider's message. Addresses: Azure hosts only for Azure OpenAI; https on the internet for others unless
+  `RS_GRADING_ALLOW_PRIVATE_URLS=true`. A monthly USD limit is required and checked before each call.
 - **Secrets:** only the refresh token is kept, in `secrets_dir` (`cloud-<provider>.bin`, DPAPI on
   Windows, 0600 elsewhere), like the ChatGPT sign-in; the device code or the PKCE verifier waits there while the
   learner signs in (`cloud-<provider>-pending.bin`). Neither reaches the database, a backup, History, logs or the

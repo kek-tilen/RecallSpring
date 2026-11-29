@@ -118,6 +118,10 @@ def waiting_answers(db: Session, user: User, course_id: uuid.UUID | None = None,
             "learner_note": attempt.learner_note,
             "submitted_at": attempt.submitted_at.isoformat(),
             "self_grade": self_grades.get(attempt.id),
+            # Grading in the app (2026-11-29): typed in RecallSpring, no photos; and why the last try failed.
+            "in_app": attempt.kind == "answer" and attempt.captured_via == "app_ui" and not attempt.photo_ids,
+            "status": attempt.status,
+            "evaluation_error": attempt.last_evaluation_error,
         }
         for attempt, question, course in rows
     ]

@@ -8,7 +8,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Query
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -17,9 +17,9 @@ from .. import clock
 from ..db import get_db
 from ..deps import Ctx, WriteCtx, commit_with_response, current_ctx, replay_if_seen, write_ctx
 from ..errors import not_found
-from ..models import Concept, Course, Quiz
+from ..models import Attempt, Concept, Course, Quiz
 from ..schemas import QuizDraftIn, QuizSubmitIn, RetakeIn
-from ..services import calendar, deleted, overview, week
+from ..services import calendar, deleted, grading, overview, week
 from ..services import quizzes as quiz_svc
 from ..services.ownership import course_alive, owned
 from ..services.planner import today_plan
@@ -157,10 +157,14 @@ def save_quiz_draft(
 
 @router.post("/quizzes/{quiz_id}/submit")
 def submit_quiz(
-    quiz_id: uuid.UUID, payload: QuizSubmitIn, ctx: WriteCtx = Depends(write_ctx), db: Session = Depends(get_db)
+    quiz_id: uuid.UUID,
+    payload: QuizSubmitIn,
+    background: BackgroundTasks,
+    ctx: WriteCtx = Depends(write_ctx),
+    db: Session = Depends(get_db),
 ) -> JSONResponse:
     """Saves every answer exactly (captured in the web app), grades multiple-choice items from the key.
-    Open answers wait for Claude: ask it to grade this simulation (the ID is shown to copy)."""
+    Open answers wait for the assistant, or are graded in the app with the learner's own key."""
     if replay := replay_if_seen(db, ctx, payload):
         return replay
     quiz = _quiz(db, quiz_id, ctx.user.id, lock=True)
@@ -169,6 +173,15 @@ def submit_quiz(
     )
     db.flush()
     body = {"course_id": str(quiz.course_id), "created_at": quiz.created_at.isoformat(), **results_view(db, quiz)}
+    waiting = list(
+        db.scalars(
+            select(Attempt.id)
+            .where(Attempt.quiz_id == quiz.id, Attempt.status == "saved_awaiting_evaluation")
+            .order_by(Attempt.submitted_at, Attempt.id)
+        )
+    )
+    if waiting:  # grading in the app, "right away": one after another, after this response
+        background.add_task(grading.grade_in_turn, ctx.user.id, waiting, ctx.request_id, True)
     return commit_with_response(db, ctx, payload, 200, body)
 
 

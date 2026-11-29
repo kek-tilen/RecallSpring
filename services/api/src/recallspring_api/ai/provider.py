@@ -107,6 +107,38 @@ class ProviderNotConfigured(ProviderError):
     retryable = False
 
 
+class ProviderKeyRejected(ProviderError):
+    """The provider did not accept the learner's key (401/403). Never retried with the same key."""
+
+    code = "ai_key_rejected"
+    retryable = False
+
+
+class ProviderBusy(ProviderError):
+    """Rate limited or overloaded (429 without a quota code, 529): worth a later retry."""
+
+    code = "ai_busy"
+
+
+class ProviderQuotaExhausted(ProviderError):
+    """The account at the provider has no quota or credit left."""
+
+    code = "ai_provider_quota"
+    retryable = False
+
+
+class ProviderModelNotFound(ProviderError):
+    code = "ai_model_not_found"
+    retryable = False
+
+
+class ProviderUnsupported(ProviderError):
+    """The provider refused the request's shape (400), e.g. no structured output for this model."""
+
+    code = "ai_unsupported"
+    retryable = False
+
+
 @runtime_checkable
 class LLMProvider(Protocol):
     id: str

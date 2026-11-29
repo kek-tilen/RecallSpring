@@ -8121,3 +8121,65 @@ input.switch:focus-visible {
 .answer-improve {
   margin-top: -2px;
 }
+
+/* Grading in the app with the learner's own key (Settings › Assistants, 2026-11-29). */
+.grading-in-app {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.grading-title {
+  font-family: var(--serif, inherit);
+  font-size: 1.1rem;
+}
+.grading-two {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+.grading-prices {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.grading-prices legend {
+  padding: 0;
+  margin-bottom: 4px;
+}
+.grading-prices input {
+  width: 100%;
+  min-width: 0;
+}
+.grading-price-note {
+  align-self: end;
+  margin: 0;
+}
+.grading-meter {
+  height: 6px;
+  margin: 5px 0 3px;
+}
+.grading-meter span {
+  border-radius: 3px;
+}
+.grading-limit {
+  align-items: flex-end;
+  gap: 8px;
+}
+.grading-modes .hint {
+  display: block;
+  margin-top: 4px;
+}
+/* An answer being graded in the app: a dashed ring until its grade arrives. */
+.review-dot.grading {
+  border: 2px dashed var(--primary);
+}
+.review-dot.saved.graded {
+  background: var(--ramp-1);
+  border-color: var(--ramp-2);
+}
+.grading-from {
+  margin: 0;
+}

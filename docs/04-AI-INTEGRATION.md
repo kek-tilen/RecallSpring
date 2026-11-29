@@ -126,9 +126,61 @@ Contract (from the 2026-11-19 research, confirmed 2026-11-21):
 - Errors: `subscription_sharing_usage_limit_exceeded` (429) pauses plan-using requests with OpenAI's `Usage limit reached` / `Manage usage` UI; `…_usage_unavailable` and `…_user_unavailable` (503) use bounded backoff; `…_user_not_eligible` is explained without looping OAuth; `…_unsupported_capability` (400) removes the offending field and never retries the same body.
 - Scope caveat: OpenAI's docs describe this path for open-source and *locally hosted* apps; clear a remotely hosted instance with OpenAI (interest form) before enabling SIWC there.
 
-### Adapter: OpenAI-compatible / custom LLMs (`openai_compatible`, future)
+### Grading in the app with the learner's own key (2026-11-29)
 
-For self-hosted or third-party models exposing an OpenAI-compatible API (e.g. Ollama, LM Studio, vLLM). Capabilities are declared per configured model by the owner; missing structured-output support falls back to strict JSON validation with `ungraded` on failure.
+Built 2026-11-29 (mockup approved the same day). Answers saved in RecallSpring's own pages are graded with an AI key
+the learner pays for, also on the phone, where no assistant works yet. Guide for learners: `docs/grading-with-your-key.md`.
+
+- **Providers, one adapter** (`ai/openai_compat.py`, Chat Completions with a strict JSON schema):
+  - `azure_openai`: Azure OpenAI's v1 API, `https://<resource>.openai.azure.com/openai/v1/chat/completions`
+    (also `*.services.ai.azure.com` and `*.cognitiveservices.azure.com`); `model` is the learner's deployment name;
+    the key goes in the `api-key` header; `max_completion_tokens`. First, because Azure credits pay for the models
+    Microsoft sells itself (Azure OpenAI). Claude in Microsoft Foundry is billed through the Azure Marketplace and needs
+    the Anthropic adapter.
+  - `openai_compatible`: any service with the same API (OpenAI, Gemini's compatible endpoint, OpenRouter, a local
+    model server); `<base URL>/chat/completions` with a Bearer key. Only `https://` addresses on the internet, unless
+    the server sets `RS_GRADING_ALLOW_PRIVATE_URLS=true` (a model on the same network); this keeps a learner from
+    making the server call inside its own network.
+  - Anthropic (`anthropic_api`, also Claude in Microsoft Foundry) comes next, with the official SDK.
+- **The key** (`ai/keys.py`): tested with one tiny grading request before it is kept; only a key that worked is
+  stored, as `secrets_dir/grading-<user id>.age`, age-encrypted to the server identity (`RS_SECRETS_KEY`, or
+  `secrets_dir/server.agekey` created once, owner-only). Never in the database (so never in backups), logs, audit,
+  idempotency records or the browser; Settings shows the last four characters. After a restore on another server the
+  learner adds it again.
+- **Settings** (`ai_grading_settings`, migration 0046): provider, address, model or deployment, the model the provider
+  reported on the test, price per million tokens (input and output), monthly limit in USD (required, default $5, at
+  most $1000), when answers are graded, state (`working` / `not_working`) and the last error code.
+  Prices: the learner's, else the list price of the reported model (`services/grading.py`, `PRICES`); a model with
+  neither cannot be saved (`grading_price_missing`), and 0 / 0 is allowed for a local model.
+- **When** (`mode`): `right_away` (default after setup) grades each answer typed in RecallSpring right after the
+  response that saved it (POST /attempts, a Review now answer, a submitted simulation); this choice is the learner's
+  consent to send each answer at once. `when_asked` waits for "Grade them with my key" (`POST /grading/grade`) or
+  Grade again; `assistant` leaves them for the assistant. Answers given in a conversation with an assistant
+  (`answer_form`, `assistant_transcription`) and answers with photos are never graded with the key.
+- **Limit and ledger** (`ai_usage_ledger`): before every call the largest cost it can have (the request's characters
+  / 2 as input tokens, plus `RS_GRADING_MAX_OUTPUT_TOKENS`, default 4000) is reserved as a `pending` row in the
+  transaction that claims the answer, under a lock on the settings row, so two calls at once cannot pass the limit
+  together; over the limit nothing is sent (`grading_limit_reached`) and the answer keeps waiting. Afterwards the
+  row is settled from the provider's reported usage. A refused request (an HTTP error) costs 0; a timeout keeps the
+  reservation, since the provider may have billed it. The month follows the learner's time zone. No text is stored.
+- **Grading** (`services/grading.py`, also behind `POST /attempts/{id}/evaluate`): the same three phases as before
+  (claim, call outside any transaction, validate and append). The strict schema leaves out `rubric_version` and
+  `rubric_scores`; RecallSpring adds `rubric_version = app-eval-v2` and validates the reply against the full
+  assessment schema, so invented evidence is dropped and a final grade becomes provisional, as for assistants. Grades
+  are labelled with the provider and the model the provider reported ("Feedback from Azure OpenAI · gpt-5-mini") and
+  are AI study feedback, not validated scores.
+- **Failures** (never another model or provider): `ai_key_rejected`, `ai_provider_quota`, `ai_model_not_found` and
+  `ai_unsupported` mark the key `not_working` and stop the rest of a batch; `ai_busy` / `ai_unavailable` are tried two
+  more times (after 2 s and 6 s); `ai_timeout` and `ai_invalid_output` leave the answer waiting with Grade again.
+  Each reason is one line in Settings and on the answer.
+- **Audit**: `ai.grading_key_added`, `ai.grading_settings_changed`, `ai.grading_key_removed` (settings before and
+  after, never the key) and `ai.grading_test_failed`; each grade is the usual `assessment.recorded` learning event
+  with `on_save`.
+- **Remove key…** (Settings, confirmed) deletes the key file and the settings; grades and the ledger stay.
+
+### Adapter: OpenAI-compatible / custom LLMs (`openai_compatible`)
+
+Used for grading in the app (above) since 2026-11-29. Tutor chat through it is not built.
 
 ### Adapter: mock (`mock`)
 
@@ -138,6 +190,8 @@ Deterministic, for tests and offline development only. Every mock output is labe
 
 - User-initiated calls are the default. Server-initiated LLM calls (e.g. nightly question pre-generation) require a dedicated `Allow background AI requests` opt-in per provider, OFF by default, with scope, frequency and revoke control. A review reminder never implies a model call.
 - Limits: monthly **USD** limit for API-key providers; daily AI-request limit **1–100 %** of the default for plan-based providers and the connector. Limit state is visible in Settings and wherever an AI action is offered.
+- Grading in the app "right away" (2026-11-29) is not a background call: each call follows the learner's own save, and
+  choosing "right away" in Settings is the consent to it. Nothing is graded on a schedule.
 
 ## AI tutor behavior (all modes)
 

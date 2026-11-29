@@ -960,6 +960,12 @@ export interface ReviewRunAnswer {
   grade: number | null;
   grade_status: string | null;
   evaluator_kind: string | null;
+  /** Who graded it and the model the provider reported (grading in the app, 2026-11-29). */
+  provider?: string | null;
+  model?: string | null;
+  evidence?: string[];
+  /** Why the last grading try failed, while the answer waits again. */
+  evaluation_error?: string | null;
   feedback: string | null;
   can_change: boolean;
 }
@@ -1021,6 +1027,38 @@ export interface WaitingAnswer {
   unsure: boolean;
   submitted_at: string;
   self_grade: number | null;
+  /** Typed in RecallSpring without photos: can be graded with the learner's own key (2026-11-29). */
+  in_app?: boolean;
+  status?: string;
+  evaluation_error?: string | null;
+}
+
+/** Grading in the app with the learner's own key (Settings › Assistants, 2026-11-29). The key is never sent. */
+export type GradingMode = "right_away" | "when_asked" | "assistant";
+export type GradingProvider = "azure_openai" | "openai_compatible";
+export interface GradingSettings {
+  configured: boolean;
+  providers: GradingProvider[];
+  allow_private_urls: boolean;
+  provider?: GradingProvider;
+  provider_label?: string;
+  base_url?: string;
+  model?: string;
+  reported_model?: string | null;
+  price_in_per_mtok?: number;
+  price_out_per_mtok?: number;
+  monthly_limit_usd?: number;
+  mode?: GradingMode;
+  key_hint?: string | null;
+  has_key?: boolean;
+  state?: "working" | "not_working";
+  last_error?: string | null;
+  reason?: string | null;
+  tested_at?: string | null;
+  month_spent_usd?: number;
+  limit_reached?: boolean;
+  near_limit?: boolean;
+  per_answer_usd?: number;
 }
 
 /** Saved answers that still wait for a grade, oldest first (at most 50 listed; total counts all). */

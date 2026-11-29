@@ -25,6 +25,10 @@ x-app: &app
     RS_REMOTE_URL: ${RS_REMOTE_URL:-}
     RS_REMOTE_FROM_INTERNET: ${RS_REMOTE_FROM_INTERNET:-false}
     RS_TRUSTED_PROXIES: ${RS_TRUSTED_PROXIES:-127.0.0.1}
+    # Grading in the app (2026-11-29): the age identity the learners' keys are encrypted to (optional; without it
+    # RecallSpring keeps one in data/secrets), and whether a model on this network may be used.
+    RS_SECRETS_KEY: ${RS_SECRETS_KEY:-}
+    RS_GRADING_ALLOW_PRIVATE_URLS: ${RS_GRADING_ALLOW_PRIVATE_URLS:-false}
   volumes:
     - ./data:/data
     - ${RS_BACKUP_HOST_DIR:-./backups}:/backups

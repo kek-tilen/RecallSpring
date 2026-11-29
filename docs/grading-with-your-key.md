@@ -1,0 +1,82 @@
+# Grading in the app with your own key
+
+RecallSpring can grade the answers you save in it (Review now, simulations, quizzes) right away, with an AI model you
+pay for yourself. This also works on your phone, where no assistant can grade yet. Your assistants keep grading what
+you answer in a conversation with them.
+
+Set it up in **Settings › Assistants › Grading in the app**.
+
+## What you need
+
+One of these:
+
+- **Azure OpenAI**: an Azure OpenAI resource with a deployed model. You need the endpoint
+  (`https://<resource>.openai.azure.com`), the deployment name and a key.
+- **Another OpenAI-compatible service** (OpenAI, Gemini's OpenAI-compatible endpoint, OpenRouter, …): its base URL
+  (for example `https://api.openai.com/v1`), a model name and a key.
+
+A small, inexpensive model is enough for grading. RecallSpring shows what an answer costs once it has graded a few.
+
+### Azure OpenAI, step by step
+
+Azure's pages change from time to time; the names below are as of November 2026.
+
+1. In the Azure portal, create an **Azure OpenAI** resource (or open the one you have).
+2. Deploy a model (for example a "mini" model) and note the **deployment name** you give it.
+3. Open the resource's **Keys and Endpoint** page and copy the **endpoint** and **Key 1**.
+4. In **Cost Management**, set a **budget** for the subscription as well. RecallSpring has its own limit, but a budget
+   at Azure protects you from everything else on the subscription too.
+
+Azure credits pay for the models Microsoft sells itself (Azure OpenAI). Claude in Microsoft Foundry is billed through
+the Azure Marketplace, where credits usually do not apply; RecallSpring's Anthropic support comes later.
+
+## Setting it up
+
+1. Choose **Azure OpenAI** or **Other (OpenAI-compatible)**.
+2. Enter the endpoint (or base URL), the deployment name (or model) and the key.
+3. Set a **monthly limit** in USD ($5 to start). Grading stops at the limit; your answers stay saved and wait.
+4. **Test and save** sends one tiny grading request. Only a key that works is stored.
+
+The price per million tokens is filled in from the model's list price after the test. If the model is not in
+RecallSpring's list, enter the price from your provider's price page (0 and 0 for a model on your own computer).
+
+## What is sent, and where your key is kept
+
+- With each answer: the question, your answer and the excerpts from your material the question is based on. Nothing
+  else.
+- Your key is stored encrypted on your RecallSpring server, outside the database and the backups. It is never shown
+  again, not even to you: Settings shows only its last four characters. After restoring a backup on another server,
+  add the key again.
+
+## When answers are graded
+
+- **Right away** (default): each answer you save in RecallSpring is graded at once. In Review now you go on to the
+  next question; a dot with a dashed ring is being graded, and the grades are shown at the end.
+- **When I ask**: answers wait; **Grade them with my key** grades them (with the expected price as a small note).
+- **Leave them for my assistant**: as before setting it up.
+
+Answers with photos, and answers you give in a conversation with an assistant, are always left to the assistant.
+
+## When it cannot grade
+
+Your answer is always saved first, and it simply waits. RecallSpring never switches to another model or provider.
+
+| You see | What to do |
+|---|---|
+| Monthly limit reached | Raise the limit in Settings, wait for the 1st, or grade with your assistant. |
+| The provider did not accept your key | Change the key in Settings (a new key is tested first). |
+| The provider does not know this model or deployment | Check the deployment name or model. |
+| No credit left at the provider | Top up at the provider. |
+| The provider is busy / took too long | Grade again later. RecallSpring already tried twice more. |
+
+Grades from the app are AI study feedback, not exam scores. As with an assistant's grade, a grade that cites
+something your material does not contain is marked provisional.
+
+## For the server owner
+
+- `RS_SECRETS_KEY` (optional): an age identity (`AGE-SECRET-KEY-1…`) the keys are encrypted to. Without it,
+  RecallSpring creates `secrets/server.agekey` once. On a server, setting it in `.env` keeps the key files useless
+  without the server's environment.
+- `RS_GRADING_ALLOW_PRIVATE_URLS=true` allows plain http and private addresses for "Other", for a model server on the
+  same network. Off by default, so a learner cannot make the server call addresses inside its network.
+- Details: `docs/04-AI-INTEGRATION.md` → Grading in the app; `docs/08-SECURITY-OPERATIONS.md` → Grading keys.

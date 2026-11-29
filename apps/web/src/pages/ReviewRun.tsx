@@ -8,7 +8,8 @@ import { StudyIn } from "../components/StudyIn";
 import { Async, ErrorNote, GradeChip, PageHead } from "../components/ui";
 import { WaitingForGrade } from "../components/WaitingForGrade";
 import { plural, timeOnly } from "../format";
-import { courseTitles, keys, useCourses } from "../queries";
+import { GRADING_REASONS, beingGraded, canGrade, feedbackFrom } from "../grading";
+import { courseTitles, keys, useCourses, useGrading } from "../queries";
 import type { ReviewRunItem, ReviewRunStart, ReviewRunView } from "../types";
 import { ReviewAnswer, SAVE_KEY, SAVE_KEY_ARIA, isSaveKey } from "./Answer";
 
@@ -126,6 +127,21 @@ function Run({ first, title }: { first: ReviewRunView; title: string }) {
     if (!closed) setPos(nextOpen(next, at));
   };
   const item = pos === null ? undefined : run.items[pos];
+  // Grading in the app (2026-11-29): answers saved here are graded right after saving; look again until each grade
+  // has arrived, without ever showing less than the learner already saved.
+  const g = useGrading().data;
+  const grading = run.items.some((i) => beingGraded(i.answer, g));
+  const poll = useQuery({
+    queryKey: ["review-run-view", run.id],
+    queryFn: () => request<ReviewRunView>(`/reviews/runs/${run.id}`),
+    enabled: grading,
+    refetchInterval: grading ? 2500 : false,
+    refetchOnWindowFocus: false,
+  });
+  useEffect(() => {
+    const next = poll.data;
+    if (next) setRun((now) => (next.answered >= now.answered ? next : now));
+  }, [poll.dataUpdatedAt]);
   const dots = useRef<HTMLOListElement>(null);
   useEffect(() => {
     // On a phone the dots scroll sideways (2026-11-29): keep the current one in view.
@@ -166,14 +182,17 @@ function Run({ first, title }: { first: ReviewRunView; title: string }) {
       <ol ref={dots} className="review-dots" aria-label="Questions in this review">
         {run.items.map((i) => {
           const state = stateOf(i);
+          const busy = beingGraded(i.answer, g);
+          const graded = state === "saved" && i.answer?.grade != null && i.question_type === "open";
+          const words = busy ? "being graded" : graded ? "graded" : STATE_WORDS[state];
           return (
             <li key={i.position}>
               <button
                 type="button"
-                className={`review-dot ${state}`}
+                className={`review-dot ${state}${busy ? " grading" : ""}${graded ? " graded" : ""}`}
                 aria-current={i.position === pos ? "step" : undefined}
-                aria-label={`Question ${i.position + 1}: ${i.term}, ${STATE_WORDS[state]}`}
-                title={`${i.term} · ${STATE_WORDS[state]}`}
+                aria-label={`Question ${i.position + 1}: ${i.term}, ${words}`}
+                title={`${i.term} · ${words}`}
                 onClick={() => go(i.position)}
               >
                 {i.position + 1}
@@ -219,7 +238,7 @@ function Run({ first, title }: { first: ReviewRunView; title: string }) {
               }}
             />
           ) : (
-            <Answered item={item} onChange={() => setChanging(true)} />
+            <Answered item={item} runId={run.id} onRun={setRun} onChange={() => setChanging(true)} />
           )}
           {!changing && (
             <div className="row review-run-nav">
@@ -257,9 +276,19 @@ function Run({ first, title }: { first: ReviewRunView; title: string }) {
   );
 }
 
-function Answered({ item, onChange }: { item: ReviewRunItem; onChange: () => void }) {
+function Answered({ item, runId, onRun, onChange }: { item: ReviewRunItem; runId: string; onRun: (r: ReviewRunView) => void; onChange: () => void }) {
   const a = item.answer!;
   const waiting = a.status === "saved_awaiting_evaluation" || a.status === "evaluating";
+  const g = useGrading().data;
+  const busy = beingGraded(a, g);
+  const from = feedbackFrom(a);
+  // Grade again after a failure (the reason is shown); with the learner's key only, never another provider.
+  const again = useMutation({
+    mutationFn: () => request(`/attempts/${a.attempt_id}/evaluate`, { method: "POST" }),
+    onSettled: () => {
+      void request<ReviewRunView>(`/reviews/runs/${runId}`).then(onRun);
+    },
+  });
   return (
     <div className="card stack review-answered" style={{ gap: 10 }}>
       <p className="pre" style={{ margin: 0, fontWeight: 600 }}>
@@ -284,7 +313,7 @@ function Answered({ item, onChange }: { item: ReviewRunItem; onChange: () => voi
       ) : null}
       <p className="tiny muted review-answer-label" style={{ margin: 0 }}>
         {a.kind === "dont_know" ? "You said you don't know" : "Your answer"} · saved {timeOnly(a.submitted_at)}
-        {waiting ? " · waiting for a grade" : ""}
+        {busy ? " · being graded" : waiting ? " · waiting for a grade" : ""}
       </p>
       {a.kind === "answer" && item.question_type === "open" && (
         <div className="chat-form-answer pre" aria-label="Your answer">
@@ -300,6 +329,17 @@ function Answered({ item, onChange }: { item: ReviewRunItem; onChange: () => voi
         </div>
       )}
       {a.feedback && (a.evaluator_kind === "deterministic" || !waiting) && <p className="small review-feedback">{a.feedback}</p>}
+      {from && !waiting && <p className="tiny muted grading-from">{from} · AI study feedback, not an exam score</p>}
+      {waiting && !busy && a.evaluation_error && (
+        <div className="notice warn small row" style={{ gap: 8, margin: 0 }}>
+          <span>{GRADING_REASONS[a.evaluation_error] ?? "Grading did not work this time. Your answer is saved."}</span>
+          {canGrade(g) && a.photos.length === 0 && (
+            <button type="button" className="btn small" disabled={again.isPending} onClick={() => again.mutate()}>
+              Grade again
+            </button>
+          )}
+        </div>
+      )}
       {a.learner_note && (
         <p className="small muted" style={{ margin: 0 }}>
           Note for your assistant: {a.learner_note}
@@ -406,13 +446,21 @@ function ChoiceAnswer({ run, item, onSaved }: { run: ReviewRunView; item: Review
 function Summary({ run, title, onOpen }: { run: ReviewRunView; title: string; onOpen: (p: number) => void }) {
   const answered = run.items.filter((i) => i.answer?.kind === "answer" && i.question_type === "open").length;
   const left = run.total - run.answered;
+  const g = useGrading().data;
+  const gradingNow = run.items.filter((i) => beingGraded(i.answer, g)).length;
+  const graded = run.items.filter((i) => i.question_type === "open" && i.answer?.kind === "answer" && i.answer.grade !== null).length;
+  const from = run.items.map((i) => (i.answer ? feedbackFrom(i.answer) : null)).find(Boolean);
   return (
     <>
       <PageHead title={left === 0 ? "Review done" : `Review ${title}`} />
       <p className="review-run-sum">
-        {answered > 0
-          ? `${plural(answered, "answer")} saved. Each is waiting for a grade; the next review dates follow the grades.`
-          : run.answered > 0
+        {answered > 0 && gradingNow > 0
+          ? `${plural(answered, "answer")} saved. ${gradingNow} being graded with your key; the next review dates follow the grades.`
+          : answered > 0 && graded === answered
+            ? `${plural(answered, "answer")} saved and graded. The next review dates follow the grades.`
+            : answered > 0
+              ? `${plural(answered, "answer")} saved. Each is waiting for a grade; the next review dates follow the grades.`
+              : run.answered > 0
             ? "Nothing to grade: the concepts you did not know come back soon."
             : "No answers yet."}
         {left > 0 && run.open ? ` ${plural(left, "question")} still open.` : ""}
@@ -425,6 +473,11 @@ function Summary({ run, title, onOpen }: { run: ReviewRunView; title: string; on
               <button type="button" className="linklike" onClick={() => onOpen(i.position)}>
                 {i.term}
               </button>
+              {a && i.question_type === "open" && a.kind === "answer" && a.grade !== null ? (
+                <GradeChip grade={a.grade} status={a.grade_status} />
+              ) : beingGraded(a, g) ? (
+                <span className="chip">Grading…</span>
+              ) : (
               <span className="muted small">
                 {!a
                   ? "Not answered"
@@ -438,10 +491,12 @@ function Summary({ run, title, onOpen }: { run: ReviewRunView; title: string; on
                         ? "Saved · unsure"
                         : "Saved"}
               </span>
+              )}
             </li>
           );
         })}
       </ul>
+      {from && <p className="tiny muted grading-from">{from} · AI study feedback, not an exam score</p>}
       <WaitingForGrade courseId={run.course_id} />
       <Without courseId={run.course_id} title={title} without={run.without_question} />
       <p>

@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, Path, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Path, Query
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -13,9 +13,9 @@ from ..db import get_db
 from ..deps import Ctx, WriteCtx, commit_with_response, current_ctx, replay_if_seen, write_ctx
 from ..errors import ApiError
 from ..learning.scheduler import local_day_start
-from ..models import Concept, Course, ReviewDeferral, ReviewState
+from ..models import Concept, Course, ReviewDeferral, ReviewRunItem, ReviewState
 from ..schemas import DeferIn, ReviewItemOut, ReviewQueueOut, ReviewRunAnswerIn, ReviewRunStartIn
-from ..services import review_runs
+from ..services import grading, review_runs
 from ..services.events import audit, learning_event
 from ..services.ownership import owned
 from ..services.review_now import questions_for_review, waiting_answers
@@ -96,6 +96,7 @@ def get_review_run(
 def answer_review_item(
     run_id: uuid.UUID,
     payload: ReviewRunAnswerIn,
+    background: BackgroundTasks,
     position: int = Path(ge=0, le=499),
     ctx: WriteCtx = Depends(write_ctx),
     db: Session = Depends(get_db),
@@ -112,6 +113,10 @@ def answer_review_item(
         raise ApiError(
             409, "client_request_id_conflict", "This client_request_id was already used for a different answer."
         ) from exc
+    item = db.get(ReviewRunItem, (run.id, position))
+    if item is not None and item.attempt_id is not None and payload.kind == "answer":
+        # Grading in the app, "right away": graded after this response; the run view shows it as it arrives.
+        background.add_task(grading.grade_in_turn, ctx.user.id, [item.attempt_id], ctx.request_id, True)
     return commit_with_response(db, ctx, payload, 200, body)
 
 

@@ -118,7 +118,7 @@ class Settings(BaseSettings):
     # keeps its own address, so sign-in limits count real clients and nobody can claim another address.
     trusted_proxies: str = "127.0.0.1"
 
-    @field_validator("remote_url", mode="before")
+    @field_validator("remote_url", "secrets_key", mode="before")
     @classmethod
     def _empty_is_none(cls, v: Any) -> Any:
         # Docker Compose passes an unset RS_REMOTE_URL as an empty string: the same as not set.
@@ -145,6 +145,16 @@ class Settings(BaseSettings):
     chatgpt_auth_base: str = "https://auth.openai.com"
     chatgpt_api_base: str = "https://api.openai.com/v1"
     secrets_dir: Path = _REPO_ROOT / "local-data" / "secrets"
+    # Grading in the app with the learner's own key (ai/keys.py, 2026-11-29): each key is encrypted to this age
+    # identity (AGE-SECRET-KEY-1…). Unset: RecallSpring creates one in secrets_dir (server.agekey, owner-only).
+    # Setting it here keeps the encrypted key files useless without the server's environment.
+    secrets_key: SecretStr | None = None
+    # Grading calls (ai/openai_compat.py): how long one call may take, and the largest answer the model may write.
+    grading_timeout_seconds: float = 60.0
+    grading_max_output_tokens: int = 4000
+    # Plain http and private addresses (a model server on this network) for "Other (OpenAI-compatible)". Off: the
+    # address must be https on the internet, so a learner cannot make the server call inside its own network.
+    grading_allow_private_urls: bool = False
     # Cloud copy of encrypted backups (cloud.py, 2026-11-27): the Google app this RecallSpring signs in with (an
     # OAuth client of type "TVs and Limited Input devices", scope drive.file). Only from the server settings, never
     # from Git; without them Settings says a cloud copy needs an app ID.
