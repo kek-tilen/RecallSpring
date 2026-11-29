@@ -63,11 +63,11 @@ describe("Courses as drawn (2026-11-27)", () => {
     expect(screen.getByRole("button", { name: "+ New course" })).toBeTruthy();
   });
 
-  it("opens a course with four tabs; old links land on the tab that holds them now", async () => {
+  it("opens a course with five tabs (Facts since 2026-11-29); old links land on the tab that holds them now", async () => {
     serve();
     show("/courses/k1?tab=notes");
     const tabs = await screen.findByRole("navigation", { name: "Course sections" });
-    expect(within(tabs).getAllByRole("link").map((a) => a.textContent)).toEqual(["Concepts", "Material & notes", "Results", "Exams"]);
+    expect(within(tabs).getAllByRole("link").map((a) => a.textContent)).toEqual(["Concepts", "Facts", "Material & notes", "Results", "Exams"]);
     expect(within(tabs).getByRole("link", { name: "Material & notes" }).getAttribute("aria-current")).toBe("page");
     expect(screen.getByRole("heading", { name: "Material" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Notes" })).toBeTruthy();

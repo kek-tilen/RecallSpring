@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { get } from "./api";
-import type { ArchivedView, AssistantsStatus, GradingSettings, BackupStatus, ChatImport, ChatImportSummary, CheatSheet, ConceptDetail, ConnectorSettings, Course, CourseOverview, CourseSummary, Dashboard, DeletedTarget, ExamReadiness, FocusSummary, Folder, Group, HistoryRow, Note, PlanRationale, QuizSummary, ReviewItem, WaitingAnswers, QuizView, SessionInfo, Source, StudyPreferences, StudySettings, TimelineTarget, UploadLimits, WeekReview } from "./types";
+import type { ArchivedView, AssistantsStatus, GradingSettings, BackupStatus, ChatImport, ChatImportSummary, CheatSheet, ConceptDetail, ConnectorSettings, Course, CourseFacts, CourseOverview, CourseSummary, Dashboard, DeletedTarget, ExamReadiness, FactsDue, FocusSummary, Folder, Group, HistoryRow, Note, PlanRationale, QuizSummary, ReviewItem, WaitingAnswers, QuizView, SessionInfo, Source, StudyPreferences, StudySettings, TimelineTarget, UploadLimits, WeekReview } from "./types";
 
 export const keys = {
   session: ["session"] as const,
@@ -122,3 +122,14 @@ export const LIBRARY_KEYS = [["sources"], ["source"], ["folders"], ["library"], 
 export function courseTitles(courses: Course[] | undefined): Record<string, string> {
   return Object.fromEntries((courses ?? []).map((c) => [c.id, c.title]));
 }
+
+/** Facts (ADR-015): per course, and what is due today on Review. */
+export const factKeys = {
+  all: ["facts"] as const,
+  course: (courseId: string) => ["facts", "course", courseId] as const,
+  round: (courseId: string) => ["facts", "round", courseId] as const,
+  due: ["facts", "due"] as const,
+};
+export const useCourseFacts = (courseId: string, enabled = true) =>
+  useQuery({ queryKey: factKeys.course(courseId), queryFn: () => get<CourseFacts>(`/courses/${courseId}/facts`), enabled: enabled && !!courseId });
+export const useFactsDue = () => useQuery({ queryKey: factKeys.due, queryFn: () => get<FactsDue>("/facts/due") });

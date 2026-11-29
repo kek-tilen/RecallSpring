@@ -19,6 +19,7 @@ import type { AttemptDetail, AttemptRow, ConceptRow, CourseOverview, ProfileTopi
 import { NewNoteButton, NoteList } from "./Notes";
 import { FolderBrowser } from "./Library";
 import { CourseResults } from "./Results";
+import { CourseFactsTab } from "./Facts";
 import { ConfirmProfile, Papers } from "./WhyPlan";
 
 // A course as drawn (UI direction, 2026-11-27): four tabs instead of six. Material and notes share one tab, the
@@ -26,6 +27,7 @@ import { ConfirmProfile, Papers } from "./WhyPlan";
 // settings. Older links (?tab=notes, simulations, answers) still land on the tab that holds them now.
 const TABS = [
   { id: "concepts", label: "Concepts" },
+  { id: "facts", label: "Facts" },
   { id: "materials", label: "Material & notes" },
   { id: "results", label: "Results" },
   { id: "targets", label: "Exams" },
@@ -122,6 +124,7 @@ export function CoursePage() {
                   <ConceptsTab o={o} />
                 </>
               )}
+              {tab === "facts" && <CourseFactsTab courseId={o.course.id} concepts={o.concepts} />}
               {tab === "targets" && !isInterest && <TargetsTab targets={o.targets} activeId={o.active_target_id} courseId={o.course.id} />}
               {tab === "materials" && (
                 <div className="course-mn">

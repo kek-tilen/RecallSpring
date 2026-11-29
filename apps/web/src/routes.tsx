@@ -22,6 +22,7 @@ import { CheatSheetPage } from "./pages/CheatSheet";
 import { ReadinessPage } from "./pages/Readiness";
 import { ReviewPage } from "./pages/Review";
 import { ReviewRunPage } from "./pages/ReviewRun";
+import { FactsRoundPage } from "./pages/Facts";
 import { SettingsPage } from "./pages/Settings";
 import { ResultsPage } from "./pages/Results";
 import { SimulationPage } from "./pages/Simulations";
@@ -74,6 +75,7 @@ export const router = createBrowserRouter([
           { path: "concepts/:conceptId", element: <ConceptPage /> },
           { path: "review", element: <ReviewPage /> },
           { path: "review/now/:courseId", element: <ReviewRunPage /> },
+          { path: "review/facts/:courseId", element: <FactsRoundPage /> },
           { path: "simulations", element: <ResultsPage /> },
           { path: "simulations/:quizId", element: <SimulationPage /> },
           { path: "library", element: <LibraryPage /> },

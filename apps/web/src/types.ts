@@ -1428,3 +1428,89 @@ export interface CheatSheet {
   counts: { concepts: number; points: number; notes: number; hidden: number; mistakes: number; without_lines: number };
   prompt: string;
 }
+
+// ---------------------------------------------------------------- facts (ADR-015, 2026-11-29)
+
+export interface FactsPace {
+  per_day: number;
+  base_per_day: number;
+  boost_until: string | null;
+  enough: boolean;
+  /** How many new a day would be enough before the next exam (a multiple of 5), when the pace is not. */
+  suggested: number | null;
+  until: string | null;
+  exam: { target_id: string; name: string; date: string } | null;
+}
+
+export interface FactsSummary {
+  course_id: string;
+  total: number;
+  recalled: number;
+  learning: number;
+  new: number;
+  due: number;
+  new_today: number;
+  minutes: number;
+  pace: FactsPace;
+}
+
+export type FactState = "new" | "learning" | "recalled";
+
+export interface Fact {
+  id: string;
+  course_id: string;
+  concept_id: string | null;
+  group: string | null;
+  prompt: string;
+  answer: string;
+  accepted: string[];
+  pair_id: string | null;
+  source_refs: string[];
+  sources: string[];
+  created_by: "learner" | "assistant";
+  state: FactState;
+  status: FactState | "due";
+  due_on: string | null;
+  due_reason: "new" | "fsrs" | "exam_cap" | "relearn" | null;
+  last_review_on: string | null;
+  deleted_at: string | null;
+}
+
+export interface CourseFacts {
+  summary: FactsSummary;
+  items: Fact[];
+}
+
+export interface FactRoundItem {
+  fact_id: string;
+  prompt: string;
+  new: boolean;
+  /** Only for a new fact: it is shown first, then asked. */
+  answer: string | null;
+  sources: string[];
+  numeric: boolean;
+}
+
+export interface FactRound {
+  course_id: string;
+  items: FactRoundItem[];
+  summary: FactsSummary;
+}
+
+export interface FactOutcome {
+  answer_id: string;
+  fact_id: string;
+  mode: "typed" | "shown";
+  result: "right" | "wrong" | "close" | null;
+  written: string;
+  answer: string;
+  accepted: string[];
+  decided: boolean;
+  passed: boolean | null;
+  counted: boolean;
+  next_due_on: string | null;
+}
+
+export interface FactsDue {
+  items: { course_id: string; due: number; new_today: number; minutes: number }[];
+}

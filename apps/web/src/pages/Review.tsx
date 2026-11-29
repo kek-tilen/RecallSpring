@@ -4,8 +4,9 @@ import { Link } from "react-router";
 import { get, request } from "../api";
 import { Async, Empty, ErrorNote, HeadLoading, PageHead } from "../components/ui";
 import { dateLabel, daysFromToday, nextDays, plural, relativeDay, shortDay, timeOnly } from "../format";
-import { courseTitles, keys, useCourses, useReviews } from "../queries";
-import type { CourseColor, OpenReviewRun, ReviewItem } from "../types";
+import { courseTitles, keys, useCourses, useFactsDue, useReviews } from "../queries";
+import type { CourseColor, FactsDue, OpenReviewRun, ReviewItem } from "../types";
+import { factsWords } from "./Facts";
 import { CourseDot } from "../components/organise";
 import { StudyIn } from "../components/StudyIn";
 import { WaitingForGrade } from "../components/WaitingForGrade";
@@ -281,10 +282,39 @@ function ContinueRun({ run }: { run: OpenReviewRun }) {
  * 2026-11-27 (UI direction): one group per course (its colour, "2 overdue · 4 today", Review in…), its concepts folded
  * below with Snooze; the next 14 days sit beside them.
  */
-function DueNow({ due, titles, colors }: { due: Map<string, ReviewItem[]>; titles: Record<string, string>; colors: Map<string, CourseColor | null> }) {
+type FactsToday = FactsDue["items"][number];
+
+/** Facts (ADR-015): one more line under a course's concepts, or the only line of a course with just facts due. */
+function FactsLine({ f }: { f: FactsToday }) {
+  return (
+    <div className="review-facts">
+      <span>
+        <b>Facts</b>
+        {factsWords(f).slice("Facts".length)}
+      </span>
+      <Link to={`/review/facts/${f.course_id}`} className="btn small">
+        Learn facts
+      </Link>
+    </div>
+  );
+}
+
+function DueNow({
+  due,
+  facts,
+  titles,
+  colors,
+}: {
+  due: Map<string, ReviewItem[]>;
+  facts: Map<string, FactsToday>;
+  titles: Record<string, string>;
+  colors: Map<string, CourseColor | null>;
+}) {
   const runs = new Map((useOpenReviewRuns().data?.items ?? []).map((r) => [r.course_id, r]));
   // a started review comes first; one whose concepts are no longer due (e.g. snoozed) is still listed to continue
   for (const courseId of runs.keys()) if (!due.has(courseId)) due = new Map([[courseId, []], ...due]);
+  // a course with only facts for today is listed too, after the others
+  for (const courseId of facts.keys()) if (!due.has(courseId)) due = new Map([...due, [courseId, []]]);
   const order = [...due.entries()].sort(([a], [b]) => Number(runs.has(b)) - Number(runs.has(a)));
   return (
     <section className="review-now" aria-labelledby="review-now-title">
@@ -298,14 +328,16 @@ function DueNow({ due, titles, colors }: { due: Map<string, ReviewItem[]>; title
           {order.map(([courseId, list]) => {
             const title = titles[courseId] ?? "Course";
             const run = runs.get(courseId);
+            const f = facts.get(courseId);
+            const concepts = list.length > 0 || !!run;
             return (
               <li key={courseId} className="review-course">
                 <div className="review-course-head">
                   <CourseDot color={colors.get(courseId)} />
                   <span className="review-course-name">{title}</span>
-                  <span className="muted small review-course-count">{dueWords(list)}</span>
+                  <span className="muted small review-course-count">{concepts ? dueWords(list) : "no concepts due"}</span>
                 </div>
-                <div className="review-course-actions">
+                {concepts && <div className="review-course-actions">
                   {run ? (
                     <ContinueRun run={run} />
                   ) : (
@@ -314,7 +346,7 @@ function DueNow({ due, titles, colors }: { due: Map<string, ReviewItem[]>; title
                     </Link>
                   )}
                   <StudyIn course={{ id: courseId, title }} review={{}} quiet />
-                </div>
+                </div>}
                 {list.length > 0 && <details className="review-fold">
                   <summary className="small muted">{plural(list.length, "concept")}</summary>
                   <ul className="list review-concepts">
@@ -323,6 +355,7 @@ function DueNow({ due, titles, colors }: { due: Map<string, ReviewItem[]>; title
                     ))}
                   </ul>
                 </details>}
+                {f && <FactsLine f={f} />}
               </li>
             );
           })}
@@ -331,6 +364,7 @@ function DueNow({ due, titles, colors }: { due: Map<string, ReviewItem[]>; title
       <p className="tiny muted">
         Review now asks the questions you saved before, here, from memory; Review in… has your assistant ask new ones. The
         next date follows the grade.
+        {facts.size > 0 && " Facts are things to learn by heart: you write the answer, it is checked here, no assistant needed."}
       </p>
     </section>
   );
@@ -338,6 +372,9 @@ function DueNow({ due, titles, colors }: { due: Map<string, ReviewItem[]>; title
 
 export function ReviewPage() {
   const q = useReviews();
+  const factsDue = useFactsDue();
+  const facts = new Map((factsDue.data?.items ?? []).map((f) => [f.course_id, f]));
+  const factCount = [...facts.values()].reduce((n, f) => n + f.due + f.new_today, 0);
   const courses = useCourses();
   const titles = courseTitles(courses.data);
   const colors = new Map((courses.data ?? []).map((c) => [c.id, c.color]));
@@ -353,12 +390,21 @@ export function ReviewPage() {
           const total = data.items.length - upcoming.length;
           return (
             <>
-              <PageHead title="Review" sub={total ? `${total} due` : "Nothing due now"} />
-              {data.items.length === 0 ? (
+              <PageHead
+                title="Review"
+                sub={
+                  total || factCount
+                    ? factCount
+                      ? `${[total ? plural(total, "concept") : "", plural(factCount, "fact")].filter(Boolean).join(" and ")} for today`
+                      : `${total} due`
+                    : "Nothing due now"
+                }
+              />
+              {data.items.length === 0 && facts.size === 0 ? (
                 <Empty title="You're caught up.">Continue a topic or browse your library.</Empty>
               ) : (
                 <div className="review-layout">
-                  <DueNow due={due} titles={titles} colors={colors} />
+                  <DueNow due={due} facts={facts} titles={titles} colors={colors} />
                   <section className="review-next" aria-labelledby="review-next-title">
                     <h2 id="review-next-title" className="review-h">
                       Next 14 days

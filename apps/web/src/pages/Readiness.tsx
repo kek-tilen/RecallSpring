@@ -5,6 +5,7 @@ import { Async, Card, Empty, HeadLoading, Meter, PageHead } from "../components/
 import { dateLabel, gradeLabel, plural } from "../format";
 import { useReadiness } from "../queries";
 import type { ExamReadiness, ReadinessConcept, ReadinessCounts, ReadinessState } from "../types";
+import { FactsExamCard } from "./Facts";
 import { WhyThisPlan } from "./WhyPlan";
 
 export const READINESS_ORDER: ReadinessState[] = ["not_studied", "weak", "not_practised", "developing", "solid"];
@@ -260,6 +261,7 @@ export function ReadinessPage() {
                       {t.scope_description && <p className="small muted pre">Scope: {t.scope_description}</p>}
                     </div>
                   </Card>
+                  <FactsExamCard courseId={t.course.id} targetId={t.id} />
                   <Card title="Next steps">
                     <ol className="small" style={{ margin: 0, paddingLeft: 20, display: "grid", gap: 6 }}>
                       {r.next_steps.map((step) => (
