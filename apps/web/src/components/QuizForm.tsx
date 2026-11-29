@@ -80,6 +80,15 @@ export function answerMark(item: Item, a: Answer | undefined): AnswerMark {
   return a.unsure ? "unsure" : "answered";
 }
 
+const isChoice = (item: Item) => item.type === "mcq" && Boolean(item.options);
+
+/** After a choice moves on, how long Mark as guess stays (mockup `simulation-answering-faster`, 2026-11-29). */
+export const GUESS_OFFER_MS = 6000;
+/** The pause after a choice before the next question opens, so you see what you chose. */
+export const MOVE_ON_MS = 600;
+
+type GuessOffer = { qid: string; position: number; option: string };
+
 /**
  * One at a time for the form, owned by the simulation page: the switch (shared with the submitted view) and the open
  * question in the address (?q=<number>, 0 for none; null lets the form open the first question without an answer).
@@ -223,6 +232,7 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
 
   function change(questionId: string, next: Answer) {
     if (!started && !open.isPending) open.mutate();
+    if (offer && offer.qid !== questionId) dropOffer();
     const updated = { ...latest.current, [questionId]: { ...latest.current[questionId], ...next } };
     dirty.current.add(questionId);
     latest.current = updated;
@@ -240,6 +250,8 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
     return a && (a.dont_know || a.option || (a.text ?? "").trim());
   }).length;
   const left = remaining(view.deadline, now);
+  const answeredText =
+    answered === view.items.length ? `All ${view.items.length} answered` : `${answered} of ${view.items.length} answered`;
 
   // One at a time while answering: rows with how each question is answered, one open, Previous and Next.
   const [onlyEmpty, setOnlyEmpty] = useState(false);
@@ -252,6 +264,87 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
   const firstToOpen = (shown.find((i) => markOf(i) === "empty") ?? shown[0])?.position;
   const openId = shown[at]?.question_id ?? null;
   const moved = useRef(false);
+  const oneRef = useRef(one);
+  oneRef.current = one;
+  const oneOnRef = useRef(oneOn);
+  oneOnRef.current = oneOn;
+
+  /*
+   * Answering faster (2026-11-29): a choice (or I don't know) opens the next question without an answer after a short
+   * pause; a written answer moves on with Next. A choice that moved on offers Mark as guess for a few seconds, right
+   * above the question that opened, and waits while it is pointed at or focused.
+   */
+  const moveOn = useRef<number | undefined>(undefined);
+  const [offer, setOffer] = useState<GuessOffer | null>(null);
+  const [offerPaused, setOfferPaused] = useState(false);
+  const offerClock = useRef<{ id?: number; left: number; since: number; hover: boolean; focus: boolean }>({
+    left: 0,
+    since: 0,
+    hover: false,
+    focus: false,
+  });
+  const dropOffer = () => {
+    window.clearTimeout(offerClock.current.id);
+    offerClock.current = { left: 0, since: 0, hover: false, focus: false };
+    setOffer(null);
+    setOfferPaused(false);
+  };
+  const runOffer = (ms: number) => {
+    window.clearTimeout(offerClock.current.id);
+    Object.assign(offerClock.current, { id: window.setTimeout(dropOffer, ms), left: ms, since: Date.now() });
+  };
+  const holdOffer = (what: "hover" | "focus", on: boolean) => {
+    const c = offerClock.current;
+    c[what] = on;
+    if (c.hover || c.focus) {
+      if (c.id === undefined) return;
+      window.clearTimeout(c.id);
+      c.id = undefined;
+      c.left = Math.max(1500, c.left - (Date.now() - c.since));
+      setOfferPaused(true);
+    } else if (c.id === undefined && c.left > 0) {
+      runOffer(c.left);
+      setOfferPaused(false);
+    }
+  };
+  useEffect(
+    () => () => {
+      window.clearTimeout(moveOn.current);
+      window.clearTimeout(offerClock.current.id);
+    },
+    [],
+  );
+  /** Answer a question, and in One at a time open the next one without an answer (after this one, then from the top). */
+  function answerAndMoveOn(item: Item, next: Answer) {
+    change(item.question_id, next);
+    if (!oneOn) return;
+    window.clearTimeout(moveOn.current);
+    moveOn.current = window.setTimeout(() => {
+      moveOn.current = undefined;
+      if (!oneOnRef.current) return;
+      const now = latest.current;
+      const k = view.items.findIndex((i) => i.question_id === item.question_id);
+      const after = [...view.items.slice(k + 1), ...view.items.slice(0, k)];
+      const target = after.find((i) => answerMark(i, now[i.question_id]) === "empty");
+      const a = now[item.question_id];
+      if (isChoice(item) && a?.option && !a.dont_know && !a.guessing) {
+        setOffer({ qid: item.question_id, position: item.position, option: a.option });
+        setOfferPaused(false);
+        runOffer(GUESS_OFFER_MS);
+      }
+      if (target) {
+        moved.current = true;
+        oneRef.current?.setQ(String(target.position));
+      }
+    }, MOVE_ON_MS);
+  }
+  const markGuess = () => {
+    if (!offer) return;
+    change(offer.qid, { guessing: true });
+    dropOffer();
+    if (openId) document.getElementById(`q-${openId}`)?.focus();
+  };
+
   useEffect(() => {
     if (oneOn && q === null && firstToOpen !== undefined) one?.setQ(String(firstToOpen));
     // `one` is a new object on every render, so it stays out of the dependencies.
@@ -264,9 +357,30 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
   }, [openId]);
   const go = (item: Item | null | undefined) => {
     if (item === undefined) return;
+    window.clearTimeout(moveOn.current);
+    moveOn.current = undefined;
+    if (offer) dropOffer();
     moved.current = true;
     one?.setQ(item ? String(item.position) : "0");
   };
+
+  // On a computer, ← and → move between questions (not in a text box: there they move the cursor). ↑ ↓ keep choosing.
+  const step = useRef<(d: 1 | -1) => void>(() => undefined);
+  step.current = (d) => go(at < 0 ? (d > 0 ? shown[0] : undefined) : shown[at + d]);
+  useEffect(() => {
+    if (!oneOn) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.defaultPrevented) return;
+      const t = e.target instanceof HTMLElement ? e.target : null;
+      if (t?.closest("textarea, select, [contenteditable='true'], dialog, [role='dialog']")) return;
+      if (t instanceof HTMLInputElement && t.type !== "radio" && t.type !== "checkbox") return;
+      e.preventDefault(); // a radio would otherwise change the answer
+      step.current(e.key === "ArrowRight" ? 1 : -1);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [oneOn]);
 
   if (needsStart) {
     return (
@@ -286,15 +400,23 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
     );
   }
 
-  function question(item: Item) {
+  function question(item: Item, mark?: AnswerMark) {
     const a = answers[item.question_id] ?? {};
     return (
       <div key={item.question_id} className="quiz-q" data-question-id={item.question_id}>
-        <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
+        <div className="row quiz-q-head" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
           <strong id={`q-${item.question_id}`} tabIndex={oneOn ? -1 : undefined}>
             {item.position}. <MathText text={item.prompt} />
           </strong>
-          <span className="small muted nowrap">{plural(item.points, "point")}</span>
+          {mark ? (
+            // One at a time: the open question is one card, with how it is answered in its heading.
+            <span className="row nowrap" style={{ gap: 8 }}>
+              <span className={`answer-mark ${mark}`}>{MARK_LABEL[mark]}</span>
+              <span className="tiny muted">{item.points} pt</span>
+            </span>
+          ) : (
+            <span className="small muted nowrap">{plural(item.points, "point")}</span>
+          )}
         </div>
         {item.type === "mcq" && item.options ? (
           <fieldset aria-labelledby={`q-${item.question_id}`}>
@@ -304,7 +426,7 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
                   type="radio"
                   name={item.question_id}
                   checked={a.option === o.key && !a.dont_know}
-                  onChange={() => change(item.question_id, { option: o.key, dont_know: false })}
+                  onChange={() => answerAndMoveOn(item, { option: o.key, dont_know: false })}
                 />
                 <span>
                   <strong>{o.key}</strong> <MathText text={o.text} />
@@ -342,7 +464,7 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
                 type="checkbox"
                 checked={Boolean(a.dont_know)}
                 onChange={(e) =>
-                  change(item.question_id, {
+                  (e.target.checked ? answerAndMoveOn : (it: Item, n: Answer) => change(it.question_id, n))(item, {
                     dont_know: e.target.checked,
                     ...(e.target.checked ? { option: null, guessing: false, unsure: false } : {}),
                   })
@@ -367,6 +489,42 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
       </div>
     );
   }
+
+  // Where Mark as guess shows: right above the question that opened, or under the one answered when nothing opened.
+  const offerAt = offer ? shown.findIndex((i) => i.question_id === offer.qid) : -1;
+  const offerPlace: "inline" | "above" | "top" | "below" | null =
+    !offer || !oneOn
+      ? null
+      : openId === offer.qid
+        ? "below"
+        : at < 0
+          ? null
+          : offerAt >= 0 && offerAt === at - 1
+            ? "inline"
+            : offerAt >= 0
+              ? "above"
+              : "top";
+  const offerHold = {
+    onPointerEnter: () => holdOffer("hover", true),
+    onPointerLeave: () => holdOffer("hover", false),
+    onFocus: () => holdOffer("focus", true),
+    onBlur: () => holdOffer("focus", false),
+  };
+  const guessButton = offer && (
+    <button type="button" className="guess-offer-btn" onClick={markGuess} aria-label={`Mark question ${offer.position} as a guess`}>
+      Mark as guess
+    </button>
+  );
+  const guessStrip = (where: "above" | "top" | "below") =>
+    offer && (
+      <div className={`guess-offer guess-strip ${where}${offerPaused ? " paused" : ""}`} {...offerHold}>
+        <span>
+          {offer.position}: {offer.option} saved
+        </span>
+        {guessButton}
+        <span className="guess-time" aria-hidden="true" />
+      </div>
+    );
 
   return (
     <form
@@ -401,17 +559,13 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
             {shown.map((i, k) => {
               const isOpen = k === at;
               const m = markOf(i);
-              return (
-                <li key={i.question_id} className={isOpen ? "open" : undefined}>
-                  <button type="button" className="sim-row" aria-expanded={isOpen} onClick={() => go(isOpen ? null : i)}>
-                    <span className="sim-row-n">{i.position}.</span>
-                    <span className="sim-row-q">{i.prompt}</span>
-                    <span className={`answer-mark ${m}`}>{MARK_LABEL[m]}</span>
-                    <span className="tiny muted sim-row-p">{i.points} pt</span>
-                  </button>
-                  {isOpen && (
+              if (isOpen) {
+                return (
+                  <li key={i.question_id} className="open">
+                    {offerPlace === "above" && guessStrip("above")}
                     <div className="sim-open">
-                      {question(i)}
+                      {offerPlace === "top" && guessStrip("top")}
+                      {question(i, m)}
                       <div className="sim-nav qf-nav-inline">
                         <button type="button" className="btn small" disabled={k === 0} onClick={() => go(shown[k - 1])}>
                           ‹ Previous
@@ -428,60 +582,72 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
                           Next ›
                         </button>
                       </div>
+                      {!isChoice(i) && k < shown.length - 1 && (
+                        // On a phone a written answer moves on with one wide Next (a choice moves on by itself).
+                        <button type="button" className="btn primary qf-next-wide" onClick={() => go(shown[k + 1])}>
+                          Next ›
+                        </button>
+                      )}
                     </div>
-                  )}
+                    {offerPlace === "below" && guessStrip("below")}
+                  </li>
+                );
+              }
+              if (offerPlace === "inline" && offer?.qid === i.question_id) {
+                return (
+                  <li key={i.question_id}>
+                    <div className={`sim-row sim-row-offer guess-offer${offerPaused ? " paused" : ""}`} {...offerHold}>
+                      <button type="button" className="sim-row-hit" aria-expanded={false} onClick={() => go(i)}>
+                        <span className="sim-row-n">{i.position}.</span>
+                        <span className="sim-row-q">{i.prompt}</span>
+                      </button>
+                      <span className="guess-offer-pair">
+                        <span className="guess-offer-what">{offer.option}</span>
+                        {guessButton}
+                      </span>
+                      <span className="tiny muted sim-row-p">{i.points} pt</span>
+                      <span className="guess-time" aria-hidden="true" />
+                    </div>
+                  </li>
+                );
+              }
+              return (
+                <li key={i.question_id}>
+                  <button type="button" className="sim-row" aria-expanded={false} onClick={() => go(i)}>
+                    <span className="sim-row-n">{i.position}.</span>
+                    <span className="sim-row-q">{i.prompt}</span>
+                    <span className={`answer-mark ${m}`}>{MARK_LABEL[m]}</span>
+                    <span className="tiny muted sim-row-p">{i.points} pt</span>
+                  </button>
                 </li>
               );
             })}
           </ul>
         </div>
       ) : (
-        view.items.map(question)
+        view.items.map((i) => question(i))
       )}
+      <span className="sr-only" role="status" aria-live="polite">
+        {offer ? `Question ${offer.position} saved: ${offer.option}. Mark as guess is there for a few seconds.` : ""}
+      </span>
       <div className={oneOn ? "sticky-bar qf-one" : "sticky-bar"}>
-        {oneOn && (
-          <button
-            type="button"
-            className="btn small qf-nav-bar"
-            aria-label="Previous question"
-            disabled={at <= 0}
-            onClick={() => go(shown[at - 1])}
-          >
-            ‹
-          </button>
-        )}
         <span className="small" role="status" aria-live="polite">
           <span className="qf-status-long">
-            {answered} of {view.items.length} answered ·{" "}
+            {answeredText} ·{" "}
             {draft.isPending ? "Saving…" : saved ? "Draft saved" : answered ? "Unsaved changes" : "Nothing answered yet"}
             {left && <strong style={{ marginLeft: 8 }}>{left}</strong>}
           </span>
           {oneOn && (
-            // On a phone the bar also holds Previous and Next, so it says the same in fewer words.
-            <span className="qf-nav-bar qf-status-short">
-              {at >= 0 && (
-                <span className="qf-line">
-                  {at + 1} of {shown.length}
-                </span>
-              )}
+            // On a phone the same in fewer words, on two lines next to Submit.
+            <span className="qf-status-short">
+              <span className="qf-line">{answeredText}</span>
               <span className="qf-line">
-                {answered} answered · {draft.isPending ? "Saving…" : saved ? "Saved" : answered ? "Not saved" : "Nothing yet"}
+                {draft.isPending ? "Saving…" : saved ? "Saved" : answered ? "Not saved" : "Nothing yet"}
+                {left && ` · ${left}`}
               </span>
-              {left && <strong className="qf-line">{left}</strong>}
             </span>
           )}
         </span>
-        {oneOn && (
-          <button
-            type="button"
-            className="btn small qf-nav-bar"
-            aria-label="Next question"
-            disabled={at < 0 || at >= shown.length - 1}
-            onClick={() => go(shown[at + 1])}
-          >
-            ›
-          </button>
-        )}
         <button type="submit" className="btn primary" disabled={submit.isPending}>
           Submit<span className="qf-long"> simulation</span>
         </button>

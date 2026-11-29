@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SimulationPage } from "./pages/Simulations";
@@ -209,6 +209,9 @@ function showForm(path = "/simulations/s2") {
   );
 }
 
+/** The open question's card, found by its heading. */
+const card = (n: number) => document.getElementById(`q-a${n}`)?.closest(".sim-open") as HTMLElement;
+
 const rowOf = (list: HTMLElement, n: number) =>
   within(list)
     .getAllByRole("button")
@@ -225,7 +228,7 @@ describe("Answering one at a time", () => {
     expect(screen.queryByRole("checkbox", { name: "Show only questions without an answer" })).toBeNull();
   });
 
-  it("marks each row, opens the first question without an answer, moves with Previous and Next", async () => {
+  it("marks each row, opens the first question without an answer as one card, moves with Previous and Next", async () => {
     showForm();
     fireEvent.click(await screen.findByRole("switch", { name: "One at a time" }));
     expect(localStorage.getItem("rs.simOneAtATime")).toBe("1");
@@ -234,26 +237,137 @@ describe("Answering one at a time", () => {
     expect(rowOf(list, 2).textContent).toContain("Guess");
     expect(rowOf(list, 3).textContent).toContain("I don't know");
     expect(rowOf(list, 4).textContent).toContain("Unsure");
-    expect(rowOf(list, 5).textContent).toContain("Not answered");
     await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("?q=5"));
-    expect(rowOf(list, 5).getAttribute("aria-expanded")).toBe("true");
+    // the open question is one card: no row repeats its text, its heading says how it is answered
+    expect(rowOf(list, 5)).toBeUndefined();
+    expect(list.textContent?.split("Which port 5?")).toHaveLength(2);
+    expect(card(5).textContent).toContain("Not answered");
     expect(within(list).getByText("5 of 6")).toBeTruthy();
-
-    // answering changes the mark at once
-    fireEvent.click(screen.getByLabelText(/Port 52/));
-    expect(rowOf(list, 5).textContent).toContain("Answered");
 
     fireEvent.click(screen.getByRole("button", { name: "Next ›" }));
     await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("?q=6"));
     await waitFor(() => expect(document.activeElement?.id).toBe("q-a6"));
-    expect((screen.getByRole("button", { name: "Next ›" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: "Next question" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(rowOf(list, 5).textContent).toContain("Not answered");
+    expect((screen.getAllByRole("button", { name: "Next ›" })[0] as HTMLButtonElement).disabled).toBe(true);
+    // the bar under the thumb has no Previous and Next any more
+    expect(screen.queryByRole("button", { name: "Next question" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Previous question" })).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Previous question" }));
+    fireEvent.click(screen.getByRole("button", { name: "‹ Previous" }));
     await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("?q=5"));
   });
 
-  it("filter: only questions without an answer; the one you answer stays until you move on", async () => {
+  it("a choice opens the next question without an answer; the row above offers Mark as guess", async () => {
+    localStorage.setItem("rs.simOneAtATime", "1");
+    showForm();
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("?q=5"));
+    fireEvent.click(screen.getByLabelText(/Port 52/));
+    expect(card(5).textContent).toContain("Answered");
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("?q=6"));
+    const list = screen.getByRole("list", { name: "Questions" });
+    const offered = screen.getByRole("button", { name: "Mark question 5 as a guess" });
+    expect(offered.closest(".sim-row-offer")?.textContent).toContain("Which port 5?");
+    expect(screen.getByText(/Question 5 saved: B\./)).toBeTruthy();
+
+    fireEvent.click(offered);
+    expect(screen.queryByRole("button", { name: "Mark question 5 as a guess" })).toBeNull();
+    expect(rowOf(list, 5).textContent).toContain("Guess");
+    expect(screen.getByTestId("where").textContent).toBe("?q=6");
+  });
+
+  it("Mark as guess goes after a few seconds, waits while pointed at, and goes when the next question is answered", async () => {
+    localStorage.setItem("rs.simOneAtATime", "1");
+    showForm();
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("?q=5"));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      fireEvent.click(screen.getByLabelText(/Port 51/));
+      await act(() => vi.advanceTimersByTimeAsync(700));
+      const offered = screen.getByRole("button", { name: "Mark question 5 as a guess" });
+      fireEvent.pointerEnter(offered.closest(".guess-offer")!);
+      await act(() => vi.advanceTimersByTimeAsync(10000));
+      expect(screen.getByRole("button", { name: "Mark question 5 as a guess" })).toBeTruthy();
+      fireEvent.pointerLeave(offered.closest(".guess-offer")!);
+      await act(() => vi.advanceTimersByTimeAsync(7000));
+      expect(screen.queryByRole("button", { name: "Mark question 5 as a guess" })).toBeNull();
+      expect(screen.getByTestId("where").textContent).toBe("?q=6");
+
+      // answering the next question takes it away at once
+      fireEvent.click(screen.getByRole("button", { name: "‹ Previous" }));
+      await act(() => vi.advanceTimersByTimeAsync(10));
+      fireEvent.click(screen.getByLabelText(/Port 52/));
+      await act(() => vi.advanceTimersByTimeAsync(700));
+      expect(screen.getByRole("button", { name: "Mark question 5 as a guess" })).toBeTruthy();
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: "UDP 53" } });
+      expect(screen.queryByRole("button", { name: "Mark question 5 as a guess" })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("skipping questions that have answers: Mark as guess right above the question that opened, naming the one answered", async () => {
+    localStorage.setItem("rs.simOneAtATime", "1");
+    showForm("/simulations/s2?q=1");
+    await waitFor(() => expect(card(1)).toBeTruthy());
+    fireEvent.click(screen.getByLabelText(/Port 12/));
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("?q=5"));
+    const strip = screen.getByRole("button", { name: "Mark question 1 as a guess" }).closest(".guess-strip")!;
+    expect(strip.textContent).toContain("1: B saved");
+    // between row 4 and the card of question 5
+    expect(strip.nextElementSibling?.classList.contains("sim-open")).toBe(true);
+  });
+
+  it("an open answer and I don't know: I don't know moves on, a written answer waits for Next", async () => {
+    localStorage.setItem("rs.simOneAtATime", "1");
+    showForm("/simulations/s2?q=6");
+    await waitFor(() => expect(card(6)).toBeTruthy());
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "UDP 53" } });
+    await new Promise((r) => setTimeout(r, 700));
+    expect(screen.getByTestId("where").textContent).toBe("?q=6");
+    fireEvent.click(screen.getByRole("button", { name: "‹ Previous" }));
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("?q=5"));
+    fireEvent.click(screen.getByRole("checkbox", { name: "I don't know" }));
+    // nothing is left without an answer: it stays, no Mark as guess for I don't know, and the bar says so
+    await new Promise((r) => setTimeout(r, 700));
+    expect(screen.getByTestId("where").textContent).toBe("?q=5");
+    expect(screen.queryByRole("button", { name: /as a guess/ })).toBeNull();
+    expect(screen.getAllByText("All 6 answered").length).toBeGreaterThan(0);
+  });
+
+  it("the last one without an answer: Mark as guess under it", async () => {
+    localStorage.setItem("rs.simOneAtATime", "1");
+    showForm("/simulations/s2?q=6");
+    await waitFor(() => expect(card(6)).toBeTruthy());
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "UDP 53" } });
+    fireEvent.click(screen.getByRole("button", { name: "‹ Previous" }));
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("?q=5"));
+    fireEvent.click(screen.getByLabelText(/Port 51/));
+    const strip = (await screen.findByRole("button", { name: "Mark question 5 as a guess" })).closest(".guess-strip")!;
+    expect(strip.classList.contains("below")).toBe(true);
+    expect(strip.previousElementSibling?.classList.contains("sim-open")).toBe(true);
+    expect(screen.getByTestId("where").textContent).toBe("?q=5");
+  });
+
+  it("arrow keys: ← and → move between questions, not while writing", async () => {
+    localStorage.setItem("rs.simOneAtATime", "1");
+    showForm();
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("?q=5"));
+    fireEvent.keyDown(document.body, { key: "ArrowRight" });
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("?q=6"));
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "ArrowLeft" });
+    expect(screen.getByTestId("where").textContent).toBe("?q=6");
+    fireEvent.keyDown(document.body, { key: "ArrowLeft", altKey: true });
+    expect(screen.getByTestId("where").textContent).toBe("?q=6");
+    fireEvent.keyDown(document.body, { key: "ArrowLeft" });
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("?q=5"));
+    // on an option, → moves on instead of changing the answer
+    fireEvent.keyDown(screen.getByLabelText(/Port 51/), { key: "ArrowRight" });
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("?q=6"));
+    fireEvent.keyDown(document.body, { key: "ArrowUp" });
+    expect(screen.getByTestId("where").textContent).toBe("?q=6");
+  });
+
+  it("filter: only questions without an answer; Mark as guess at the top of the next one", async () => {
     localStorage.setItem("rs.simOneAtATime", "1");
     showForm();
     const filter = await screen.findByRole("checkbox", { name: "Show only questions without an answer" });
@@ -264,11 +378,13 @@ describe("Answering one at a time", () => {
     expect(within(list).queryByText("Which port 1?")).toBeNull();
 
     fireEvent.click(screen.getByLabelText(/Port 51/));
-    expect(rowOf(list, 5).textContent).toContain("Answered");
-    fireEvent.click(screen.getByRole("button", { name: "Next ›" }));
+    expect(card(5).textContent).toContain("Answered");
     await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("?q=6"));
     expect(within(list).queryByText("Which port 5?")).toBeNull();
     expect(within(list).getByText("1 of 1")).toBeTruthy();
+    const strip = screen.getByRole("button", { name: "Mark question 5 as a guess" }).closest(".guess-strip")!;
+    expect(strip.classList.contains("top")).toBe(true);
+    expect(strip.textContent).toContain("5: A saved");
   });
 });
 
