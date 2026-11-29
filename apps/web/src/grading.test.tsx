@@ -122,7 +122,9 @@ describe("Settings › Grading in the app", () => {
     fireEvent.change(screen.getByLabelText("Model"), { target: { value: "llama-3" } });
     fireEvent.change(screen.getByLabelText(/API key/), { target: { value: "k" } });
     fireEvent.click(screen.getByRole("button", { name: "Test and save" }));
-    expect(await screen.findByText(/Enter its price per million tokens/)).toBeTruthy();
+    const note = await screen.findByText(/Enter its price per million tokens/);
+    expect(note.className).toContain("warn"); // a note, not an error: the key works
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByLabelText("Input price per million tokens")).toBeTruthy();
   });
 

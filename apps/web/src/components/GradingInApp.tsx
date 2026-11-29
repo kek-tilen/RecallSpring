@@ -160,7 +160,14 @@ function SetupForm({ g, onDone }: { g: GradingSettings; onDone: () => void }) {
         Sent to {label} with each answer: the question, your answer and the excerpts from your material it is based on. Nothing
         else.
       </p>
-      {save.error && <ErrorNote error={save.error} />}
+      {save.error instanceof ApiError && save.error.code === "grading_price_missing" ? (
+        // Not an error: the key works, only the price is unknown.
+        <p className="notice warn small" role="status" style={{ margin: 0 }}>
+          {save.error.message}
+        </p>
+      ) : (
+        save.error && <ErrorNote error={save.error} />
+      )}
       <div className="row" style={{ gap: 8 }}>
         <button type="submit" className="btn small primary" disabled={!ready || save.isPending}>
           {save.isPending ? "Testing…" : "Test and save"}
