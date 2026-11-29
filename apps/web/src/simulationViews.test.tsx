@@ -271,3 +271,84 @@ describe("Answering one at a time", () => {
     expect(within(list).getByText("1 of 1")).toBeTruthy();
   });
 });
+
+// Drafts are never lost (2026-11-29): a page opened from an older copy shows the saved answers, leaving saves at once,
+// and a save over a newer draft takes the saved answers and keeps only what was changed here.
+
+describe("Simulation drafts", () => {
+  const draftCalls = (fetch: ReturnType<typeof vi.spyOn>) =>
+    fetch.mock.calls.filter(([u]: [unknown]) => String(u).includes("/quizzes/s2/draft"));
+
+  function mount(fresh: QuizView, onDraft?: (body: Record<string, unknown>, n: number) => Response) {
+    let n = 0;
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : (input as Request).url;
+      if (url.includes("/quizzes/s2/draft")) {
+        n += 1;
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return onDraft ? onDraft(body, n) : json({ saved_at: "2026-11-29T14:00:00Z", revision: (fresh.draft_revision ?? 0) + n });
+      }
+      if (url.includes("/quizzes/s2")) return json(fresh);
+      if (url.includes("/auth/session")) return json({ user: { assistant: "codex" } });
+      if (url.includes("/settings/assistants")) return json({ items: [], in_use: "codex", chosen: "codex" });
+      return json([]);
+    });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    // the copy this browser kept from an earlier visit: nothing answered yet
+    qc.setQueryData(["quiz", "s2"], { ...OPEN_QUIZ, draft: {}, draft_revision: 0 });
+    const view = render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={["/simulations/s2"]}>
+          <Routes>
+            <Route path="/simulations/:quizId" element={<SimulationPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    return { fetch, view };
+  }
+
+  it("shows the answers saved since, not the older copy", async () => {
+    mount({ ...OPEN_QUIZ, draft_revision: 4 } as QuizView);
+    await waitFor(() => expect((screen.getByLabelText(/Port 11/) as HTMLInputElement).checked).toBe(true));
+    expect(screen.getByText(/4 of 6 answered/)).toBeTruthy();
+  });
+
+  it("saves at once when you leave the page", async () => {
+    const { fetch, view } = mount({ ...OPEN_QUIZ, draft_revision: 4 } as QuizView);
+    await waitFor(() => expect((screen.getByLabelText(/Port 11/) as HTMLInputElement).checked).toBe(true));
+    fireEvent.click(screen.getByLabelText(/Port 52/));
+    view.unmount();
+    const calls = draftCalls(fetch);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]![1]?.keepalive).toBe(true);
+    const body = JSON.parse(String(calls[0]![1]?.body));
+    expect(body.base_revision).toBe(4);
+    expect(body.answers.find((a: { question_id: string }) => a.question_id === "a5")).toMatchObject({ option: "B" });
+    expect(body.answers.find((a: { question_id: string }) => a.question_id === "a1")).toMatchObject({ option: "A" });
+  });
+
+  it("a save over a newer draft keeps both: what is saved and what was changed here", async () => {
+    const { fetch } = mount({ ...OPEN_QUIZ, draft_revision: 4 } as QuizView, (body, n) =>
+      n === 1
+        ? new Response(
+            JSON.stringify({
+              code: "draft_changed",
+              message: "Your answers were saved from somewhere else in the meantime.",
+              details: { revision: 7, draft: { ...OPEN_QUIZ.draft, a6: { text: "Saved from the assistant's form." } } },
+            }),
+            { status: 409, headers: { "Content-Type": "application/json" } },
+          )
+        : json({ saved_at: "2026-11-29T14:00:00Z", revision: Number(body.base_revision) + 1 }),
+    );
+    await waitFor(() => expect((screen.getByLabelText(/Port 11/) as HTMLInputElement).checked).toBe(true));
+    fireEvent.click(screen.getByLabelText(/Port 52/));
+    await waitFor(() => expect(draftCalls(fetch)).toHaveLength(2), { timeout: 4000 });
+    const retry = JSON.parse(String(draftCalls(fetch)[1]![1]?.body));
+    expect(retry.base_revision).toBe(7);
+    const ids = retry.answers.map((a: { question_id: string; option?: string; text?: string }) => a.question_id);
+    expect(ids).toEqual(expect.arrayContaining(["a1", "a5", "a6"]));
+    expect(screen.getByDisplayValue("Saved from the assistant's form.")).toBeTruthy();
+    expect(screen.queryByText(/saved from somewhere else/)).toBeNull();
+  });
+});

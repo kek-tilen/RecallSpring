@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { newKey, request } from "../api";
+import { ApiError, newKey, request } from "../api";
 import { AnswerClock, questionOfTarget, watchActivity } from "../answerClock";
 import { UNSURE_HINT, plural } from "../format";
 import type { QuizView } from "../types";
@@ -101,6 +101,15 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
   const [now, setNow] = useState(() => Date.now());
   const timer = useRef<number | undefined>(undefined);
   const submitKey = useRef(newKey());
+  /*
+   * Drafts (2026-11-29): a page may open from an older copy of the simulation, and the assistant's form or another
+   * tab saves to the same draft. Each save names the revision it was built on; the server refuses a save over a newer
+   * draft, and the form then takes the saved answers and keeps only what was changed here and not saved yet.
+   */
+  const revision = useRef<number | null>(quiz.draft_revision ?? null);
+  const dirty = useRef(new Set<string>());
+  const latest = useRef(answers);
+  latest.current = answers;
   const [clock] = useState(
     () => new AnswerClock(Object.fromEntries(Object.entries(quiz.draft ?? {}).map(([id, a]) => [id, (a as Answer).answer_seconds]))),
   );
@@ -111,17 +120,50 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
     mutationFn: () => request<QuizView>(`/quizzes/${quiz.quiz_id}/open`, { method: "POST" }),
     onSuccess: (form) => {
       setView(form);
-      if (form.draft) setAnswers((a) => ({ ...form.draft, ...a }));
+      if (form.draft_revision !== undefined && (revision.current === null || form.draft_revision > revision.current)) {
+        adopt(form.draft ?? {}, form.draft_revision);
+      }
     },
   });
+  const saveDraft = async ({ current, keepalive }: { current: Record<string, Answer>; keepalive?: boolean }) => {
+    const r = await request<{ saved_at: string; revision: number }>(`/quizzes/${quiz.quiz_id}/draft`, {
+      method: "POST",
+      json: { answers: withTime(current, clock), base_revision: revision.current ?? undefined },
+      keepalive,
+    });
+    revision.current = r.revision;
+    // What was sent is saved; a question changed again since stays to be saved.
+    for (const id of [...dirty.current]) if (latest.current[id] === current[id]) dirty.current.delete(id);
+    // The copy a page opens from has these answers too.
+    qc.setQueryData<QuizView>(["quiz", quiz.quiz_id], (old) =>
+      old ? { ...old, draft: current, draft_saved_at: r.saved_at, draft_revision: r.revision } : old,
+    );
+    return r;
+  };
+  /** The saved draft, with what was changed here and not saved yet on top. */
+  const adopt = (server: Record<string, Answer>, rev: number | null) => {
+    const merged: Record<string, Answer> = { ...server };
+    for (const id of dirty.current) {
+      const mine = latest.current[id];
+      if (mine) merged[id] = mine;
+    }
+    revision.current = rev;
+    latest.current = merged;
+    setAnswers(merged);
+    return merged;
+  };
   const draft = useMutation({
-    mutationFn: (current: Record<string, Answer>) =>
-      request<{ saved_at: string }>(`/quizzes/${quiz.quiz_id}/draft`, {
-        method: "POST",
-        json: { answers: withTime(current, clock) },
-      }),
+    mutationFn: saveDraft,
     onSuccess: (r) => setSaved(r.saved_at),
+    onError: (e) => {
+      if (!(e instanceof ApiError) || e.code !== "draft_changed") return;
+      const d = (e.details ?? {}) as { draft?: Record<string, Answer>; revision?: number };
+      const merged = adopt(d.draft ?? {}, d.revision ?? null);
+      if (dirty.current.size) draft.mutate({ current: merged });
+    },
   });
+  const sendRef = useRef(saveDraft);
+  sendRef.current = saveDraft;
   const submit = useMutation({
     mutationFn: () =>
       request<QuizView>(`/quizzes/${quiz.quiz_id}/submit`, {
@@ -132,6 +174,10 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
           answers: withTime(answers, clock),
         },
       }),
+    onMutate: () => {
+      window.clearTimeout(timer.current);
+      timer.current = undefined;
+    },
     onSuccess: (result) => {
       window.clearTimeout(timer.current);
       qc.setQueryData(["quiz", quiz.quiz_id], result);
@@ -148,16 +194,45 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
     const id = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, [view.deadline]);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  // A newer draft arrived (the page opened from an older copy, or it was saved elsewhere): show its answers.
+  useEffect(() => {
+    const rev = quiz.draft_revision;
+    if (rev === undefined || (revision.current !== null && rev <= revision.current)) return;
+    adopt(quiz.draft ?? {}, rev);
+  }, [quiz.draft_revision]);
+  // Leaving the page, closing the tab or switching apps on a phone saves what is not saved yet, right away.
+  useEffect(() => {
+    const flush = () => {
+      if (timer.current === undefined) return;
+      window.clearTimeout(timer.current);
+      timer.current = undefined;
+      void sendRef.current({ current: latest.current, keepalive: true }).catch(() => undefined);
+    };
+    const hidden = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    document.addEventListener("visibilitychange", hidden);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      document.removeEventListener("visibilitychange", hidden);
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, []);
   useEffect(() => watchActivity(clock, document, questionOfTarget), [clock]);
 
   function change(questionId: string, next: Answer) {
     if (!started && !open.isPending) open.mutate();
-    const updated = { ...answers, [questionId]: { ...answers[questionId], ...next } };
+    const updated = { ...latest.current, [questionId]: { ...latest.current[questionId], ...next } };
+    dirty.current.add(questionId);
+    latest.current = updated;
     setAnswers(updated);
     setSaved(null);
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => draft.mutate(updated), 1200);
+    timer.current = window.setTimeout(() => {
+      timer.current = undefined;
+      draft.mutate({ current: latest.current });
+    }, 1200);
   }
 
   const answered = view.items.filter((i) => {
@@ -411,7 +486,7 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
           Submit<span className="qf-long"> simulation</span>
         </button>
       </div>
-      {draft.error && <ErrorNote error={draft.error} />}
+      {draft.error && !(draft.error instanceof ApiError && draft.error.code === "draft_changed") && <ErrorNote error={draft.error} />}
       <Confirm
         open={confirm}
         title="Submit the simulation?"

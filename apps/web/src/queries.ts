@@ -75,7 +75,9 @@ export const useConcept = (id: string) =>
   useQuery({ queryKey: keys.concept(id), queryFn: () => get<ConceptDetail>(`/concepts/${id}/detail`) });
 export const useQuizzes = (courseId?: string) =>
   useQuery({ queryKey: keys.quizzes(courseId), queryFn: () => get<QuizSummary[]>("/quizzes", { course_id: courseId }) });
-export const useQuiz = (id: string) => useQuery({ queryKey: keys.quiz(id), queryFn: () => get<QuizView>(`/quizzes/${id}`) });
+// Always asked again when a page opens: a draft may have been saved since (2026-11-29).
+export const useQuiz = (id: string) =>
+  useQuery({ queryKey: keys.quiz(id), queryFn: () => get<QuizView>(`/quizzes/${id}`), refetchOnMount: "always" });
 export const useSources = (courseId?: string, withArchived = false) =>
   useQuery({
     queryKey: keys.sources(courseId, withArchived),

@@ -1132,6 +1132,10 @@ class QuizAnswer(BaseModel):
 
 class QuizDraftIn(BaseModel):
     answers: list[QuizAnswer] = Field(default_factory=list, max_length=30)
+    # The draft revision this draft was built on (2026-11-29). When it is given and the saved draft has changed
+    # since (another tab, the assistant's form, a page shown from an older copy), the save is refused with
+    # 409 draft_changed and the current draft, so a client never overwrites answers it has not seen.
+    base_revision: int | None = Field(default=None, ge=0)
 
 
 class QuizSubmitIn(BaseModel):

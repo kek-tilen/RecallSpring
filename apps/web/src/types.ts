@@ -518,6 +518,7 @@ export interface QuizView {
   deadline?: string | null;
   draft?: Record<string, { option?: string | null; text?: string | null; dont_know?: boolean; guessing?: boolean; unsure?: boolean }>;
   draft_saved_at?: string | null;
+  draft_revision?: number;
   course_id: string;
   title: string;
   status: "open" | "submitted";

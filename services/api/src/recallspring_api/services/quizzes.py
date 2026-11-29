@@ -170,6 +170,7 @@ def form_view(db: Session, quiz: Quiz) -> dict[str, Any]:
         "deadline": deadline(quiz).isoformat() if deadline(quiz) else None,
         "draft": quiz.draft.get("answers", {}),
         "draft_saved_at": quiz.draft_saved_at.isoformat() if quiz.draft_saved_at else None,
+        "draft_revision": quiz.draft_revision,
         "items": [
             {
                 "question_id": str(q.id),
@@ -202,9 +203,17 @@ def _seconds(value: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 7200 else None
 
 
-def save_draft(quiz: Quiz, answers: list[QuizAnswer]) -> None:
+def save_draft(quiz: Quiz, answers: list[QuizAnswer], base_revision: int | None = None) -> None:
+    """Replace the draft. With ``base_revision`` the draft must not have changed since that revision."""
     if quiz.status != "open":
         raise ApiError(409, "quiz_submitted", "This simulation was already submitted.")
+    if base_revision is not None and base_revision != quiz.draft_revision:
+        raise ApiError(
+            409,
+            "draft_changed",
+            "Your answers were saved from somewhere else in the meantime.",
+            details={"draft": quiz.draft.get("answers", {}), "revision": quiz.draft_revision},
+        )
     quiz.draft = {"answers": _answers_map(answers)}
     quiz.draft_revision += 1
     quiz.draft_saved_at = clock.now()

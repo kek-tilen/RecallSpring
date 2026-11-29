@@ -148,7 +148,7 @@ def save_quiz_draft(
     quiz_id: uuid.UUID, payload: QuizDraftIn, ctx: WriteCtx = Depends(write_ctx), db: Session = Depends(get_db)
 ) -> JSONResponse:
     quiz = _quiz(db, quiz_id, ctx.user.id, lock=True)
-    quiz_svc.save_draft(quiz, payload.answers)
+    quiz_svc.save_draft(quiz, payload.answers, payload.base_revision)
     db.commit()
     return JSONResponse(
         {"saved_at": quiz.draft_saved_at.isoformat() if quiz.draft_saved_at else None, "revision": quiz.draft_revision}

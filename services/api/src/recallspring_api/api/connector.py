@@ -1169,7 +1169,7 @@ def save_quiz_draft(
     db: Session = Depends(get_db),
 ) -> JSONResponse:
     quiz = _quiz(db, ctx, quiz_id, lock=True)
-    quiz_svc.save_draft(quiz, payload.answers)
+    quiz_svc.save_draft(quiz, payload.answers, payload.base_revision)
     db.commit()
     return JSONResponse(
         {

@@ -46,6 +46,8 @@ interface RequestOptions {
   form?: FormData;
   key?: string;
   params?: Record<string, string | number | undefined | null>;
+  /** Finish the request even when the page is closing (a last draft save). */
+  keepalive?: boolean;
 }
 
 export async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
@@ -66,7 +68,13 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
   const qs = query.toString();
   let res: Response;
   try {
-    res = await fetch(`${API}${path}${qs ? `?${qs}` : ""}`, { method, headers, body, credentials: "same-origin" });
+    res = await fetch(`${API}${path}${qs ? `?${qs}` : ""}`, {
+      method,
+      headers,
+      body,
+      credentials: "same-origin",
+      ...(opts.keepalive ? { keepalive: true } : {}),
+    });
   } catch {
     throw new ApiError(0, "offline", "RecallSpring is not reachable. Check that the local server is running.");
   }
