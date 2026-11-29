@@ -1,10 +1,12 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { get, request } from "../api";
+import { request } from "../api";
 import { CourseDot } from "../components/organise";
 import { Async, Empty, ErrorNote, GradeChip, PageHead } from "../components/ui";
-import { GRADE_LABEL, dateLabel, gradeLabel, plural, shortDay } from "../format";
+import { GRADE_LABEL, dateLabel, dayHeading, gradeLabel, plural, shortDay } from "../format";
+import { isNewGrade, markGradeSeen } from "../grading";
+import { useAllAttempts } from "../components/JustGraded";
 import { courseTitles, useCourses, useQuiz, useQuizzes } from "../queries";
 import type { AttemptRow, CourseColor, QuizComparison, QuizSummary } from "../types";
 import { AnswerDetail } from "./Course";
@@ -316,14 +318,30 @@ function LatestAnswers() {
 
 // ---------------------------------------------------------------- answers
 
-const useAttempts = () => useQuery({ queryKey: ["attempts", "all"], queryFn: () => get<AttemptRow[]>("/attempts", { limit: 200 }) });
+const useAttempts = useAllAttempts;
+
+/** The latest change of an answer: its newest grade, else when it was written (the server sorts the same way). */
+function latest(a: AttemptRow): string {
+  return a.graded_at && a.graded_at > a.submitted_at ? a.graded_at : a.submitted_at;
+}
+
+/** "answered 28 Nov 2026 · graded today" when the grade came on another day. */
+function whenLine(a: AttemptRow): string {
+  const answered = dateLabel(a.submitted_at);
+  if (!a.graded_at || dayHeading(a.graded_at) === dayHeading(a.submitted_at)) return answered;
+  const graded = dayHeading(a.graded_at);
+  return `answered ${answered} · graded ${graded === "Today" || graded === "Yesterday" ? graded.toLowerCase() : dateLabel(a.graded_at)}`;
+}
 
 function AnswerLine({ a }: { a: AttemptRow }) {
   const what = a.concepts?.map((c) => c.term).join(", ") || short(a.question, 60);
   return (
     <>
       <span className="results-answer-what">
-        <span>{what}</span>
+        <span>
+          {what}
+          {isNewGrade(a.attempt_id, a.graded_at) && <span className="new-grade">New</span>}
+        </span>
         {a.feedback && <span className="muted small">{short(a.feedback.split(/(?<=[.!?])\s/)[0] ?? a.feedback, 80)}</span>}
       </span>
       {a.grade !== null ? <GradeChip grade={a.grade} status={a.assessment_status} /> : <span className="muted small">{a.kind === "answer" ? "Waiting for a grade" : "Not graded"}</span>}
@@ -348,7 +366,19 @@ function Answers({ courseId }: { courseId?: string }) {
   const [picked, setCourse] = useState("all");
   const course = courseId ?? picked;
   const [grade, setGrade] = useState("all");
-  const [open, setOpen] = useState<string | null>(null);
+  // ?open=<answer> (from Graded just now, Today's activity): that answer opens and comes into view (2026-11-29).
+  const [params] = useSearchParams();
+  const asked = params.get("open");
+  const [open, setOpen] = useState<string | null>(asked);
+  const [, seenTick] = useState(0);
+  const loaded = !!q.data;
+  useEffect(() => {
+    if (!asked || !loaded) return;
+    setOpen(asked);
+    markGradeSeen(asked);
+    seenTick((n) => n + 1);
+    document.getElementById(`answer-${asked}`)?.scrollIntoView?.({ block: "start" });
+  }, [asked, loaded]);
   return (
     <Async q={q} lines={6}>
       {(rows) => {
@@ -401,18 +431,27 @@ function Answers({ courseId }: { courseId?: string }) {
               <p className="muted">{rows.length === 0 ? "No answers yet." : "No answers match these filters."}</p>
             ) : (
               <ul className="results-answers" aria-label="Answers">
-                {shown.map((a) => (
-                  <li key={a.attempt_id} className={open === a.attempt_id ? "open" : undefined}>
+                {shown.map((a, i) => {
+                  // A heading for each day of the latest change: a grade given today stands under Today.
+                  const day = dayHeading(latest(a));
+                  const showDay = i === 0 || dayHeading(latest(shown[i - 1]!)) !== day;
+                  return (
+                  <li key={a.attempt_id} id={`answer-${a.attempt_id}`} className={open === a.attempt_id ? "open" : undefined}>
+                    {showDay && <div className="results-day">{day}</div>}
                     <button
                       type="button"
                       className="results-answer"
                       aria-expanded={open === a.attempt_id}
-                      onClick={() => setOpen(open === a.attempt_id ? null : a.attempt_id)}
+                      onClick={() => {
+                        markGradeSeen(a.attempt_id);
+                        seenTick((n) => n + 1);
+                        setOpen(open === a.attempt_id ? null : a.attempt_id);
+                      }}
                     >
                       <AnswerLine a={a} />
                     </button>
                     <span className="muted tiny results-answer-meta">
-                      {titles[a.course_id] ?? ""} · {dateLabel(a.submitted_at)}
+                      {titles[a.course_id] ?? ""} · {whenLine(a)}
                       {a.quiz_id && (
                         <>
                           {" · "}
@@ -422,7 +461,8 @@ function Answers({ courseId }: { courseId?: string }) {
                     </span>
                     {open === a.attempt_id && <AnswerDetail row={a} />}
                   </li>
-                ))}
+                  );
+                })}
               </ul>
             )}
             <p className="tiny muted">AI grades are study feedback, not a score.</p>

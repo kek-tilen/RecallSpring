@@ -177,6 +177,24 @@ the learner pays for, also on the phone, where no assistant works yet. Guide for
   after, never the key) and `ai.grading_test_failed`; each grade is the usual `assessment.recorded` learning event
   with `on_save`.
 - **Remove key…** (Settings, confirmed) deletes the key file and the settings; grades and the ledger stay.
+- **Several models, one connection** (2026-11-29, `ai_grading_models`, migration 0047): one endpoint and key, up to
+  10 models or deployments, each tested with one tiny request before it is added (`POST /settings/grading/models`)
+  and each with its own price. One is the default (`default_model_id`); the settings row's model and price columns
+  always mirror it, so the previous version keeps working after a rollback. Optionally another model grades the
+  harder questions, Bloom 4-5 (`harder_model_id`, never the default). One monthly limit covers them all. A new
+  endpoint or key removes the other models; removing a model keeps its grades.
+- **Grade again with …** (`POST /attempts/{id}/grade-again`, `model_id`): an answer typed in RecallSpring can be
+  graded again with another of the learner's models. The new assessment supersedes the earlier one, which stays in
+  the answer's history; the newest grade counts. A failed second grade leaves the answer evaluated with the first.
+  Answers given through an assistant are refused (`not_graded_with_key`).
+- **Batches**: when a reason that stops the rest (key rejected, no credit, unknown model, unsupported) ends a batch,
+  the answers it did not send get the same `last_evaluation_error`, so the page waiting on them stops waiting;
+  `POST /grading/grade` clears an old reason before it queues them again. After "Grade them with my key" the page
+  follows the answers (every 2.5 s, at most 5 minutes) and then shows **Graded just now**: each grade with the first
+  line of its feedback, linked to the answer.
+- **Results › Answers** lists answers by their latest change (answered or graded, whichever is later), under day
+  headings, with "answered … · graded today" and a "New" marker for grades not opened yet (kept in the browser).
+  `?open=<attempt id>` opens one answer; Today's activity and History link grades and answers there.
 
 ### Adapter: OpenAI-compatible / custom LLMs (`openai_compatible`)
 

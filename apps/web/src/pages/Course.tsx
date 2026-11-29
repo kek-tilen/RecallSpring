@@ -11,6 +11,7 @@ import { CheckChip, CheckFirstPanel, PracticeLimitControl } from "../components/
 import { ExplanationPaceControl } from "../components/ExplanationPace";
 import { StudiedInControl } from "../components/StudiedIn";
 import { SelfAssessOffer, SelfCheckNote, SelfTag } from "../components/SelfAssess";
+import { GradeWithKey } from "../components/GradeWithKey";
 import { ATTEMPT_KIND, CAPTURED_VIA, STUDY_LABEL, TARGET_KIND, attemptKind, dateLabel, dateTime, gradeLabel, gradedBy, plural, relativeDay } from "../format";
 import { keys, useCourseOverview, useGroups, useReviews, useSources } from "../queries";
 import { StudyIn } from "../components/StudyIn";
@@ -651,6 +652,7 @@ export function AnswerDetail({ row }: { row: AttemptRow }) {
                 <p className="small muted" style={{ margin: 0 }}>
                   {a.status === "saved_awaiting_evaluation" ? "Not graded yet: ask your assistant for feedback." : "No grade recorded."}
                 </p>
+                <GradeWithKey row={row} current={undefined} />
                 {a.kind === "answer" && <SelfAssessOffer attemptId={a.id} />}
               </div>
             ) : (
@@ -707,6 +709,7 @@ export function AnswerDetail({ row }: { row: AttemptRow }) {
                 </div>
               </div>
             )}
+            {current && <GradeWithKey row={row} current={current} />}
             {earlier.length > 0 && (
               <details className="small">
                 <summary style={{ cursor: "pointer" }}>Earlier grades ({earlier.length})</summary>
@@ -714,6 +717,7 @@ export function AnswerDetail({ row }: { row: AttemptRow }) {
                   {earlier.map((s) => (
                     <li key={s.id}>
                       {dateTime(s.created_at)} · {gradeLabel(s.grade)} · {s.status}
+                      {s.evaluator_kind === "ai" && s.model ? ` · ${s.model}` : ""}
                       {s.feedback && <div className="pre muted">{s.feedback}</div>}
                     </li>
                   ))}

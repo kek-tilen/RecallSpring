@@ -57,6 +57,21 @@ RecallSpring's list, enter the price from your provider's price page (0 and 0 fo
 
 Answers with photos, and answers you give in a conversation with an assistant, are always left to the assistant.
 
+After **Grade them with my key**, the page shows how many are done, then a **Graded just now** card with each grade
+and the first line of its feedback. **Results › Answers** lists your answers with the newest change first, so a
+grade given today is at the top, marked **New** until you open it.
+
+## Several models
+
+You can add more models or deployments through the same endpoint and key, for example a small one for everyday
+answers and a stronger one for the harder questions:
+
+- **+ Add a model** tests the new model with one tiny request first.
+- One model is the **default**. You can let another one grade the **harder questions** (Analyze, Evaluate).
+- In an answer's details, **Grade again with …** grades it with another model. The earlier grade stays; the newest
+  one counts.
+- One monthly limit covers all models. Each has its own price.
+
 ## When it cannot grade
 
 Your answer is always saved first, and it simply waits. RecallSpring never switches to another model or provider.

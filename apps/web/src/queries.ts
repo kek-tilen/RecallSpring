@@ -54,12 +54,12 @@ export const useDashboard = () => useQuery({ queryKey: keys.dashboard, queryFn: 
 export const useReviews = () =>
   useQuery({ queryKey: keys.reviews, queryFn: () => get<{ items: ReviewItem[]; note: string }>("/reviews/due", { horizon_days: 14 }) });
 /** Saved answers waiting for a grade (Grade my answers in…, 2026-11-27). */
-export const useWaitingAnswers = (courseId?: string) =>
+export const useWaitingAnswers = (courseId?: string, watch = false) =>
   useQuery({
     queryKey: keys.waiting(courseId),
     queryFn: () => get<WaitingAnswers>("/answers/waiting", courseId ? { course_id: courseId } : undefined),
-    // While answers are being graded in the app, look again until they are done.
-    refetchInterval: (q) => (q.state.data?.items?.some((i) => i.status === "evaluating") ? 2500 : false),
+    // While answers are being graded in the app (or were just sent to be graded), look again until they are done.
+    refetchInterval: (q) => (watch || q.state.data?.items?.some((i) => i.status === "evaluating") ? 2500 : false),
   });
 /** Grading in the app with the learner's own key (2026-11-29). */
 export const useGrading = () =>

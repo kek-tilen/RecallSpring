@@ -35,6 +35,11 @@ export function usd(value: number): string {
   return `$${value.toFixed(2)}`;
 }
 
+/** The key can grade an answer the learner points at (Grade again, Grade with my key): mode does not matter. */
+export function keyReady(g: GradingSettings | undefined): boolean {
+  return !!g?.configured && !!g.has_key && !g.limit_reached && (g.models?.length ?? 0) > 0;
+}
+
 /** The learner's key can grade now: set up, the key is there, and the month's limit is not reached. */
 export function canGrade(g: GradingSettings | undefined): boolean {
   return !!g?.configured && !!g.has_key && g.mode !== "assistant" && !g.limit_reached;
@@ -56,4 +61,73 @@ export function beingGraded(a: ReviewRunAnswer | null | undefined, g: GradingSet
 export function feedbackFrom(a: { provider?: string | null; model?: string | null; evaluator_kind?: string | null }): string | null {
   if (a.evaluator_kind !== "ai" || !a.provider || !PROVIDER_LABELS[a.provider]) return null;
   return `Feedback from ${PROVIDER_LABELS[a.provider]}${a.model ? ` · ${a.model}` : ""}`;
+}
+
+/*
+ * Graded just now (2026-11-29): the answers "Grade them with my key" graded, shown until Done or the next day, and
+ * the grades not opened yet ("New" in Results › Answers). Both live in this browser only.
+ */
+const JUST = "rs.justGraded";
+const SEEN = "rs.gradesSeen";
+
+function today(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+}
+
+function read<T>(key: string): T | null {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+function write(key: string, value: unknown): void {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* private mode: the card simply does not stay */
+  }
+}
+
+export function justGraded(): string[] {
+  const v = read<{ day: string; ids: string[] }>(JUST);
+  return v && v.day === today() ? v.ids : [];
+}
+
+export function addJustGraded(ids: string[]): void {
+  if (ids.length === 0) return;
+  write(JUST, { day: today(), ids: [...new Set([...ids, ...justGraded()])].slice(0, 50) });
+}
+
+export function clearJustGraded(): void {
+  write(JUST, null);
+}
+
+interface Seen {
+  since: string;
+  ids: string[];
+}
+
+/** Grades given after this browser first looked, and not opened since, are "New". */
+function seen(): Seen {
+  const v = read<Seen>(SEEN);
+  if (v) return v;
+  const fresh = { since: new Date().toISOString(), ids: [] };
+  write(SEEN, fresh);
+  return fresh;
+}
+
+export function isNewGrade(attemptId: string, gradedAt: string | null | undefined): boolean {
+  if (!gradedAt) return false;
+  const s = seen();
+  return Date.parse(gradedAt) > Date.parse(s.since) && !s.ids.includes(attemptId);
+}
+
+export function markGradeSeen(attemptId: string): void {
+  const s = seen();
+  if (!s.ids.includes(attemptId)) write(SEEN, { since: s.since, ids: [attemptId, ...s.ids].slice(0, 300) });
 }

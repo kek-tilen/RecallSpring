@@ -319,12 +319,16 @@ def concept_detail(db: Session, user: User, concept: Concept) -> dict[str, Any]:
 
 
 def attempts_list(db: Session, user: User, course_id: uuid.UUID | None, limit: int) -> list[dict[str, Any]]:
+    # Newest change first (2026-11-29): an answer graded today stands before one answered today, even when it was
+    # written days ago, so a grade is found where it was just given.
+    last_graded = select(func.max(Assessment.created_at)).where(Assessment.attempt_id == Attempt.id).scalar_subquery()
+    latest = func.greatest(Attempt.submitted_at, func.coalesce(last_graded, Attempt.submitted_at))
     stmt = (
         select(Attempt, Question)
         .join(Question, Question.id == Attempt.question_id)
         .join(Course, Course.id == Question.course_id)
         .where(Attempt.user_id == user.id, Course.deleted_at.is_(None), Attempt.status != "replaced")
-        .order_by(Attempt.submitted_at.desc())
+        .order_by(latest.desc(), Attempt.id)
         .limit(limit)
     )
     if course_id is not None:
@@ -342,7 +346,8 @@ def attempts_list(db: Session, user: User, course_id: uuid.UUID | None, limit: i
             terms.setdefault(question_id, []).append({"id": str(concept_id), "term": term})
     out = []
     for attempt, question in rows:
-        eff = effective_assessment(assessments_for(db, attempt.id))
+        graded = assessments_for(db, attempt.id)
+        eff = effective_assessment(graded)
         out.append(
             {
                 "attempt_id": str(attempt.id),
@@ -363,6 +368,12 @@ def attempts_list(db: Session, user: User, course_id: uuid.UUID | None, limit: i
                 "assessment_status": eff.status if eff else None,
                 "graded_by": eff.evaluator_kind if eff else None,
                 "grader": assistants.grader(eff.evaluator_kind, eff.provider, eff.model) if eff else None,
+                # When the newest grade was given, how many grades there are, and whether the learner's own key
+                # may grade it (again): an answer typed in RecallSpring, without photos (2026-11-29).
+                "graded_at": max(a.created_at for a in graded).isoformat() if graded else None,
+                "grades": len([a for a in graded if a.evaluator_kind != "self"]),
+                "in_app": attempt.kind == "answer" and attempt.captured_via == "app_ui" and not attempt.photo_ids,
+                "evaluation_error": attempt.last_evaluation_error,
             }
         )
     return out
@@ -602,6 +613,8 @@ def history(db: Session, user: User, limit: int) -> list[dict[str, Any]]:
             "entity_type": e.entity_type,
             "entity_id": str(e.entity_id),
             "label": labels.get(e.entity_id),
+            # The answer a grade or an answer row opens in Results › Answers (2026-11-29).
+            "attempt_id": str(e.entity_id) if e.entity_type == "attempt" else e.payload.get("attempt_id"),
         }
         for e in events
     ] + [

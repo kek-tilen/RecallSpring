@@ -189,12 +189,13 @@ def create_attempt(
     return attempt
 
 
-def claim_evaluation(db: Session, attempt: Attempt, lease_seconds: int) -> datetime | None:
-    """Mark the attempt as being evaluated. Returns the claim timestamp, or None if already evaluated."""
+def claim_evaluation(db: Session, attempt: Attempt, lease_seconds: int, again: bool = False) -> datetime | None:
+    """Mark the attempt as being evaluated. Returns the claim timestamp, or None if already evaluated. ``again``: the
+    learner asked for another grade of a graded answer (Grade again with…, 2026-11-29); the earlier grade stays."""
     if attempt.kind != "answer":
         raise ApiError(409, "not_evaluable", "Only written answers can be evaluated.")
     refuse_replaced(attempt)
-    if attempt.status == "evaluated":
+    if attempt.status == "evaluated" and not again:
         return None
     now = clock.now()
     if (
@@ -213,10 +214,18 @@ def holds_claim(attempt: Attempt, claimed_at: datetime) -> bool:
     return attempt.status == "evaluating" and attempt.evaluation_started_at == claimed_at
 
 
-def release_failed_claim(db: Session, attempt: Attempt, claimed_at: datetime, code: str, request_id: str) -> None:
+def release_failed_claim(
+    db: Session,
+    attempt: Attempt,
+    claimed_at: datetime,
+    code: str,
+    request_id: str,
+    back_to: str = "saved_awaiting_evaluation",
+) -> None:
+    """``back_to`` is "evaluated" when another grade of a graded answer failed: the earlier grade still holds."""
     if not holds_claim(attempt, claimed_at):
         return
-    attempt.status = "saved_awaiting_evaluation"
+    attempt.status = back_to
     attempt.last_evaluation_error = code
     learning_event(
         db,

@@ -445,6 +445,11 @@ export interface AttemptRow {
   assessment_status: string | null;
   graded_by: string | null;
   grader?: Grader | null;
+  /** 2026-11-29: when the newest grade was given; how many grades; may the learner's key grade it (again). */
+  graded_at?: string | null;
+  grades?: number;
+  in_app?: boolean;
+  evaluation_error?: string | null;
 }
 
 export interface QuizOption {
@@ -542,6 +547,8 @@ export interface HistoryRow {
   entity_type: string | null;
   entity_id: string | null;
   label: string | null;
+  /** The answer a grade or answer row opens (2026-11-29). */
+  attempt_id?: string | null;
 }
 
 export interface PlanItem {
@@ -1059,6 +1066,20 @@ export interface GradingSettings {
   limit_reached?: boolean;
   near_limit?: boolean;
   per_answer_usd?: number;
+  /** Several models through one connection (2026-11-29). */
+  models?: GradingModel[];
+  default_model_id?: string | null;
+  harder_model_id?: string | null;
+}
+
+export interface GradingModel {
+  id: string;
+  model: string;
+  reported_model: string | null;
+  price_in_per_mtok: number;
+  price_out_per_mtok: number;
+  per_answer_usd: number;
+  is_default: boolean;
 }
 
 /** Saved answers that still wait for a grade, oldest first (at most 50 listed; total counts all). */

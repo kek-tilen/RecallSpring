@@ -51,11 +51,11 @@ from ..config import get_settings
 from ..db import new_session
 from ..deps import WriteCtx, commit_with_response, replay_if_seen
 from ..errors import ApiError
-from ..models import AiGradingSettings, AiUsageLedger, Assessment, Attempt, Question, User
+from ..models import AiGradingModel, AiGradingSettings, AiUsageLedger, Assessment, Attempt, Question, User
 from . import attempts as attempt_svc
 from .events import audit, learning_event
 from .ownership import owned
-from .reviews import concept_ids_for_question, recompute
+from .reviews import concept_ids_for_question, effective_assessment, recompute
 from .sources import parse_refs, sections_in_course
 
 log = logging.getLogger(__name__)
@@ -67,6 +67,9 @@ RETRY_DELAYS: tuple[float, ...] = (2.0, 6.0)
 # Rough characters per token, kept low on purpose: the reservation must never be smaller than the real cost.
 CHARS_PER_TOKEN = 2.0
 CENT = Decimal("0.01")  # the limit is kept in whole cents
+# Several models (2026-11-29): at most this many per learner; the harder-question rule applies from this Bloom level.
+MAX_MODELS = 10
+HARDER_FROM_LEVEL = 4
 # For the "about N cents" line before anything was graded: a typical grading call.
 TYPICAL_IN_TOKENS, TYPICAL_OUT_TOKENS = 3000, 1200
 
@@ -160,6 +163,30 @@ def per_answer(db: Session, user: User, row: AiGradingSettings) -> Decimal:
     return cost(row, TYPICAL_IN_TOKENS, TYPICAL_OUT_TOKENS)
 
 
+def per_answer_with(db: Session, user: User, m: AiGradingModel) -> Decimal:
+    """What one answer costs with this model: this month's average for the model the provider reported, otherwise a
+    typical call at its prices."""
+    start = _month_start(user, clock.now())
+    avg = None
+    if m.reported_model:
+        avg = db.scalar(
+            select(func.avg(AiUsageLedger.cost_usd)).where(
+                AiUsageLedger.user_id == user.id,
+                AiUsageLedger.created_at >= start,
+                AiUsageLedger.task == "evaluation",
+                AiUsageLedger.outcome == "ok",
+                AiUsageLedger.model == m.reported_model,
+            )
+        )
+    if avg is not None:
+        return Decimal(avg).quantize(Decimal("0.000001"))
+    usd = (
+        Decimal(TYPICAL_IN_TOKENS) * Decimal(m.price_in_per_mtok)
+        + Decimal(TYPICAL_OUT_TOKENS) * Decimal(m.price_out_per_mtok)
+    ) / Decimal(1_000_000)
+    return usd.quantize(Decimal("0.000001"))
+
+
 def _reserve(
     db: Session, user: User, row: AiGradingSettings, request: StructuredRequest, task: str, attempt_id: uuid.UUID | None
 ) -> AiUsageLedger:
@@ -218,6 +245,44 @@ def settings_row(db: Session, user_id: uuid.UUID, lock: bool = False) -> AiGradi
     return db.get(AiGradingSettings, user_id, with_for_update=lock)
 
 
+def models_of(db: Session, user_id: uuid.UUID) -> list[AiGradingModel]:
+    return list(
+        db.scalars(
+            select(AiGradingModel)
+            .where(AiGradingModel.user_id == user_id)
+            .order_by(AiGradingModel.created_at, AiGradingModel.model)
+        )
+    )
+
+
+def _own_model(db: Session, user_id: uuid.UUID, model_id: uuid.UUID) -> AiGradingModel:
+    m = db.get(AiGradingModel, model_id)
+    if m is None or m.user_id != user_id:
+        raise ApiError(404, "grading_model_not_found", "This model is not in your grading settings.")
+    return m
+
+
+def choose_model(
+    db: Session, row: AiGradingSettings, bloom_level: int, model_id: uuid.UUID | None = None
+) -> AiGradingSettings:
+    """The connection with the model for this answer: the one asked for (Grade again with…), else the model for
+    harder questions when the rule is on and the question is Bloom 4-5, else the default. A detached copy for one
+    call; its prices are the chosen model's."""
+    m = None
+    if model_id is not None:
+        m = _own_model(db, row.user_id, model_id)
+    elif row.harder_model_id is not None and bloom_level >= HARDER_FROM_LEVEL:
+        m = db.get(AiGradingModel, row.harder_model_id)
+    if m is None and row.default_model_id is not None:
+        m = db.get(AiGradingModel, row.default_model_id)
+    call = _detached(row)
+    assert call is not None
+    if m is not None:
+        call.model, call.reported_model = m.model, m.reported_model
+        call.price_in_per_mtok, call.price_out_per_mtok = m.price_in_per_mtok, m.price_out_per_mtok
+    return call
+
+
 def view(db: Session, user: User) -> dict[str, Any]:
     row = settings_row(db, user.id)
     allow_private = get_settings().grading_allow_private_urls
@@ -248,6 +313,20 @@ def view(db: Session, user: User) -> dict[str, Any]:
         "limit_reached": spent + each > Decimal(row.monthly_limit_usd),
         "near_limit": spent >= Decimal(row.monthly_limit_usd) * Decimal("0.8"),
         "per_answer_usd": float(each),
+        "default_model_id": str(row.default_model_id) if row.default_model_id else None,
+        "harder_model_id": str(row.harder_model_id) if row.harder_model_id else None,
+        "models": [
+            {
+                "id": str(m.id),
+                "model": m.model,
+                "reported_model": m.reported_model,
+                "price_in_per_mtok": float(m.price_in_per_mtok),
+                "price_out_per_mtok": float(m.price_out_per_mtok),
+                "per_answer_usd": float(per_answer_with(db, user, m)),
+                "is_default": m.id == row.default_model_id,
+            }
+            for m in models_of(db, user.id)
+        ],
     }
 
 
@@ -311,35 +390,9 @@ async def test_and_save(
         mode=values.get("mode") or mode_now or "right_away",
         state="working",
     )
-    request = build_evaluation_request(
-        model=model,
-        question_prompt=TEST_QUESTION,
-        bloom_level=1,
-        expected_points=["Photosynthesis"],
-        answer_text=TEST_ANSWER,
-        answer_mode="closed_notes",
-        sources=[],
-    )
-    request = _strict(request)
     started = clock.now()
-    try:
-        result = await _provider(row, key or "").generate_structured(request)
-    except ProviderError as exc:
-        _audit_test(user_id, provider, model, exc.code, request_id, usage=getattr(exc, "usage", None))
-        message = REASONS.get(exc.code, "The test request failed.").split(". Your answer")[0] + "."
-        raise ApiError(422, "grading_test_failed", f"Test failed: {message}", {"reason": exc.code}) from exc
+    result = await _try(row, key or "", values, user_id, request_id)
     reported = result.model
-    prices_given = values.get("price_in_per_mtok") is not None and values.get("price_out_per_mtok") is not None
-    if not prices_given:
-        known = price_for(reported) or price_for(model)
-        if known is None:
-            raise ApiError(
-                422,
-                "grading_price_missing",
-                f"The test worked ({reported}). Enter its price per million tokens from your provider's price page.",
-                {"reported_model": reported},
-            )
-        row.price_in_per_mtok, row.price_out_per_mtok = Decimal(str(known[0])), Decimal(str(known[1]))
 
     def store() -> dict[str, Any]:
         with new_session() as db:
@@ -348,33 +401,29 @@ async def test_and_save(
             current = settings_row(db, user_id, lock=True)
             before = _audit_values(current) if current else None
             target = current or AiGradingSettings(user_id=user_id)
-            if current is None:
-                db.add(target)
-            for attr in ("provider", "base_url", "model", "price_in_per_mtok", "price_out_per_mtok"):
+            moved = current is not None and (current.provider != row.provider or current.base_url != row.base_url)
+            if moved:  # the other models were deployments at the old address
+                target.default_model_id = target.harder_model_id = None
+                db.flush()
+                for other in models_of(db, user_id):
+                    db.delete(other)
+                db.flush()
+            for attr in ("provider", "base_url"):
                 setattr(target, attr, getattr(row, attr))
             target.monthly_limit_usd = row.monthly_limit_usd
             target.mode = row.mode
-            target.reported_model = reported
             target.state, target.last_error, target.tested_at = "working", None, clock.now()
             if api_key:
                 keys.save(user_id, key or "")
                 target.key_hint = keys.hint(key or "")
+            chosen = _upsert_model(db, user_id, row, reported)
+            _make_default(target, chosen)
+            if target.harder_model_id == chosen.id:
+                target.harder_model_id = None
+            if current is None:
+                db.add(target)
             db.flush()
-            db.add(
-                AiUsageLedger(
-                    user_id=user_id,
-                    provider=row.provider,
-                    model=reported,
-                    task="test",
-                    input_tokens=result.usage.input_tokens if result.usage else 0,
-                    output_tokens=result.usage.output_tokens if result.usage else 0,
-                    cost_usd=cost(target, result.usage.input_tokens, result.usage.output_tokens)
-                    if result.usage
-                    else Decimal(0),
-                    outcome="ok",
-                    created_at=clock.now(),
-                )
-            )
+            _ledger_test(db, user_id, row, result)
             audit(
                 db,
                 actor_id=user_id,
@@ -393,6 +442,80 @@ async def test_and_save(
     return await run_in_threadpool(store)
 
 
+async def _try(row: AiGradingSettings, key: str, values: dict[str, Any], user_id: uuid.UUID, request_id: str) -> Any:
+    """One tiny grading request with this connection and model. Sets the row's prices: the ones given, else the list
+    price of the model the provider reported; neither → 422 ``grading_price_missing`` (the test itself worked)."""
+    request = _strict(
+        build_evaluation_request(
+            model=row.model,
+            question_prompt=TEST_QUESTION,
+            bloom_level=1,
+            expected_points=["Photosynthesis"],
+            answer_text=TEST_ANSWER,
+            answer_mode="closed_notes",
+            sources=[],
+        )
+    )
+    try:
+        result = await _provider(row, key).generate_structured(request)
+    except ProviderError as exc:
+        usage = getattr(exc, "usage", None)
+        await run_in_threadpool(_audit_test, user_id, row.provider, row.model, exc.code, request_id, usage)
+        message = REASONS.get(exc.code, "The test request failed.").split(". Your answer")[0] + "."
+        raise ApiError(422, "grading_test_failed", f"Test failed: {message}", {"reason": exc.code}) from exc
+    reported = result.model
+    if values.get("price_in_per_mtok") is not None and values.get("price_out_per_mtok") is not None:
+        row.price_in_per_mtok = Decimal(str(values["price_in_per_mtok"]))
+        row.price_out_per_mtok = Decimal(str(values["price_out_per_mtok"]))
+    else:
+        known = price_for(reported) or price_for(row.model)
+        if known is None:
+            raise ApiError(
+                422,
+                "grading_price_missing",
+                f"The test worked ({reported}). Enter its price per million tokens from your provider's price page.",
+                {"reported_model": reported},
+            )
+        row.price_in_per_mtok, row.price_out_per_mtok = Decimal(str(known[0])), Decimal(str(known[1]))
+    return result
+
+
+def _ledger_test(db: Session, user_id: uuid.UUID, row: AiGradingSettings, result: Any) -> None:
+    usage = result.usage
+    db.add(
+        AiUsageLedger(
+            user_id=user_id,
+            provider=row.provider,
+            model=result.model or row.model,
+            task="test",
+            input_tokens=usage.input_tokens if usage else 0,
+            output_tokens=usage.output_tokens if usage else 0,
+            cost_usd=cost(row, usage.input_tokens, usage.output_tokens) if usage else Decimal(0),
+            outcome="ok",
+            created_at=clock.now(),
+        )
+    )
+
+
+def _upsert_model(db: Session, user_id: uuid.UUID, row: AiGradingSettings, reported: str | None) -> AiGradingModel:
+    """The model ``row`` names, created or updated with the prices and reported model from its test."""
+    m = db.scalar(select(AiGradingModel).where(AiGradingModel.user_id == user_id, AiGradingModel.model == row.model))
+    if m is None:
+        m = AiGradingModel(user_id=user_id, model=row.model, created_at=clock.now())
+        db.add(m)
+    m.price_in_per_mtok, m.price_out_per_mtok = row.price_in_per_mtok, row.price_out_per_mtok
+    m.reported_model, m.tested_at = reported, clock.now()
+    db.flush()
+    return m
+
+
+def _make_default(target: AiGradingSettings, m: AiGradingModel) -> None:
+    """The default model; its name and prices are also kept on the settings row (the previous version reads them)."""
+    target.default_model_id = m.id
+    target.model, target.reported_model = m.model, m.reported_model
+    target.price_in_per_mtok, target.price_out_per_mtok = m.price_in_per_mtok, m.price_out_per_mtok
+
+
 def _audit_values(row: AiGradingSettings) -> dict[str, Any]:
     return {
         "provider": row.provider,
@@ -402,6 +525,7 @@ def _audit_values(row: AiGradingSettings) -> dict[str, Any]:
         "price_out_per_mtok": float(row.price_out_per_mtok),
         "monthly_limit_usd": float(row.monthly_limit_usd),
         "mode": row.mode,
+        "harder_model_id": str(row.harder_model_id) if row.harder_model_id else None,
     }
 
 
@@ -419,7 +543,15 @@ def _audit_test(
         db.commit()
 
 
-def change_options(db: Session, ctx: WriteCtx, mode: str | None, limit: float | None) -> AiGradingSettings:
+def change_options(
+    db: Session,
+    ctx: WriteCtx,
+    mode: str | None,
+    limit: float | None,
+    harder: uuid.UUID | None = None,
+    set_harder: bool = False,
+) -> AiGradingSettings:
+    """``set_harder``: change the rule for harder questions; ``harder`` None turns it off."""
     row = settings_row(db, ctx.user.id, lock=True)
     if row is None:
         raise ApiError(404, "grading_not_set_up", "Grading in the app is not set up.")
@@ -428,6 +560,12 @@ def change_options(db: Session, ctx: WriteCtx, mode: str | None, limit: float | 
         row.mode = mode
     if limit is not None:
         row.monthly_limit_usd = Decimal(str(limit)).quantize(CENT)
+    if set_harder:
+        if harder is not None:
+            _own_model(db, ctx.user.id, harder)
+            if harder == row.default_model_id:
+                raise ApiError(422, "grading_harder_is_default", "Choose a model other than the default one.")
+        row.harder_model_id = harder
     audit(
         db,
         actor_id=ctx.user.id,
@@ -452,6 +590,112 @@ def remove(db: Session, ctx: WriteCtx) -> None:
             request_id=ctx.request_id,
         )
         db.delete(row)
+        db.flush()
+    for m in models_of(db, ctx.user.id):
+        db.delete(m)
+    db.flush()
+
+
+async def add_model(user_id: uuid.UUID, values: dict[str, Any], request_id: str) -> dict[str, Any]:
+    """Another model through the same connection and key, tested first (2026-11-29)."""
+    name = (values.get("model") or "").strip()
+    if not name or len(name) > 120:
+        raise ApiError(422, "grading_model_missing", "Enter the deployment name (Azure) or the model.")
+
+    def current() -> AiGradingSettings | None:
+        with new_session() as db:
+            row = settings_row(db, user_id)
+            if row is None:
+                return None
+            have = models_of(db, user_id)
+            if any(m.model == name for m in have):
+                raise ApiError(409, "grading_model_exists", "This model is already in your list.")
+            if len(have) >= MAX_MODELS:
+                raise ApiError(409, "grading_too_many_models", f"At most {MAX_MODELS} models.")
+            return _detached(row)
+
+    row = await run_in_threadpool(current)
+    key = await run_in_threadpool(keys.load, user_id)
+    if row is None or key is None:
+        raise ApiError(409, "grading_not_set_up", "Add your key in Settings › Assistants first.")
+    row.model = name
+    result = await _try(row, key, values, user_id, request_id)
+
+    def store() -> dict[str, Any]:
+        with new_session() as db:
+            user = db.get(User, user_id)
+            assert user is not None
+            settings_row(db, user_id, lock=True)
+            m = _upsert_model(db, user_id, row, result.model)
+            _ledger_test(db, user_id, row, result)
+            audit(
+                db,
+                actor_id=user_id,
+                action="ai.grading_model_added",
+                details={"model": m.model, "reported_model": m.reported_model, **_prices(m)},
+                request_id=request_id,
+            )
+            db.commit()
+            return view(db, user)
+
+    return await run_in_threadpool(store)
+
+
+def _prices(m: AiGradingModel) -> dict[str, float]:
+    return {"price_in_per_mtok": float(m.price_in_per_mtok), "price_out_per_mtok": float(m.price_out_per_mtok)}
+
+
+def change_model(
+    db: Session,
+    ctx: WriteCtx,
+    model_id: uuid.UUID,
+    price_in: float | None,
+    price_out: float | None,
+    make_default: bool,
+) -> None:
+    """A model's prices, or make it the default (no test: the model was tested when it was added)."""
+    row = settings_row(db, ctx.user.id, lock=True)
+    if row is None:
+        raise ApiError(404, "grading_not_set_up", "Grading in the app is not set up.")
+    m = _own_model(db, ctx.user.id, model_id)
+    before = {**_prices(m), "default": m.id == row.default_model_id}
+    if price_in is not None:
+        m.price_in_per_mtok = Decimal(str(price_in))
+    if price_out is not None:
+        m.price_out_per_mtok = Decimal(str(price_out))
+    if make_default and row.harder_model_id == m.id:
+        row.harder_model_id = None
+    if make_default or m.id == row.default_model_id:
+        _make_default(row, m)  # also keeps the mirrored prices of the default in step
+    audit(
+        db,
+        actor_id=ctx.user.id,
+        action="ai.grading_model_changed",
+        details={"model": m.model, "before": before, "after": {**_prices(m), "default": m.id == row.default_model_id}},
+        request_id=ctx.request_id,
+    )
+    db.flush()
+
+
+def remove_model(db: Session, ctx: WriteCtx, model_id: uuid.UUID) -> None:
+    """Remove a model that is not the default. Grades given with it stay."""
+    row = settings_row(db, ctx.user.id, lock=True)
+    if row is None:
+        raise ApiError(404, "grading_not_set_up", "Grading in the app is not set up.")
+    m = _own_model(db, ctx.user.id, model_id)
+    if m.id == row.default_model_id:
+        raise ApiError(409, "grading_model_is_default", "Make another model the default first.")
+    if row.harder_model_id == m.id:
+        row.harder_model_id = None
+        db.flush()
+    audit(
+        db,
+        actor_id=ctx.user.id,
+        action="ai.grading_model_removed",
+        details={"model": m.model, "reported_model": m.reported_model},
+        request_id=ctx.request_id,
+    )
+    db.delete(m)
     db.flush()
 
 
@@ -473,13 +717,23 @@ def in_app(attempt: Attempt) -> bool:
     return attempt.kind == "answer" and attempt.captured_via == "app_ui" and not attempt.photo_ids
 
 
-async def evaluate(user_id: uuid.UUID, attempt_id: uuid.UUID, request_id: str, ctx: WriteCtx | None) -> JSONResponse:
+async def evaluate(
+    user_id: uuid.UUID,
+    attempt_id: uuid.UUID,
+    request_id: str,
+    ctx: WriteCtx | None,
+    model_id: uuid.UUID | None = None,
+) -> JSONResponse:
     """Grade one saved answer, safe to retry; never two grades. Phase 1 claims the answer (and reserves the cost) in
     its own transaction, phase 2 calls the provider outside any transaction, phase 3 validates and appends the
     assessment (or releases the claim). The learner's own key is used when set up; otherwise the server's
-    development provider (mock), if any. ``ctx`` is None for grading on save (no idempotency record)."""
+    development provider (mock), if any. ``ctx`` is None for grading on save (no idempotency record).
+
+    ``model_id`` (Grade again with…, 2026-11-29): another grade with that model, also for a graded answer; the new
+    grade supersedes the earlier one, which stays visible."""
     settings = get_settings()
     api_key = await run_in_threadpool(keys.load, user_id)
+    again = model_id is not None
 
     def claim() -> tuple[JSONResponse | None, dict[str, Any] | None]:
         with new_session() as db:
@@ -488,13 +742,9 @@ async def evaluate(user_id: uuid.UUID, attempt_id: uuid.UUID, request_id: str, c
             user = db.get(User, user_id)
             assert user is not None
             row = settings_row(db, user_id, lock=True) if api_key else None
-            provider: LLMProvider
-            if row is not None and api_key:
-                provider, model = _provider(row, api_key), row.model
-            elif settings.ai_evaluation_provider == "mock":
-                row = None
-                provider, model = MockProvider(settings.mock_ai_behavior), "mock-deterministic-v1"
-            else:
+            if again and row is None:
+                raise ApiError(409, "grading_not_set_up", "Add your key in Settings › Assistants first.")
+            if row is None and settings.ai_evaluation_provider != "mock":
                 raise ApiError(
                     409,
                     "ai_not_configured",
@@ -504,10 +754,22 @@ async def evaluate(user_id: uuid.UUID, attempt_id: uuid.UUID, request_id: str, c
             attempt = owned(db, Attempt, attempt_id, user_id, for_update=True)
             if row is not None and attempt.photo_ids:
                 raise ApiError(409, "photos_need_assistant", REASONS["photos_need_assistant"])
-            if attempt.status == "evaluated":  # idempotent, no second grade
+            if again and not in_app(attempt):
+                raise ApiError(
+                    409, "not_graded_with_key", "Only answers typed in RecallSpring are graded with your key."
+                )
+            was_graded = attempt.status == "evaluated"
+            if was_graded and not again:  # idempotent, no second grade
                 return JSONResponse(attempt_svc.attempt_view(db, attempt)), None
             question = db.get(Question, attempt.question_id)
             assert question is not None
+            call: AiGradingSettings | None = None
+            provider: LLMProvider
+            if row is not None:
+                call = choose_model(db, row, question.bloom_level, model_id)
+                provider, model = _provider(call, api_key or ""), call.model
+            else:
+                provider, model = MockProvider(settings.mock_ai_behavior), "mock-deterministic-v1"
             excerpts = [
                 SourceExcerpt(str(s.id), s.citation_label, s.text)
                 for s in sections_in_course(db, user_id, question.course_id, parse_refs(question.source_refs))
@@ -521,18 +783,19 @@ async def evaluate(user_id: uuid.UUID, attempt_id: uuid.UUID, request_id: str, c
                 answer_mode=attempt.answer_mode,
                 sources=excerpts,
             )
+            earlier = effective_assessment(attempt_svc.assessments_for(db, attempt.id)) if was_graded else None
             entry_id = None
-            if row is not None:
+            if call is not None:
                 request = _strict(request)
                 try:
-                    entry_id = _reserve(db, user, row, request, "evaluation", attempt.id).id
+                    entry_id = _reserve(db, user, call, request, "evaluation", attempt.id).id
                 except ApiError as exc:
                     db.rollback()
                     attempt = owned(db, Attempt, attempt_id, user_id, for_update=True)
                     attempt.last_evaluation_error = exc.code
                     db.commit()
                     raise
-            claimed_at = attempt_svc.claim_evaluation(db, attempt, settings.ai_evaluation_lease_seconds)
+            claimed_at = attempt_svc.claim_evaluation(db, attempt, settings.ai_evaluation_lease_seconds, again=again)
             if claimed_at is None:
                 db.rollback()
                 return JSONResponse(attempt_svc.attempt_view(db, attempt)), None
@@ -543,7 +806,9 @@ async def evaluate(user_id: uuid.UUID, attempt_id: uuid.UUID, request_id: str, c
                 "request": request,
                 "allowed_refs": [e.section_id for e in excerpts],
                 "entry_id": entry_id,
-                "row": _detached(row),
+                "row": call,
+                "was_graded": was_graded,
+                "supersedes": earlier.id if earlier else None,
             }
 
     early, job = await run_in_threadpool(claim)
@@ -601,7 +866,8 @@ async def evaluate(user_id: uuid.UUID, attempt_id: uuid.UUID, request_id: str, c
                 elif failure is None:
                     row.state, row.last_error = "working", None
             if failure is not None:
-                attempt_svc.release_failed_claim(db, attempt, job["claimed_at"], failure, request_id)
+                back_to = "evaluated" if job["was_graded"] else "saved_awaiting_evaluation"
+                attempt_svc.release_failed_claim(db, attempt, job["claimed_at"], failure, request_id, back_to)
                 db.commit()
                 raise ApiError(
                     503,
@@ -625,6 +891,7 @@ async def evaluate(user_id: uuid.UUID, attempt_id: uuid.UUID, request_id: str, c
                 model_reported_by="provider",
                 simulated=result.simulated,
                 flags=flags,
+                supersedes_id=job["supersedes"],
             )
             attempt.status = "evaluated"
             attempt.last_evaluation_error = None
@@ -645,6 +912,7 @@ async def evaluate(user_id: uuid.UUID, attempt_id: uuid.UUID, request_id: str, c
                     "prompt_version": EVALUATION_PROMPT_VERSION,
                     "flags": flags,
                     "on_save": ctx is None,
+                    "again": again,
                 },
                 request_id=request_id,
             )
@@ -690,18 +958,40 @@ async def grade_in_turn(user_id: uuid.UUID, attempt_ids: list[uuid.UUID], reques
     todo = await run_in_threadpool(eligible)
     if not todo or await run_in_threadpool(keys.load, user_id) is None:
         return
-    for attempt_id in todo:
+    for i, attempt_id in enumerate(todo):
         try:
             await evaluate(user_id, attempt_id, request_id, None)
         except ApiError as exc:
-            if exc.code in ("grading_limit_reached", "ai_not_configured"):
-                break
-            if exc.code == "evaluation_unavailable" and (exc.details or {}).get("reason") in (
-                "ai_key_rejected",
-                "ai_provider_quota",
-                "ai_model_not_found",
-                "ai_unsupported",
-            ):
+            reason = (exc.details or {}).get("reason") if exc.code == "evaluation_unavailable" else exc.code
+            if reason in STOPS_THE_REST:
+                # The rest are not sent; each keeps the reason, so the page stops waiting for them.
+                await run_in_threadpool(_mark_waiting, user_id, todo[i + 1 :], str(reason))
                 break
         except Exception:  # noqa: BLE001 - the answer stays saved and waiting; never lose the rest of the queue
             log.exception("grading on save failed")
+
+
+# A failure that would happen again for every answer: the rest of a batch is not sent.
+STOPS_THE_REST = (
+    "grading_limit_reached",
+    "ai_not_configured",
+    "ai_key_rejected",
+    "ai_provider_quota",
+    "ai_model_not_found",
+    "ai_unsupported",
+)
+
+
+def _mark_waiting(user_id: uuid.UUID, attempt_ids: list[uuid.UUID], reason: str) -> None:
+    if not attempt_ids:
+        return
+    with new_session() as db:
+        for a in db.scalars(
+            select(Attempt).where(
+                Attempt.id.in_(attempt_ids),
+                Attempt.user_id == user_id,
+                Attempt.status == "saved_awaiting_evaluation",
+            )
+        ):
+            a.last_evaluation_error = reason
+        db.commit()

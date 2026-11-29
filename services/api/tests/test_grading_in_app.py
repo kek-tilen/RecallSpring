@@ -21,7 +21,14 @@ from recallspring_api.ai import keys, openai_compat
 from recallspring_api.config import get_settings
 from recallspring_api.db import new_session
 from recallspring_api.main import create_app
-from recallspring_api.models import AiGradingSettings, AiUsageLedger, Assessment, Attempt, AuditEvent
+from recallspring_api.models import (
+    AiGradingSettings,
+    AiUsageLedger,
+    Assessment,
+    Attempt,
+    AuditEvent,
+    LearningEvent,
+)
 from recallspring_api.services import grading
 
 from .conftest import Api, FrozenClock, make_user
@@ -297,3 +304,159 @@ def test_removing_the_key_deletes_it_and_keeps_the_grades(owner_api: Api, azure:
         assert db.scalar(select(AiGradingSettings.user_id)) is None
         assert db.scalar(select(Assessment.provider)) == "azure_openai"
     assert keys.load(_attempt(attempt_id).user_id) is None
+
+
+# ----------------------------------------------------------------------------- several models (2026-11-29)
+
+
+def _add_sol(api: Api) -> str:
+    r = api.post(
+        "/settings/grading/models", {"model": "recallspring-sol", "price_in_per_mtok": 1.25, "price_out_per_mtok": 10}
+    )
+    assert r.status_code == 200, r.text
+    return next(m["id"] for m in r.json()["models"] if m["model"] == "recallspring-sol")
+
+
+def test_the_first_model_is_the_default_and_another_is_tested_before_it_is_added(
+    owner_api: Api, azure: FakeAzure
+) -> None:
+    view = _set_up(owner_api).json()
+    assert [(m["model"], m["is_default"]) for m in view["models"]] == [("recallspring-grading", True)]
+    assert view["default_model_id"] == view["models"][0]["id"]
+    azure.plan = [404]
+    r = owner_api.post("/settings/grading/models", {"model": "no-such-deployment"})
+    assert r.status_code == 422 and r.json()["details"]["reason"] == "ai_model_not_found"
+    sol = _add_sol(owner_api)
+    assert azure.bodies()[-1]["model"] == "recallspring-sol"  # tested at the same endpoint, with the same key
+    assert azure.requests[-1].headers["api-key"] == KEY
+    r = owner_api.post("/settings/grading/models", {"model": "recallspring-sol"})
+    assert r.status_code == 409 and r.json()["code"] == "grading_model_exists"
+    with new_session() as db:
+        actions = [a.action for a in db.scalars(select(AuditEvent).where(AuditEvent.action.like("ai.grading%")))]
+        assert "ai.grading_model_added" in actions
+    # the default cannot be removed; another can, and its grades would stay
+    default_id = owner_api.get("/settings/grading").json()["default_model_id"]
+    r = owner_api.post(f"/settings/grading/models/{default_id}/remove")
+    assert r.status_code == 409 and r.json()["code"] == "grading_model_is_default"
+    assert owner_api.post(f"/settings/grading/models/{sol}/remove").status_code == 200
+    assert len(owner_api.get("/settings/grading").json()["models"]) == 1
+
+
+def test_harder_questions_go_to_the_model_chosen_for_them(owner_api: Api, azure: FakeAzure) -> None:
+    _set_up(owner_api)  # right away
+    sol = _add_sol(owner_api)
+    r = owner_api.put("/settings/grading/options", {"harder_model_id": sol})
+    assert r.status_code == 200 and r.json()["harder_model_id"] == sol
+    ids = owner_api.course_with_question()  # a Bloom 4 question
+    attempt_id = owner_api.answer(ids["question_id"]).json()["attempt_id"]
+    assert _attempt(attempt_id).status == "evaluated"
+    assert azure.bodies()[-1]["model"] == "recallspring-sol"
+    ledger = [e for e in _ledger() if e.task == "evaluation"]
+    # 1500 in, 400 out at Sol's prices
+    assert ledger[0].cost_usd == Decimal("0.005875")
+    # the rule off: the default grades again
+    assert owner_api.put("/settings/grading/options", {"harder_model_id": None}).json()["harder_model_id"] is None
+    owner_api.answer(ids["question_id"])
+    assert azure.bodies()[-1]["model"] == "recallspring-grading"
+    # the default cannot also be the model for harder questions
+    default_id = owner_api.get("/settings/grading").json()["default_model_id"]
+    r = owner_api.put("/settings/grading/options", {"harder_model_id": default_id})
+    assert r.status_code == 422
+
+
+def test_making_another_model_the_default_keeps_the_settings_in_step(owner_api: Api, azure: FakeAzure) -> None:
+    _set_up(owner_api)
+    sol = _add_sol(owner_api)
+    owner_api.put("/settings/grading/options", {"harder_model_id": sol})
+    r = owner_api.patch(f"/settings/grading/models/{sol}", {"make_default": True})
+    assert r.status_code == 200, r.text
+    view = r.json()
+    assert view["default_model_id"] == sol and view["harder_model_id"] is None
+    assert view["model"] == "recallspring-sol" and view["price_out_per_mtok"] == 10.0
+    with new_session() as db:
+        row = db.scalar(select(AiGradingSettings))
+        assert row is not None and row.model == "recallspring-sol"
+
+
+def test_grade_again_with_another_model_keeps_the_earlier_grade(owner_api: Api, azure: FakeAzure) -> None:
+    _set_up(owner_api)
+    sol = _add_sol(owner_api)
+    ids = owner_api.course_with_question()
+    attempt_id = owner_api.answer(ids["question_id"]).json()["attempt_id"]
+    assert _attempt(attempt_id).status == "evaluated"
+    azure.grade = 4
+    r = owner_api.post(f"/attempts/{attempt_id}/grade-again", {"model_id": sol})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert len(body["assessments"]) == 2 and body["status"] == "evaluated"
+    newest = body["assessments"][-1]
+    assert body["effective_assessment_id"] == newest["id"] and newest["grade"] == 4
+    assert azure.bodies()[-1]["model"] == "recallspring-sol"
+    with new_session() as db:
+        rows = db.scalars(select(Assessment).order_by(Assessment.created_at)).all()
+        assert rows[1].supersedes_id == rows[0].id
+        events = db.scalars(select(LearningEvent).where(LearningEvent.event_type == "assessment.recorded")).all()
+        assert [e.payload["again"] for e in events] == [False, True]
+    # a failed second grade leaves the answer graded with the first one
+    azure.plan = [401]
+    r = owner_api.post(f"/attempts/{attempt_id}/grade-again", {"model_id": sol})
+    assert r.status_code == 503
+    assert _attempt(attempt_id).status == "evaluated"
+    # Results › Answers: the newest grade and when it was given; the answer may be graded with the key
+    rows = owner_api.get("/attempts").json()
+    mine = next(x for x in rows if x["attempt_id"] == attempt_id)
+    assert mine["grade"] == 4 and mine["grades"] == 2 and mine["in_app"] is True and mine["graded_at"]
+
+
+def test_answers_given_through_an_assistant_cannot_be_graded_again_with_the_key(
+    owner_api: Api, azure: FakeAzure, conn: Any
+) -> None:
+    _set_up(owner_api, mode="when_asked")
+    sol = _add_sol(owner_api)
+    ids = owner_api.course_with_question()
+    r = conn.post(
+        "/attempts",
+        {
+            "question_id": ids["question_id"],
+            "client_request_id": str(uuid.uuid4()),
+            "kind": "answer",
+            "answer_text": "In the cytoplasm.",
+            "captured_via": "answer_form",
+        },
+    )
+    assert r.status_code in (200, 201), r.text
+    attempt_id = owner_api.get("/attempts").json()[0]["attempt_id"]
+    assert owner_api.get("/attempts").json()[0]["in_app"] is False
+    r = owner_api.post(f"/attempts/{attempt_id}/grade-again", {"model_id": sol})
+    assert r.status_code == 409 and r.json()["code"] == "not_graded_with_key"
+
+
+def test_a_batch_that_stops_marks_the_answers_it_did_not_send(owner_api: Api, azure: FakeAzure) -> None:
+    _set_up(owner_api, mode="when_asked")
+    ids = owner_api.course_with_question()
+    first = owner_api.answer(ids["question_id"]).json()["attempt_id"]
+    second = owner_api.answer(ids["question_id"]).json()["attempt_id"]
+    sent = len(azure.requests)
+    azure.plan = [401]
+    r = owner_api.post("/grading/grade", {"attempt_ids": [first, second]})
+    assert r.status_code == 202 and r.json()["queued"] == 2
+    assert len(azure.requests) == sent + 1  # the second was never sent
+    assert _attempt(first).last_evaluation_error == "ai_key_rejected"
+    assert _attempt(second).last_evaluation_error == "ai_key_rejected"
+    assert _attempt(second).status == "saved_awaiting_evaluation"
+    # sending them again clears the old reason first
+    azure.plan = []
+    owner_api.post("/grading/grade", {"attempt_ids": [first, second]})
+    assert _attempt(first).status == "evaluated" and _attempt(second).status == "evaluated"
+
+
+def test_answers_are_listed_by_their_latest_change(owner_api: Api, azure: FakeAzure, frozen: FrozenClock) -> None:
+    _set_up(owner_api, mode="when_asked")
+    ids = owner_api.course_with_question()
+    older = owner_api.answer(ids["question_id"]).json()["attempt_id"]
+    frozen.advance(hours=1)
+    newer = owner_api.answer(ids["question_id"]).json()["attempt_id"]
+    assert [x["attempt_id"] for x in owner_api.get("/attempts").json()][:2] == [newer, older]
+    frozen.advance(hours=1)
+    owner_api.post(f"/attempts/{older}/evaluate")
+    assert [x["attempt_id"] for x in owner_api.get("/attempts").json()][:2] == [older, newer]

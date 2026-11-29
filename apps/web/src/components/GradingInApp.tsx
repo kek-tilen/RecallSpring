@@ -4,7 +4,7 @@ import { ApiError, request } from "../api";
 import { dateTime } from "../format";
 import { aboutCost, PROVIDER_LABELS, usd } from "../grading";
 import { keys, useGrading } from "../queries";
-import type { GradingMode, GradingProvider, GradingSettings } from "../types";
+import type { GradingMode, GradingModel, GradingProvider, GradingSettings } from "../types";
 import { Async, Confirm, ErrorNote } from "./ui";
 
 /**
@@ -215,8 +215,7 @@ function Working({ g, onChange }: { g: GradingSettings; onChange: () => void }) 
       <div className="settings-row">
         <span>
           <span>
-            {g.provider_label} · {g.model}
-            {g.reported_model && g.reported_model !== g.model ? <span className="muted"> ({g.reported_model})</span> : null}
+            {g.provider_label} · {resourceName(g.base_url)}
           </span>
           <span className="small muted">
             {g.has_key ? `Key ending …${g.key_hint ?? ""}` : "The key could not be read on this server: add it again"}
@@ -226,6 +225,7 @@ function Working({ g, onChange }: { g: GradingSettings; onChange: () => void }) 
         <span className={working ? "chip good" : "chip bad"}>{working ? "Working" : "Not working"}</span>
       </div>
       {!working && g.reason && <p className="notice warn small" style={{ margin: 0 }}>{g.reason}</p>}
+      <Models g={g} />
       <div>
         <p className="small" style={{ margin: 0 }}>
           This month: {usd(spent)} of {usd(cap)}
@@ -279,7 +279,7 @@ function Working({ g, onChange }: { g: GradingSettings; onChange: () => void }) 
       {options.error && <ErrorNote error={options.error} />}
       <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
         <button type="button" className="btn small" onClick={onChange}>
-          Change key or model
+          Change endpoint or key
         </button>
         <button type="button" className="btn small" aria-expanded={limitOpen} onClick={() => setLimitOpen(!limitOpen)}>
           Change limit
@@ -303,5 +303,246 @@ function Working({ g, onChange }: { g: GradingSettings; onChange: () => void }) 
         {remove.error && <ErrorNote error={remove.error} />}
       </Confirm>
     </div>
+  );
+}
+
+/** "my-resource" from https://my-resource.openai.azure.com/openai/v1; the host for other services. */
+function resourceName(url: string | undefined): string {
+  if (!url) return "";
+  try {
+    const host = new URL(url).hostname;
+    return host.endsWith(".azure.com") ? (host.split(".")[0] ?? host) : host;
+  } catch {
+    return url;
+  }
+}
+
+/** $0.2 and $10, not $0.2000 */
+function price(n: number): string {
+  return `$${Number(n.toFixed(4))}`;
+}
+
+/**
+ * Several models through one connection (2026-11-29): each Azure deployment (or model) with its price; one is the
+ * default; optionally another grades the harder questions (Analyze, Evaluate). One monthly limit for all.
+ */
+function Models({ g }: { g: GradingSettings }) {
+  const qc = useQueryClient();
+  const models = g.models ?? [];
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+  const harder = useMutation({
+    mutationFn: (id: string | null) =>
+      request<GradingSettings>("/settings/grading/options", { method: "PUT", json: { harder_model_id: id } }),
+    onSuccess: (view) => qc.setQueryData(keys.grading, view),
+  });
+  const others = models.filter((m) => !m.is_default);
+  const firstOther = others[0];
+  return (
+    <div className="grading-models stack" style={{ gap: 6 }}>
+      <div className="tiny muted grading-models-title">Models</div>
+      <ul className="grading-model-list" aria-label="Models">
+        {models.map((m) =>
+          editing === m.id ? (
+            <li key={m.id}>
+              <ModelEdit m={m} onDone={() => setEditing(null)} />
+            </li>
+          ) : (
+            <li key={m.id} className="grading-model-row">
+              <span>
+                <strong className="grading-model-name">{m.model}</strong>
+                {m.is_default && <span className="chip small">Default</span>}
+                {m.reported_model && m.reported_model !== m.model && <span className="muted small"> ({m.reported_model})</span>}
+              </span>
+              <span className="tiny muted">
+                in {price(m.price_in_per_mtok)} · out {price(m.price_out_per_mtok)} · {aboutCost(m.per_answer_usd)} an answer
+              </span>
+              <button type="button" className="linklike small" onClick={() => setEditing(m.id)} aria-label={`Edit ${m.model}`}>
+                Edit
+              </button>
+            </li>
+          ),
+        )}
+      </ul>
+      {adding ? (
+        <AddModel onDone={() => setAdding(false)} />
+      ) : (
+        <div>
+          <button type="button" className="btn small" onClick={() => setAdding(true)}>
+            + Add a model
+          </button>
+        </div>
+      )}
+      {firstOther && (
+        <label className="check-row small">
+          <input
+            type="checkbox"
+            checked={!!g.harder_model_id}
+            disabled={harder.isPending}
+            onChange={(e) => harder.mutate(e.target.checked ? firstOther.id : null)}
+          />
+          <span>
+            Grade harder questions (Analyze, Evaluate) with{" "}
+            {others.length > 1 ? (
+              <select
+                aria-label="Model for harder questions"
+                value={g.harder_model_id ?? firstOther.id}
+                disabled={harder.isPending}
+                onChange={(e) => harder.mutate(e.target.value)}
+              >
+                {others.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.model}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <strong>{firstOther.model}</strong>
+            )}
+          </span>
+        </label>
+      )}
+      {harder.error && <ErrorNote error={harder.error} />}
+    </div>
+  );
+}
+
+function ModelEdit({ m, onDone }: { m: GradingModel; onDone: () => void }) {
+  const qc = useQueryClient();
+  const [priceIn, setPriceIn] = useState(String(m.price_in_per_mtok));
+  const [priceOut, setPriceOut] = useState(String(m.price_out_per_mtok));
+  const done = (view: GradingSettings) => {
+    qc.setQueryData(keys.grading, view);
+    onDone();
+  };
+  const save = useMutation({
+    mutationFn: (makeDefault: boolean) =>
+      request<GradingSettings>(`/settings/grading/models/${m.id}`, {
+        method: "PATCH",
+        json: { price_in_per_mtok: Number(priceIn), price_out_per_mtok: Number(priceOut), make_default: makeDefault },
+      }),
+    onSuccess: done,
+  });
+  const remove = useMutation({
+    mutationFn: () => request<GradingSettings>(`/settings/grading/models/${m.id}/remove`, { method: "POST" }),
+    onSuccess: done,
+  });
+  const valid = priceIn !== "" && priceOut !== "" && Number(priceIn) >= 0 && Number(priceOut) >= 0;
+  return (
+    <form
+      className="stack grading-model-edit"
+      aria-label={`Edit ${m.model}`}
+      style={{ gap: 8 }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        save.mutate(false);
+      }}
+    >
+      <strong className="grading-model-name">{m.model}</strong>
+      <fieldset className="field grading-prices">
+        <legend>Price per 1M tokens (USD)</legend>
+        <span className="row" style={{ gap: 8 }}>
+          <input aria-label="Input price per million tokens" type="number" min={0} step={0.01} inputMode="decimal" value={priceIn} onChange={(e) => setPriceIn(e.target.value)} placeholder="in" />
+          <input aria-label="Output price per million tokens" type="number" min={0} step={0.01} inputMode="decimal" value={priceOut} onChange={(e) => setPriceOut(e.target.value)} placeholder="out" />
+        </span>
+      </fieldset>
+      {(save.error || remove.error) && <ErrorNote error={save.error ?? remove.error} />}
+      <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+        <button type="submit" className="btn small primary" disabled={!valid || save.isPending}>
+          Save
+        </button>
+        {!m.is_default && (
+          <button type="button" className="btn small" disabled={!valid || save.isPending} onClick={() => save.mutate(true)}>
+            Make default
+          </button>
+        )}
+        {!m.is_default && (
+          <button type="button" className="btn small danger-text" disabled={remove.isPending} onClick={() => remove.mutate()}>
+            Remove
+          </button>
+        )}
+        <button type="button" className="btn small" onClick={onDone}>
+          Cancel
+        </button>
+      </div>
+      {!m.is_default && <span className="tiny muted">Grades given with this model stay when you remove it.</span>}
+    </form>
+  );
+}
+
+function AddModel({ onDone }: { onDone: () => void }) {
+  const qc = useQueryClient();
+  const [name, setName] = useState("");
+  const [priceIn, setPriceIn] = useState("");
+  const [priceOut, setPriceOut] = useState("");
+  const [showPrices, setShowPrices] = useState(false);
+  const add = useMutation({
+    mutationFn: () =>
+      request<GradingSettings>("/settings/grading/models", {
+        method: "POST",
+        json: {
+          model: name.trim(),
+          price_in_per_mtok: showPrices && priceIn !== "" ? Number(priceIn) : undefined,
+          price_out_per_mtok: showPrices && priceOut !== "" ? Number(priceOut) : undefined,
+        },
+      }),
+    onSuccess: (view) => {
+      qc.setQueryData(keys.grading, view);
+      onDone();
+    },
+    onError: (e) => {
+      if (e instanceof ApiError && e.code === "grading_price_missing") setShowPrices(true);
+    },
+  });
+  return (
+    <form
+      className="stack grading-model-add"
+      aria-label="Add a model"
+      style={{ gap: 8 }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        add.mutate();
+      }}
+    >
+      <div className="grading-two">
+        <label className="field">
+          Deployment name or model
+          <input autoComplete="off" spellCheck={false} value={name} onChange={(e) => setName(e.target.value)} />
+          <span className="hint">Through the same endpoint and key. Tested with one tiny request first.</span>
+        </label>
+        {showPrices ? (
+          <fieldset className="field grading-prices">
+            <legend>Price per 1M tokens (USD)</legend>
+            <span className="row" style={{ gap: 8 }}>
+              <input aria-label="Input price per million tokens" type="number" min={0} step={0.01} inputMode="decimal" value={priceIn} onChange={(e) => setPriceIn(e.target.value)} placeholder="in" />
+              <input aria-label="Output price per million tokens" type="number" min={0} step={0.01} inputMode="decimal" value={priceOut} onChange={(e) => setPriceOut(e.target.value)} placeholder="out" />
+            </span>
+            <span className="hint">From your provider&apos;s price page.</span>
+          </fieldset>
+        ) : (
+          <p className="small muted grading-price-note">
+            The price is filled in from the model&apos;s list price after the test.{" "}
+            <button type="button" className="linklike" onClick={() => setShowPrices(true)}>
+              Enter it yourself
+            </button>
+          </p>
+        )}
+      </div>
+      {add.error instanceof ApiError && add.error.code === "grading_price_missing" ? (
+        <p className="notice warn small" role="status" style={{ margin: 0 }}>
+          {add.error.message}
+        </p>
+      ) : (
+        add.error && <ErrorNote error={add.error} />
+      )}
+      <div className="row" style={{ gap: 8 }}>
+        <button type="submit" className="btn small primary" disabled={!name.trim() || add.isPending}>
+          {add.isPending ? "Testing…" : "Test and add"}
+        </button>
+        <button type="button" className="btn small" onClick={onDone}>
+          Cancel
+        </button>
+      </div>
+    </form>
   );
 }

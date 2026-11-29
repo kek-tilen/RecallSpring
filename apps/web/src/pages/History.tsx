@@ -18,6 +18,9 @@ function entityLink(r: HistoryRow): string | null {
       return `/courses/${r.entity_id}`;
     case "note":
       return `/notes/${r.entity_id}`;
+    case "assessment":
+    case "attempt":
+      return r.attempt_id ? `/simulations?view=answers&open=${r.attempt_id}` : null;
     default:
       return null;
   }

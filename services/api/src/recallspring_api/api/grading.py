@@ -40,6 +40,24 @@ class GradingSetupIn(BaseModel):
 class GradingOptionsIn(BaseModel):
     mode: Mode | None = None
     monthly_limit_usd: float | None = Field(default=None, ge=0.01, le=1000)
+    # The model for harder questions (Bloom 4-5); null turns the rule off. Left out: unchanged.
+    harder_model_id: uuid.UUID | None = None
+
+
+class ModelIn(BaseModel):
+    model: str = Field(min_length=1, max_length=120)
+    price_in_per_mtok: float | None = Field(default=None, ge=0, le=1000)
+    price_out_per_mtok: float | None = Field(default=None, ge=0, le=1000)
+
+
+class ModelChangeIn(BaseModel):
+    price_in_per_mtok: float | None = Field(default=None, ge=0, le=1000)
+    price_out_per_mtok: float | None = Field(default=None, ge=0, le=1000)
+    make_default: bool = False
+
+
+class GradeAgainIn(BaseModel):
+    model_id: uuid.UUID
 
 
 class GradeIn(BaseModel):
@@ -67,8 +85,49 @@ def grading_options(
     answer they save in RecallSpring is sent to their provider at once."""
     if replay := replay_if_seen(db, ctx, payload):
         return replay
-    grading.change_options(db, ctx, payload.mode, payload.monthly_limit_usd)
+    grading.change_options(
+        db,
+        ctx,
+        payload.mode,
+        payload.monthly_limit_usd,
+        payload.harder_model_id,
+        set_harder="harder_model_id" in payload.model_fields_set,
+    )
     return commit_with_response(db, ctx, payload, 200, grading.view(db, ctx.user))
+
+
+@router.post("/settings/grading/models")
+async def add_grading_model(payload: ModelIn, ctx: WriteCtx = Depends(write_ctx)) -> dict[str, Any]:
+    """Another model (Azure deployment) through the same connection and key; tested first, like the first one."""
+    return await grading.add_model(ctx.user.id, payload.model_dump(), ctx.request_id)
+
+
+@router.patch("/settings/grading/models/{model_id}")
+def change_grading_model(
+    model_id: uuid.UUID, payload: ModelChangeIn, ctx: WriteCtx = Depends(write_ctx), db: Session = Depends(get_db)
+) -> JSONResponse:
+    if replay := replay_if_seen(db, ctx, payload):
+        return replay
+    grading.change_model(db, ctx, model_id, payload.price_in_per_mtok, payload.price_out_per_mtok, payload.make_default)
+    return commit_with_response(db, ctx, payload, 200, grading.view(db, ctx.user))
+
+
+@router.post("/settings/grading/models/{model_id}/remove")
+def remove_grading_model(
+    model_id: uuid.UUID, ctx: WriteCtx = Depends(write_ctx), db: Session = Depends(get_db)
+) -> JSONResponse:
+    """Remove a model that is not the default. Grades given with it stay."""
+    if replay := replay_if_seen(db, ctx, None):
+        return replay
+    grading.remove_model(db, ctx, model_id)
+    return commit_with_response(db, ctx, None, 200, grading.view(db, ctx.user))
+
+
+@router.post("/attempts/{attempt_id}/grade-again")
+async def grade_again(attempt_id: uuid.UUID, payload: GradeAgainIn, ctx: WriteCtx = Depends(write_ctx)) -> JSONResponse:
+    """Another grade of an answer typed in RecallSpring, with one of the learner's models. The earlier grade stays
+    visible; the newest counts for the next review date."""
+    return await grading.evaluate(ctx.user.id, attempt_id, ctx.request_id, ctx, model_id=payload.model_id)
 
 
 @router.post("/settings/grading/remove")
@@ -100,6 +159,11 @@ async def grade_waiting(payload: GradeIn, background: BackgroundTasks, ctx: Writ
                 select(Attempt).where(Attempt.id.in_(payload.attempt_ids), Attempt.user_id == ctx.user.id)
             ).all()
             ok = {a.id for a in rows if grading.in_app(a) and a.status == "saved_awaiting_evaluation"}
+            # Queued answers lose an earlier failure's reason: the page waits until each is graded or has a new one.
+            for a in rows:
+                if a.id in ok:
+                    a.last_evaluation_error = None
+            db.commit()
             return [a for a in dict.fromkeys(payload.attempt_ids) if a in ok], len(payload.attempt_ids) - len(ok)
 
     queued, skipped = await run_in_threadpool(check)
