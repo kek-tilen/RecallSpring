@@ -33,7 +33,8 @@
 ## Why RecallSpring
 
 - **Bring the AI you already have.** Study with Claude, Codex, Google Antigravity or ChatGPT, on the plan you already
-  pay for. No API keys, no extra subscription, and never a silent switch to paid API usage.
+  pay for. No API key needed, no extra subscription, and never a silent switch to paid API usage. If you want
+  answers graded inside the app as well, you can add a key of your own, with a monthly limit you set.
 - **Continue anywhere.** Start a topic in Claude tonight and pick it up in Codex tomorrow. Your answers, grades and
   plan live in RecallSpring, not in a chat, so every assistant knows where you left off. Switch any time; nothing
   is locked in.
@@ -83,8 +84,14 @@ A full study session, from a lesson with a diagram to an exam simulation and its
 
 - **Spaced repetition that schedules itself.** Grades from 0 to 4 set the next review; the last ones before an exam
   are planned around its date.
+- **Review now.** Answer your saved questions from memory, leave and continue later, look back and change an answer.
+- **Facts to learn by heart.** Ports, abbreviations, dates: short typed answers checked without a model, scheduled
+  by FSRS, so each new fact comes up on several days before the exam. They never count toward a concept's grade.
 - **Midterm and final exams.** Your readiness per topic, the weakest first, and why the plan looks the way it does.
-- **Exam simulations you can retake** in the style of your old exam paper, compared question by question.
+- **Exam simulations you can retake** in the style of your old exam paper, compared question by question. Answer
+  them one question at a time or all on one page; what you have written is saved as a draft and never lost.
+- **A cheat sheet per exam.** Key points and formulas from your material, with page references, plus your own
+  mistakes if you like. Print it on one A4 side or as long as you need.
 - **Say how sure you are.** `Unsure` and `I'm guessing` keep a lucky guess from counting as known.
 
 **Own your data**
@@ -95,6 +102,9 @@ A full study session, from a lesson with a diagram to an exam simulation and its
   OneDrive, or a synced folder (iCloud Drive and other sync apps).
 - **Backups** every night, checked by a test restore, optionally encrypted and copied to the cloud.
 - **Nothing is lost by accident.** Deleting can be undone for 30 days, and History shows every change.
+- **On your phone too.** Install the web app from the browser; Review now and Results are laid out for a small
+  screen. To reach it away from your desk, run it on a computer at home behind your own HTTPS proxy
+  ([docs/install-linux-server.md](docs/install-linux-server.md)).
 
 <table>
   <tr>
@@ -126,9 +136,11 @@ A full study session, from a lesson with a diagram to an exam simulation and its
 | **Codex** | the same MCP connector | your ChatGPT plan |
 | **Google Antigravity** | the same MCP connector | your Google plan |
 | **ChatGPT in RecallSpring** | *Sign in with ChatGPT* in the app's Chat | your ChatGPT plan |
+| **Grading in the app** (optional) | your own key: Azure OpenAI, Claude, Claude in Microsoft Foundry or another OpenAI-compatible service | an API key you pay for, with a monthly limit in USD |
 
-Use one, or several at once. Grades from any of them count the same. See
-[docs/04-AI-INTEGRATION.md](docs/04-AI-INTEGRATION.md).
+Use one, or several at once. Grades from any of them count the same. Grading in the app grades what you answer in
+RecallSpring itself, also on your phone, and stops at your limit. See
+[docs/04-AI-INTEGRATION.md](docs/04-AI-INTEGRATION.md) and [docs/grading-with-your-key.md](docs/grading-with-your-key.md).
 
 ## Get started
 
@@ -186,8 +198,8 @@ The full guide, with updates, backups and troubleshooting: [docs/install-windows
 Issues and pull requests are welcome.
 
 - [Open an issue](../../issues) if you find a bug or something unclear.
-- Read [AGENTS.md](AGENTS.md) first: its rules apply to people and coding agents alike. In short: no API keys, never
-  run model-generated code, and save raw learner input before any model call.
+- Read [AGENTS.md](AGENTS.md) first: its rules apply to people and coding agents alike. In short: an API key only as the
+  learner's own, opt-in and capped; never run model-generated code; and save raw learner input before any model call.
 - Make a pull request in small steps, with tests and the docs it changes.
 
 ### Tech stack

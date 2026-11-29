@@ -221,6 +221,7 @@ footer a { color: var(--muted); }
       <a class="hide-sm" href="#why">Why</a>
       <a class="hide-sm" href="#how">How it works</a>
       <a class="hide-sm" href="#session">A session</a>
+      <a class="hide-sm" href="#more">Features</a>
       <a href="#install">Install</a>
       <a href="https://github.com/kek-tilen/RecallSpring">GitHub</a>
     </nav>
@@ -229,7 +230,7 @@ footer a { color: var(--muted); }
 
 <main id="main">
   <div class="hero wrap">
-    <span class="badge">Early development · first beta</span>
+    <span class="badge">Early development · beta</span>
     <h1>Study your own material. Your reviews plan themselves.</h1>
     <p class="lead">An open-source study app that runs on your own computer. Learn with the AI assistant you already
       have; RecallSpring plans your reviews around your exams and keeps every answer and grade.</p>
@@ -247,7 +248,7 @@ footer a { color: var(--muted); }
       <h2>Why RecallSpring</h2>
       <p class="sub">Built for students preparing for midterms and exams from their own slides, notes and old papers.</p>
       <div class="grid">
-        <div class="card"><h3>Bring the AI you already have</h3><p>Study with Claude, Codex, Google Antigravity or ChatGPT, on the plan you already pay for. No API keys, no extra subscription.</p></div>
+        <div class="card"><h3>Bring the AI you already have</h3><p>Study with Claude, Codex, Google Antigravity or ChatGPT, on the plan you already pay for. No API key needed, no extra subscription; one of your own is optional, for grading inside the app.</p></div>
         <div class="card"><h3>Continue anywhere</h3><p>Start a topic in one assistant and pick it up in another. Your answers, grades and plan live in RecallSpring, not in a chat.</p></div>
         <div class="card"><h3>Learn first, no flashcards</h3><p>Read and summarise in your own words; questions come after. Reviews are scheduled from your graded answers and planned around your exam dates.</p></div>
         <div class="card"><h3>Works without AI too</h3><p>The review schedule and study plan are worked out by RecallSpring itself, with no model call.</p></div>
@@ -301,7 +302,22 @@ footer a { color: var(--muted); }
     </div>
   </section>
 
-  <section id="install" class="alt">
+  <section id="more" class="alt">
+    <div class="wrap">
+      <h2>More to it</h2>
+      <p class="sub">Besides studying with your assistant, RecallSpring has a few things of its own for the weeks before an exam.</p>
+      <div class="grid">
+        <div class="card"><h3>Review now</h3><p>Answer your saved questions from memory, right in RecallSpring. Leave and continue later, look back and change an answer.</p></div>
+        <div class="card"><h3>Facts to learn by heart</h3><p>Ports, abbreviations, dates. Short typed answers, checked without a model and spaced so each comes up on several days before the exam. They never count toward a concept's grade.</p></div>
+        <div class="card"><h3>Exam simulations</h3><p>Timed, in the style of your old paper. One question at a time or all on one page; what you write is saved as a draft and never lost.</p></div>
+        <div class="card"><h3>A cheat sheet per exam</h3><p>Key points and formulas from your material with page references, plus your own mistakes if you like. Print it on one A4 side or longer.</p></div>
+        <div class="card"><h3>Grading in the app, if you want it</h3><p>Add your own key (Azure OpenAI, Claude or another compatible service) to grade what you answer in RecallSpring. It stops at the monthly limit you set.</p></div>
+        <div class="card"><h3>On your phone</h3><p>Install the web app from the browser. Review now and Results are laid out for a small screen; reach it over HTTPS when it runs on a computer at home.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="install">
     <div class="wrap">
       <h2>Install</h2>
       <p class="sub">One command, on any computer with <a href="https://docs.docker.com/get-started/get-docker/">Docker</a> running. It says what it will do and asks before it changes anything.</p>
@@ -328,7 +344,7 @@ footer a { color: var(--muted); }
     </div>
   </section>
 
-  <section id="screens">
+  <section id="screens" class="alt">
     <div class="wrap">
       <h2>A look inside</h2>
       <div class="gallery" data-gallery>
