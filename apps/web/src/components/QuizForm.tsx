@@ -7,7 +7,7 @@ import type { QuizView } from "../types";
 import { CopyButton } from "./Copy";
 import { useAssistant } from "../assistant";
 import { MathText } from "./Markdown";
-import { OneSwitch } from "./OneSwitch";
+import { OneSwitch, useArrowSteps } from "./OneSwitch";
 import { Confirm, ErrorNote } from "./ui";
 
 type Answer = {
@@ -84,8 +84,8 @@ const isChoice = (item: Item) => item.type === "mcq" && Boolean(item.options);
 
 /** After a choice moves on, how long Mark as guess stays (mockup `simulation-answering-faster`, 2026-11-29). */
 export const GUESS_OFFER_MS = 6000;
-/** The pause after a choice before the next question opens, so you see what you chose (0.4 s, 2026-11-29). */
-export const MOVE_ON_MS = 400;
+/** The pause after a choice before the next question opens, while a line fills under it (0.6 s, 2026-11-29). */
+export const MOVE_ON_MS = 600;
 
 type GuessOffer = { qid: string; position: number; option: string };
 
@@ -369,23 +369,8 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
     one?.setQ(item ? String(item.position) : "0");
   };
 
-  // On a computer, ← and → move between questions (not in a text box: there they move the cursor). ↑ ↓ keep choosing.
-  const step = useRef<(d: 1 | -1) => void>(() => undefined);
-  step.current = (d) => go(at < 0 ? (d > 0 ? shown[0] : undefined) : shown[at + d]);
-  useEffect(() => {
-    if (!oneOn) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.defaultPrevented) return;
-      const t = e.target instanceof HTMLElement ? e.target : null;
-      if (t?.closest("textarea, select, [contenteditable='true'], dialog, [role='dialog']")) return;
-      if (t instanceof HTMLInputElement && t.type !== "radio" && t.type !== "checkbox") return;
-      e.preventDefault(); // a radio would otherwise change the answer
-      step.current(e.key === "ArrowRight" ? 1 : -1);
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [oneOn]);
+  // On a computer, ← and → move between questions.
+  useArrowSteps(oneOn, (d) => go(at < 0 ? (d > 0 ? shown[0] : undefined) : shown[at + d]));
 
   if (needsStart) {
     return (

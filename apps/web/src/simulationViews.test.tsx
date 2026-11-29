@@ -93,10 +93,11 @@ describe("Simulation views", () => {
     show();
     fireEvent.click(await screen.findByRole("switch", { name: "One at a time" }));
     const list = screen.getByRole("list", { name: "Questions" });
-    const rows = within(list).getAllByRole("button", { expanded: false }).concat(within(list).getAllByRole("button", { expanded: true }));
-    expect(rows).toHaveLength(3);
-    // question 1 has full points, so question 2 opens
-    expect(within(list).getByRole("button", { expanded: true }).textContent).toContain("Explain topic 2.");
+    // question 1 has full points, so question 2 opens: one card, no row repeating its text
+    expect(within(list).getAllByRole("button", { expanded: false })).toHaveLength(2);
+    expect(within(list).queryByRole("button", { expanded: true })).toBeNull();
+    expect(list.textContent?.split("Explain topic 2.")).toHaveLength(2);
+    expect(document.getElementById("sim-q-2")?.closest("li.stack")?.textContent).toContain("Partial 2");
     expect(screen.getByText("My answer 2")).toBeTruthy();
     expect(screen.queryByText("My answer 1")).toBeNull();
     expect(screen.getByText("2 of 3")).toBeTruthy();
@@ -113,10 +114,11 @@ describe("Simulation views", () => {
     await waitFor(() => expect(screen.getByText("My answer 1")).toBeTruthy());
     expect((screen.getByRole("button", { name: "‹ Previous" }) as HTMLButtonElement).disabled).toBe(true);
 
-    // a tap on the open row closes it
-    fireEvent.click(within(list).getByRole("button", { expanded: true }));
-    expect(within(list).queryByRole("button", { expanded: true })).toBeNull();
-    expect(screen.getByTestId("where").textContent).toBe("?q=0");
+    // ← and → move too
+    fireEvent.keyDown(document.body, { key: "ArrowRight" });
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("?q=2"));
+    fireEvent.keyDown(document.body, { key: "ArrowLeft" });
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("?q=1"));
   });
 
   it("remembers the switch in this browser and opens the question in the address", async () => {

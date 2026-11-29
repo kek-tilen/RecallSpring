@@ -1,11 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { request } from "../api";
 import { CopyButton } from "../components/Copy";
 import { StudyIn } from "../components/StudyIn";
 import { AwaitingGrade, QuizForm } from "../components/QuizForm";
-import { OneSwitch, readOne, writeOne } from "../components/OneSwitch";
+import { OneSwitch, readOne, useArrowSteps, writeOne } from "../components/OneSwitch";
 import { MathText } from "../components/Markdown";
 import { Async, Card, Empty, ErrorNote, GradeChip, HeadLoading, PageHead } from "../components/ui";
 import { ATTEMPT_KIND, GRADE_LABEL, dateLabel, dateTime, gradeLabel, gradedBy, plural } from "../format";
@@ -192,7 +192,18 @@ export function QuizTable({ quizzes, titles }: { quizzes: QuizSummary[]; titles?
   );
 }
 
-function Item({ item, submitted, titleId }: { item: QuizItemView; submitted: boolean; titleId?: string }) {
+function Item({
+  item,
+  submitted,
+  titleId,
+  mark,
+}: {
+  item: QuizItemView;
+  submitted: boolean;
+  titleId?: string;
+  /** One at a time: the open question is one card, with its grade and points in the heading. */
+  mark?: ReactNode;
+}) {
   const picked = item.answer?.match(/^([A-H])\)/)?.[1];
   return (
     <li className="stack" style={{ gap: 10 }}>
@@ -200,10 +211,19 @@ function Item({ item, submitted, titleId }: { item: QuizItemView; submitted: boo
         <strong id={titleId} tabIndex={titleId ? -1 : undefined}>
           {item.position}. <MathText text={item.prompt} />
         </strong>
-        <span className="small muted">
-          {submitted && item.earned !== null && item.earned !== undefined ? `${item.earned} / ` : ""}
-          {plural(item.points, "point")}
-        </span>
+        {mark ? (
+          <span className="row nowrap" style={{ gap: 8 }}>
+            {mark}
+            <span className="tiny muted">
+              {item.earned === null || item.earned === undefined ? "–" : item.earned}/{item.points}
+            </span>
+          </span>
+        ) : (
+          <span className="small muted">
+            {submitted && item.earned !== null && item.earned !== undefined ? `${item.earned} / ` : ""}
+            {plural(item.points, "point")}
+          </span>
+        )}
       </div>
       {item.type === "mcq" && item.options && (
         <ul className="options">
@@ -304,6 +324,10 @@ function OneAtATime({ items }: { items: QuizItemView[] }) {
     // The opened question's heading takes the focus, so it comes into view and a screen reader reads it.
     document.getElementById(`sim-q-${open.position}`)?.focus();
   }, [open]);
+  useArrowSteps(items.length > 0, (d) => {
+    const next = at < 0 ? (d > 0 ? items[0] : undefined) : items[at + d];
+    if (next) go(next);
+  });
   if (items.length === 0) return null;
   return (
     <Card>
@@ -312,18 +336,21 @@ function OneAtATime({ items }: { items: QuizItemView[] }) {
           const on = k === at;
           return (
             <li key={i.question_id} className={on ? "open" : undefined}>
-              <button type="button" className="sim-row" aria-expanded={on} onClick={() => go(on ? null : i)}>
-                <span className="sim-row-n">{i.position}.</span>
-                <span className="sim-row-q">{i.prompt}</span>
-                <MiniGrade item={i} />
-                <span className="tiny muted sim-row-p">
-                  {i.earned === null || i.earned === undefined ? "–" : i.earned}/{i.points}
-                </span>
-              </button>
+              {/* The open question is one card: no row above it repeats its text (2026-11-29). */}
+              {!on && (
+                <button type="button" className="sim-row" aria-expanded={false} onClick={() => go(i)}>
+                  <span className="sim-row-n">{i.position}.</span>
+                  <span className="sim-row-q">{i.prompt}</span>
+                  <MiniGrade item={i} />
+                  <span className="tiny muted sim-row-p">
+                    {i.earned === null || i.earned === undefined ? "–" : i.earned}/{i.points}
+                  </span>
+                </button>
+              )}
               {on && (
                 <div className="sim-open">
                   <ol className="list" style={{ listStyle: "none" }}>
-                    <Item item={i} submitted titleId={`sim-q-${i.position}`} />
+                    <Item item={i} submitted titleId={`sim-q-${i.position}`} mark={<MiniGrade item={i} />} />
                   </ol>
                   <div className="sim-nav">
                     <button type="button" className="btn small" disabled={k === 0} onClick={() => go(items[k - 1] ?? null)}>
