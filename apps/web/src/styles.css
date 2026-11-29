@@ -978,6 +978,19 @@ input[type="range"] {
   background: var(--surface-elevated);
 }
 
+/* A box that scrolls sideways must also hold its hidden labels (.sr-only is position: absolute). Without a position
+   here they escape the scroll box at their place in a wide table, and a phone zooms the whole page out to show
+   them, while the fixed bottom bar spans the wider page (2026-11-29). */
+.table-wrap,
+.course-tabs,
+.viz-body,
+.md-code,
+pre.template,
+.review-dots,
+.settings-toc ol {
+  position: relative;
+}
+
 table {
   width: 100%;
   border-collapse: collapse;
