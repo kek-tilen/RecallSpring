@@ -1020,7 +1020,9 @@ class AiGradingSettings(Base):
     updated_at: Mapped[datetime] = _updated()
 
     __table_args__ = (
-        CheckConstraint("provider IN ('azure_openai','openai_compatible')", name="provider"),
+        CheckConstraint(
+            "provider IN ('azure_openai','openai_compatible','anthropic_api','foundry_anthropic')", name="provider"
+        ),
         CheckConstraint("mode IN ('right_away','when_asked','assistant')", name="mode"),
         CheckConstraint("state IN ('working','not_working')", name="state"),
         CheckConstraint("monthly_limit_usd > 0 AND monthly_limit_usd <= 1000", name="monthly_limit"),
@@ -1040,12 +1042,15 @@ class AiGradingModel(Base):
     reported_model: Mapped[str | None] = mapped_column(String(120))
     price_in_per_mtok: Mapped[float] = mapped_column(Numeric(10, 4), nullable=False)
     price_out_per_mtok: Mapped[float] = mapped_column(Numeric(10, 4), nullable=False)
+    # How much a Claude model thinks before it grades (migration 0048); None means low. Other providers ignore it.
+    effort: Mapped[str | None] = mapped_column(String(10))
     tested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = _created()
 
     __table_args__ = (
         UniqueConstraint("user_id", "model", name="uq_ai_grading_models_user_model"),
         CheckConstraint("price_in_per_mtok >= 0 AND price_out_per_mtok >= 0", name="prices"),
+        CheckConstraint("effort IS NULL OR effort IN ('low','medium','high')", name="effort"),
     )
 
 
