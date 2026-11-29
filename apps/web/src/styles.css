@@ -8965,6 +8965,11 @@ input.switch:focus-visible {
 .fact-list li:first-child .fact-row {
   border-top: 0;
 }
+/* the rows draw their own dividers: no padding or border from the generic .list */
+.fact-list .list li {
+  padding: 0;
+  border: 0;
+}
 .fact-row:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;

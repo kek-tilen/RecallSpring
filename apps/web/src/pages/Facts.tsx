@@ -55,11 +55,12 @@ function useRound(courseId: string) {
   });
 }
 
-function Progress({ done, total, extra }: { done: number; total: number; extra?: string }) {
+/** "5 of 8": the facts reached so far (a miss asked again does not add one); the bar fills as facts are got. */
+function Progress({ at, done, total, extra }: { at: number; done: number; total: number; extra?: string }) {
   return (
     <div className="fact-progress">
       <span>
-        {Math.min(done + 1, total)} of {total}
+        {Math.min(at, total)} of {total}
       </span>
       <span className="fact-progress-bar" role="progressbar" aria-label="Facts done" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
         <i style={{ width: `${total ? Math.round((100 * done) / total) : 0}%` }} />
@@ -320,7 +321,8 @@ export function FactsRoundPage() {
     if (q.data && queue === null) setQueue(q.data.items.map((item) => ({ item, again: false })));
   }, [q.data, queue]);
   const refresh = () => {
-    void qc.invalidateQueries({ queryKey: factKeys.all, refetchType: "active" });
+    // not this round: a refetch would be empty now and replace the summary (gcTime 0 drops it on leaving)
+    void qc.invalidateQueries({ queryKey: factKeys.all, predicate: (x) => x.queryKey[1] !== "round" });
     void qc.invalidateQueries({ queryKey: keys.history });
   };
   const total = q.data?.items.length ?? 0;
@@ -374,7 +376,7 @@ export function FactsRoundPage() {
               </div>
               {turn && queue ? (
                 <>
-                  <Progress done={done} total={total} extra={newTotal ? plural(newTotal, "new", "new") : undefined} />
+                  <Progress at={new Set(queue.slice(0, at + 1).map((t) => t.item.fact_id)).size} done={done} total={total} extra={newTotal ? plural(newTotal, "new", "new") : undefined} />
                   <FactTurn key={at} turn={turn} newNo={newNo} newTotal={newTotal} onDone={onDone} />
                 </>
               ) : (
@@ -448,11 +450,11 @@ function PaceLine({ s }: { s: FactsSummary }) {
     <p className="tiny muted">
       Up to {p.per_day} new a day
       {p.boost_until ? ` until ${dateLabel(p.boost_until)}, then ${p.base_per_day}` : ""}.
-      {exam && p.enough && s.new > 0 ? ` Each new fact comes up on at least 3 days before ${exam.name} on ${dateLabel(exam.date)}.` : ""}
+      {exam && p.enough && s.new > 0 ? ` Each new fact comes up on at least 3 separate days before ${exam.name} on ${dateLabel(exam.date)}.` : ""}
       {exam && !p.enough ? (
         <>
           {" "}
-          Not every new fact comes up on 3 days before {exam.name}. <Link to={`/exams/${exam.target_id}`}>See the exam</Link>
+          Not every new fact comes up on 3 separate days before {exam.name}. <Link to={`/exams/${exam.target_id}`}>See the exam</Link>
         </>
       ) : null}
     </p>
@@ -521,7 +523,7 @@ function AddFact({ courseId, concepts, open, onClose }: { courseId: string; conc
       >
         <label className="field">
           Question
-          <input type="text" value={prompt} maxLength={500} required onChange={(e) => setPrompt(e.target.value)} placeholder="Which port does Kerberos use?" />
+          <input type="text" value={prompt} maxLength={500} required onChange={(e) => setPrompt(e.target.value)} placeholder="Which port does Kerberos use?" autoFocus />
         </label>
         <label className="field">
           Answer
@@ -606,7 +608,7 @@ function EditFact({ fact, onClose, onRemoved }: { fact: Fact; onClose: () => voi
   });
   return (
     <>
-      <Modal open={!confirm} title="Change a fact" onClose={onClose}>
+      <Modal open title="Change a fact" onClose={onClose}>
         <form
           className="stack"
           onSubmit={(e) => {
@@ -743,7 +745,7 @@ export function CourseFactsTab({ courseId, concepts }: { courseId: string; conce
                             <button type="button" className="fact-row" onClick={() => setEditing(f)}>
                               <span className="fact-row-qa">
                                 {f.prompt} <b>{f.answer}</b>
-                                {f.pair_id && <span className="fact-both">both ways</span>}
+                                {f.pair_id && data.items.some((o) => o.id === f.pair_id) && <span className="fact-both">both ways</span>}
                                 <span className="fact-row-meta">{meta(f)}</span>
                               </span>
                               <span className={`fact-status ${f.status}`}>{STATUS_WORD[f.status]}</span>
@@ -832,7 +834,7 @@ export function FactsExamCard({ courseId, targetId }: { courseId: string; target
         {forThis && !p.enough && p.suggested && !kept && (
           <>
             <p className="warnline small">
-              At {p.per_day} new a day, not every new fact comes up on at least 3 days before {dateLabel(p.exam!.date)}.{" "}
+              At {p.per_day} new a day, not every new fact comes up on at least 3 separate days before {dateLabel(p.exam!.date)}.{" "}
               <b>Learn {p.suggested} new a day</b> until then?
             </p>
             <div className="row">

@@ -15,7 +15,10 @@ beforeAll(() => {
       this.setAttribute("open", "");
     },
     close(this: HTMLDialogElement) {
+      // like a browser: closing fires "close", so a dialog that closes another one is caught here
+      if (!this.hasAttribute("open")) return;
       this.removeAttribute("open");
+      this.dispatchEvent(new Event("close"));
     },
   });
 });
@@ -100,8 +103,10 @@ describe("a round of facts", () => {
       ],
     };
     let f2 = 0;
+    let rounds = 0;
     const calls = serve(({ method, path }) => {
-      if (path === "/courses/c1/facts/round") return json(round);
+      // the server has nothing left once the round is answered: a refetch must not replace the summary
+      if (path === "/courses/c1/facts/round") return json(rounds++ === 0 ? round : { ...round, items: [] });
       if (method === "POST" && path === "/facts/f1/answers")
         return json(outcome({ written: " 22", next_due_on: inDays(2) }), 201);
       if (method === "POST" && path === "/facts/f2/answers") {
@@ -160,6 +165,8 @@ describe("a round of facts", () => {
     const stats = screen.getByText("first time").closest(".fact-stats")!;
     expect(stats.textContent).toBe("1first time1after another try0shown");
     expect(screen.getByText(/Next: 1 in 2 days\./)).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByText("Nothing to learn here today.")).toBeNull();
   });
 
   it("leaves a close answer to the learner", async () => {
@@ -305,7 +312,7 @@ describe("the exam's Facts card", () => {
     });
     show("/exams/t1", <FactsExamCard courseId="c1" targetId="t1" />);
     expect(await screen.findByText("15 of 64 recalled · 5 learning · 44 new")).toBeTruthy();
-    expect(screen.getByText(/not every new fact comes up on at least 3 days before 12 Dec 2026/)).toBeTruthy();
+    expect(screen.getByText(/not every new fact comes up on at least 3 separate days before 12 Dec 2026/)).toBeTruthy();
     expect(calls.some((c) => c.method === "POST")).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "20 a day until 12 Dec 2026" }));
     await waitFor(() => expect(calls.find((c) => c.method === "POST")?.body).toEqual({ boost_per_day: 20, boost_until: "2026-12-12" }));
