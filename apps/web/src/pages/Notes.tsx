@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { ApiError, get, newKey, request } from "../api";
 import { Markdown, SOURCE_REF, SourceRef, type Refs } from "../components/Markdown";
 import { NoteAttachDialog, refText, type PickedFile } from "../components/NoteAttach";
-import { Async, Card, Confirm, Empty, ErrorNote, PageHead } from "../components/ui";
+import { Async, Card, Confirm, Empty, ErrorNote, HeadLoading, PageHead } from "../components/ui";
 import { dateLabel, dateTime, plural, relativeDay } from "../format";
 import { courseTitles, useCourses, useNotes } from "../queries";
 import type { Note, NoteRef, NoteRevision } from "../types";
@@ -451,7 +451,7 @@ export function NotePage() {
   const titles = courseTitles(courses.data);
   return (
     <div className="page">
-      <Async q={q} lines={6}>
+      <Async q={q} lines={6} head={<HeadLoading title="Note" crumbs sub={false} />}>
         {(note) => (
           <>
             <PageHead

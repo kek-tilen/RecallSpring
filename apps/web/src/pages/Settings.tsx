@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { TimeZoneSelect, useSaveProfile } from "./Welcome";
 import { greeting } from "./Home";
 import { request } from "../api";
@@ -912,12 +912,24 @@ export function SettingsPage() {
     const id = hash.slice(1);
     if (id && !SECTIONS.some((x) => x.id === id)) document.getElementById(id)?.scrollIntoView?.({ block: "start" });
   }, [hash]);
+  // On a phone the sections are one row that scrolls sideways (2026-11-29): a fade on the right says there is more.
+  const toc = useRef<HTMLOListElement>(null);
+  const [more, setMore] = useState(false);
+  const moreRight = () => {
+    const el = toc.current;
+    setMore(!!el && el.scrollWidth - el.clientWidth - el.scrollLeft > 4);
+  };
+  useEffect(() => {
+    moreRight();
+    window.addEventListener("resize", moreRight);
+    return () => window.removeEventListener("resize", moreRight);
+  }, []);
   return (
     <div className="page settings-page">
       <div className="settings-layout">
         <nav className="settings-toc" aria-label="Settings sections">
           <h1 className="settings-h1">Settings</h1>
-          <ol>
+          <ol ref={toc} onScroll={moreRight} data-more={more || undefined}>
             {SECTIONS.map((x) => (
               <li key={x.id}>
                 <Link to={{ hash: x.id }} replace aria-current={current === x.id ? "page" : undefined}>

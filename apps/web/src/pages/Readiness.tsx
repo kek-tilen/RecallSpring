@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { CourseDot } from "../components/organise";
-import { Async, Card, Empty, Meter, PageHead } from "../components/ui";
+import { Async, Card, Empty, HeadLoading, Meter, PageHead } from "../components/ui";
 import { dateLabel, gradeLabel, plural } from "../format";
 import { useReadiness } from "../queries";
 import type { ExamReadiness, ReadinessConcept, ReadinessCounts, ReadinessState } from "../types";
@@ -187,8 +187,10 @@ function Simulations({ r }: { r: ExamReadiness }) {
   return (
     <ul className="list">
       {r.simulations.map((q) => (
-        <li key={q.id} className="row" style={{ justifyContent: "space-between" }}>
-          <Link to={`/simulations/${q.id}`}>{q.title}</Link>
+        <li key={q.id} className="row row-link" style={{ justifyContent: "space-between" }}>
+          <Link to={`/simulations/${q.id}`} className="row-link-main">
+            {q.title}
+          </Link>
           <span className="small muted">
             {q.status === "submitted"
               ? q.earned_points !== null && q.max_points
@@ -209,7 +211,7 @@ export function ReadinessPage() {
   const q = useReadiness(targetId);
   return (
     <div className="page">
-      <Async q={q} lines={6}>
+      <Async q={q} lines={6} head={<HeadLoading />}>
         {(r) => {
           const t = r.target;
           const s = r.summary;

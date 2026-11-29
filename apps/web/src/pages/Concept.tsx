@@ -2,7 +2,7 @@ import { Link, useParams } from "react-router";
 import { MathText } from "../components/Markdown";
 import { ClarityPanel } from "../components/Clarity";
 import { StudyIn } from "../components/StudyIn";
-import { Async, BandChip, Card, Difficulty, Empty, GradeChip, PageHead, StudyChip } from "../components/ui";
+import { Async, BandChip, Card, Difficulty, Empty, GradeChip, HeadLoading, PageHead, StudyChip } from "../components/ui";
 import { ATTEMPT_KIND, CAPTURED_VIA, DIFFICULTY_SOURCE, STUDY_SOURCE, dateLabel, dateTime, gradedBy, plural, relativeDay } from "../format";
 import { useConcept, useCourses } from "../queries";
 
@@ -12,7 +12,7 @@ export function ConceptPage() {
   const courses = useCourses();
   return (
     <div className="page">
-      <Async q={q} lines={8}>
+      <Async q={q} lines={8} head={<HeadLoading crumbs sub={false} />}>
         {(c) => {
           const course = courses.data?.find((x) => x.id === c.course_id);
           return (
@@ -54,7 +54,15 @@ export function ConceptPage() {
                               ? `Next review ${dateLabel(c.review.due_at)} (${relativeDay(c.review.due_at)}). You can practise before then: a new question from memory, graded.`
                               : "A new question from memory at your practice level, graded; the first graded answer schedules reviews."}
                         </p>
-                        <StudyIn course={forCourse} review={{ concept, due }} />
+                        {/* 2026-11-29: Review now (the course's due concepts, answered here) comes first when it is due. */}
+                        <div className="concept-actions">
+                          {due && (
+                            <Link to={`/review/now/${c.course_id}`} className="btn small primary">
+                              Review now
+                            </Link>
+                          )}
+                          <StudyIn course={forCourse} review={{ concept, due }} quiet={due} />
+                        </div>
                       </Card>
                     );
                   })()}

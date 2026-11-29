@@ -6,7 +6,7 @@ import { CopyButton } from "../components/Copy";
 import { StudyIn } from "../components/StudyIn";
 import { AwaitingGrade, QuizForm } from "../components/QuizForm";
 import { MathText } from "../components/Markdown";
-import { Async, Card, Empty, ErrorNote, GradeChip, PageHead } from "../components/ui";
+import { Async, Card, Empty, ErrorNote, GradeChip, HeadLoading, PageHead } from "../components/ui";
 import { ATTEMPT_KIND, dateLabel, dateTime, gradedBy, plural } from "../format";
 import { courseTitles, keys, useCourses, useQuiz } from "../queries";
 import type { QuizComparison, QuizItemView, QuizSummary, QuizView } from "../types";
@@ -271,7 +271,7 @@ export function SimulationPage() {
   const [onlyMissed, setOnlyMissed] = useState(false);
   return (
     <div className="page">
-      <Async q={q} lines={8}>
+      <Async q={q} lines={8} head={<HeadLoading crumbs />}>
         {(quiz) => {
           const submitted = quiz.status === "submitted";
           const items = onlyMissed ? quiz.items.filter((i) => (i.earned ?? 0) < i.points) : quiz.items;

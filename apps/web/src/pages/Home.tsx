@@ -157,7 +157,7 @@ export function examFor(d: Dashboard, item: PlanItem): TargetCapacity | null {
 
 function WhyLink({ exam }: { exam: TargetCapacity }) {
   return (
-    <Link to={`/exams/${exam.target_id}#why`} className="muted" aria-label={`Why this plan for ${exam.target} in ${exam.course_title}`}>
+    <Link to={`/exams/${exam.target_id}#why`} className="muted why-link" aria-label={`Why this plan for ${exam.target} in ${exam.course_title}`}>
       Why?
     </Link>
   );
@@ -197,9 +197,11 @@ function TodayPlan({ items }: { items: PlanItem[] }) {
       </h2>
       <ul>
         {items.map((i) => (
-          <li key={`${i.category}-${i.concept_id}`}>
+          <li key={`${i.category}-${i.concept_id}`} className="row-link">
             <span className="home-plan-what">
-              <Link to={`/concepts/${i.concept_id}`}>{i.term}</Link>
+              <Link to={`/concepts/${i.concept_id}`} className="row-link-main">
+                {i.term}
+              </Link>
               <span className="muted">
                 {" "}
                 · {i.course_title} · {SHORT_TAG[i.category].toLowerCase()}
@@ -489,7 +491,16 @@ export function HomePage() {
   const chosen = !!session?.assistant; // several assistants on purpose (a mix) is a choice too
   return (
     <div className="page">
-      <Async q={q} lines={6}>
+      <Async
+        q={q}
+        lines={6}
+        head={
+          <header className="home-hello">
+            <p className="home-date">{longToday()}</p>
+            <h1 className="home-greeting">{greeting(new Date().getHours(), name)}</h1>
+          </header>
+        }
+      >
         {(d) => {
           const started = d.counts.courses > 0;
           const next = d.plan.items[0];

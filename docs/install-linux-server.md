@@ -160,6 +160,10 @@ moves with the database: an assistant that used it keeps working once it points 
   ([remote-connector.md](remote-connector.md)).
 - **Claude** (Desktop, claude.ai, phone): not yet. Claude connects from Anthropic's cloud and needs its own sign-in
   (OAuth) to the connector, which RecallSpring does not offer yet ([remote-connector.md](remote-connector.md)).
+- **On a phone or tablet** (2026-11-29): the web app, installed from the browser, with Review now and Results laid
+  out for it. No assistant works from a phone yet, so "Review in…" says "Not yet on phone"; answers saved there wait
+  for a grade until your assistant grades them on a computer. Without a connection the app shows an offline page,
+  and an answer you were typing stays on the phone as a draft (for 7 days) until you save it.
 - **Sign in with ChatGPT**: not from a server. OpenAI sends the sign-in back to `http://127.0.0.1` on the computer
   that runs RecallSpring.
 

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { newKey, request } from "../api";
 import { MathText } from "../components/Markdown";
@@ -126,6 +126,12 @@ function Run({ first, title }: { first: ReviewRunView; title: string }) {
     if (!closed) setPos(nextOpen(next, at));
   };
   const item = pos === null ? undefined : run.items[pos];
+  const dots = useRef<HTMLOListElement>(null);
+  useEffect(() => {
+    // On a phone the dots scroll sideways (2026-11-29): keep the current one in view.
+    const now = dots.current?.querySelector<HTMLElement>('[aria-current="step"]');
+    now?.scrollIntoView?.({ block: "nearest", inline: "center" });
+  }, [pos]);
   return (
     <>
       <div className="review-run-top">
@@ -157,7 +163,7 @@ function Run({ first, title }: { first: ReviewRunView; title: string }) {
           {end.error && <ErrorNote error={end.error} />}
         </div>
       )}
-      <ol className="review-dots" aria-label="Questions in this review">
+      <ol ref={dots} className="review-dots" aria-label="Questions in this review">
         {run.items.map((i) => {
           const state = stateOf(i);
           return (
@@ -192,7 +198,12 @@ function Run({ first, title }: { first: ReviewRunView; title: string }) {
                 key={item.position}
                 courseId={run.course_id}
                 item={item}
-                review={{ runId: run.id, position: item.position, onSaved: (r) => saved(r, item.position, false) }}
+                review={{
+                  runId: run.id,
+                  position: item.position,
+                  onSaved: (r) => saved(r, item.position, false),
+                  onSkip: () => go(item.position + 1 < run.total ? item.position + 1 : null),
+                }}
               />
             )
           ) : changing && item.answer.can_change ? (

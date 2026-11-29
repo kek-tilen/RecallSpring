@@ -793,6 +793,14 @@ hr.soft {
   font-size: 0.875rem;
 }
 
+/* Touch phones (2026-11-29): every button is at least 44 px high, the small ones too. */
+@media (max-width: 860px) and (pointer: coarse) {
+  .btn,
+  .btn.small {
+    min-height: 44px;
+  }
+}
+
 .btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;
@@ -936,6 +944,32 @@ input[type="range"] {
 }
 
 /* ------------------------------------------------------------------ tables & lists */
+
+/* A row whose main link covers the whole row (2026-11-29): at least 44 px high, easy to hit with a thumb. */
+.row-link {
+  position: relative;
+  min-height: 44px;
+}
+
+.row-link .row-link-main::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.row-link :is(a, button):not(.row-link-main) {
+  position: relative;
+  z-index: 1;
+}
+
+/* Touch: small text links get a taller tap area without changing how they look. */
+@media (pointer: coarse) {
+  .why-link {
+    display: inline-block;
+    padding: 10px 4px;
+    margin: -10px -4px;
+  }
+}
 
 .table-wrap {
   overflow-x: auto;
@@ -1244,6 +1278,27 @@ tbody tr:hover td {
   50% {
     opacity: 0.5;
   }
+}
+
+/* The page head while loading (HeadLoading, 2026-11-29): grey bars the size of the real lines. */
+.head-loading .skeleton {
+  display: block;
+  height: 1em;
+}
+
+.skeleton.skeleton-title {
+  width: min(60%, 320px);
+  height: 0.9em;
+  margin: 0.1em 0;
+}
+
+.skeleton.skeleton-sub {
+  width: min(45%, 260px);
+}
+
+.skeleton.skeleton-crumbs {
+  width: 140px;
+  height: 0.8em;
 }
 
 /* ------------------------------------------------------------------ plan & timeline */
@@ -2485,6 +2540,12 @@ tr.selected td {
 /* Study in… on a course card (ADR-012 §3) */
 .study-in {
   position: relative;
+}
+
+/* Not yet on phone (2026-11-29): the button stays, greyed; it opens a sheet that says why. */
+.btn.not-yet {
+  color: var(--muted);
+  border-style: dashed;
 }
 
 .study-in-menu {
@@ -4722,6 +4783,11 @@ math mtable mtd {
   cursor: help;
 }
 .help-tip-btn:hover, .help-tip-btn:focus-visible { color: var(--primary); border-color: var(--primary); }
+/* Touch (2026-11-29): a bigger "?" with a 44 px tap area around it. */
+@media (pointer: coarse) {
+  .help-tip-btn { position: relative; width: 24px; height: 24px; font-size: 13px; }
+  .help-tip-btn::after { content: ""; position: absolute; inset: -10px; }
+}
 /* Fixed to the viewport while shown (HelpTip places it), so a table's scroll box or a card never cuts it off. */
 .help-tip-text {
   position: fixed;
@@ -4854,6 +4920,18 @@ math mtable mtd {
 
   .settings-toc a[aria-current="true"] {
     border-bottom-color: var(--primary);
+  }
+
+  /* more sections to the right (2026-11-29) */
+  .settings-toc ol[data-more] {
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 48px), transparent);
+    mask-image: linear-gradient(90deg, #000 calc(100% - 48px), transparent);
+  }
+
+  .settings-toc a {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
   }
 
   /* below the row of tabs that stays at the top */
@@ -5984,6 +6062,197 @@ details.c2c-version > summary {
   pointer-events: none;
 }
 
+/* Phones (2026-11-29): Save stays in reach while typing, the dots scroll sideways and fold away while typing. */
+@media (max-width: 860px) {
+  .answer-bar {
+    position: sticky;
+    bottom: calc(60px + env(safe-area-inset-bottom, 0px));
+    z-index: 5;
+    flex-wrap: nowrap;
+    margin: 0 -20px -20px;
+    padding: 8px 20px;
+    background: var(--surface-elevated);
+    border-top: 1px solid var(--border);
+    border-radius: 0 0 var(--radius-card) var(--radius-card);
+  }
+
+  .answer-bar .btn {
+    min-height: 44px;
+  }
+
+  .answer-bar .btn.primary {
+    flex: 1;
+  }
+
+  /* While typing the keyboard takes the bottom: the bottom bar hides and Save sits right on the keyboard. */
+  .shell:has(:is(textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"])):focus) .tabbar {
+    display: none !important;
+  }
+
+  .shell:has(textarea:focus) .answer-bar {
+    bottom: 0;
+    border-radius: 0;
+  }
+
+  .shell:has(.review-run textarea:focus) .review-dots {
+    display: none;
+  }
+
+  .review-dots {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 8px;
+    margin-inline: -4px;
+    padding: 2px 4px;
+  }
+
+  .review-dots::-webkit-scrollbar {
+    display: none;
+  }
+
+  .review-dots li {
+    flex: none;
+  }
+
+  .review-dot {
+    width: 36px;
+    height: 36px;
+  }
+
+  .review-run-top {
+    min-height: 44px;
+  }
+
+  .review-run-top .linklike,
+  .review-run-top a {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .review-run-nav .btn {
+    min-height: 44px;
+  }
+}
+
+/* Keyboard hints mean nothing on a touch screen (2026-11-29). */
+@media (hover: none) and (pointer: coarse) {
+  .save-key-hint,
+  .keys-hint {
+    display: none;
+  }
+}
+
+/* The concept page: Review now first, then Review in… (2026-11-29); stacked with room between on a phone. */
+.concept-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+@media (max-width: 860px) {
+  .concept-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .concept-actions > .btn,
+  .concept-actions .study-in > .btn {
+    width: 100%;
+    min-height: 44px;
+    justify-content: center;
+  }
+}
+
+/* A sheet from the bottom (components/ui.tsx Sheet, 2026-11-29). */
+dialog.sheet {
+  margin: auto auto 0;
+  width: min(100%, 560px);
+  max-width: 100%;
+  max-height: 85vh;
+  padding: 0;
+  border: 0;
+  border-radius: 18px 18px 0 0;
+  background: var(--surface-elevated);
+  color: var(--ink);
+  box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.18);
+}
+
+dialog.sheet::backdrop {
+  background: rgba(20, 30, 27, 0.35);
+}
+
+.sheet-body {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+}
+
+.sheet-grab {
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border-strong);
+  margin: 0 auto 8px;
+}
+
+.sheet-title {
+  margin: 0 0 4px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.sheet-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 2px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.sheet-title + .sheet-row,
+.sheet-grab + .sheet-row {
+  border-top: 0;
+}
+
+.sheet-row:disabled,
+.sheet-row[aria-disabled="true"] {
+  color: var(--muted);
+  cursor: default;
+}
+
+.sheet-tag {
+  flex: none;
+  font-size: 0.75rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.sheet-note {
+  margin: 8px 2px 4px;
+}
+
+.sheet-body .btn.primary {
+  margin-top: 8px;
+  min-height: 44px;
+  justify-content: center;
+}
+
 /* ------------------------------------------------------------------ Results (UI direction, 2026-11-27) */
 .results-head {
   display: flex;
@@ -6133,6 +6402,64 @@ details.c2c-version > summary {
 
 .results-answers li.open .answer-detail {
   margin-top: 10px;
+}
+
+.filter-clear {
+  align-self: flex-end;
+  min-height: 42px;
+}
+
+/* Phones (2026-11-29): the filters are two chips on one line; a chip that is set turns green. */
+@media (max-width: 860px) {
+  .results-filters {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 4px;
+  }
+
+  .results-filters .field.filter-chip {
+    min-width: 0;
+    flex: 0 1 auto;
+  }
+
+  .filter-chip .filter-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .filter-chip select {
+    width: auto;
+    max-width: 52vw;
+    min-height: 40px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    border-color: var(--border-strong);
+    background: var(--surface-elevated);
+    font-size: 0.9rem;
+    text-overflow: ellipsis;
+  }
+
+  .filter-chip.set select {
+    background: var(--tint, var(--ramp-0));
+    border-color: var(--primary);
+    color: var(--tint-ink, var(--ink));
+  }
+
+  .filter-clear {
+    align-self: center;
+    min-height: 40px;
+    padding: 0 6px;
+  }
+
+  .results-answer {
+    min-height: 48px;
+    padding: 6px 0;
+  }
 }
 
 @media (max-width: 860px) {

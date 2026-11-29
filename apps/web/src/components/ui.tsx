@@ -69,15 +69,57 @@ export function ErrorNote({ error }: { error: unknown }) {
   );
 }
 
-/** Loading / error / content in one place. */
-export function Async<T>({ q, children, lines }: {
+/**
+ * Loading / error / content in one place. ``head`` is drawn while loading and on an error (2026-11-29), usually a
+ * HeadLoading or the page's own title, so the page title does not appear late and push everything down.
+ */
+export function Async<T>({ q, children, lines, head }: {
   q: { data: T | undefined; error: unknown; isPending: boolean };
   children: (data: T) => ReactNode;
   lines?: number;
+  head?: ReactNode;
 }) {
-  if (q.isPending) return <Loading lines={lines} />;
-  if (q.error) return <ErrorNote error={q.error} />;
+  if (q.isPending) {
+    return (
+      <>
+        {head}
+        <Loading lines={lines} />
+      </>
+    );
+  }
+  if (q.error) {
+    return (
+      <>
+        {head}
+        <ErrorNote error={q.error} />
+      </>
+    );
+  }
   return <>{children(q.data as T)}</>;
+}
+
+/**
+ * The page head while its data loads (2026-11-29): the known title, or a grey bar where a title from the data goes,
+ * and grey lines for the breadcrumb and the line under it, so the page does not jump when it arrives.
+ */
+export function HeadLoading({ title, crumbs, sub = true }: { title?: ReactNode; crumbs?: boolean; sub?: boolean }) {
+  return (
+    <header className="page-head head-loading">
+      <div>
+        {crumbs && (
+          <div className="crumbs" aria-hidden="true">
+            <span className="skeleton skeleton-crumbs" />
+          </div>
+        )}
+        <h1>{title ?? <span className="skeleton skeleton-title" aria-hidden="true" />}</h1>
+        {sub && (
+          <p className="sub" aria-hidden="true">
+            <span className="skeleton skeleton-sub" />
+          </p>
+        )}
+      </div>
+    </header>
+  );
 }
 
 export function PageHead({ title, sub, crumbs, children }: {
@@ -359,5 +401,44 @@ export function SectionMenu({ label, children }: { label: string; children: Reac
       </summary>
       <div className="section-menu-list">{children}</div>
     </details>
+  );
+}
+
+/**
+ * A sheet that slides up from the bottom of a phone (2026-11-29), as a modal dialog: the page behind is inert,
+ * Escape or a tap outside closes it. Each choice inside is a full-width row (``.sheet-row``).
+ */
+export function Sheet({ open, label, onClose, children }: { open: boolean; label: string; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = ref.current;
+    if (!d) return;
+    if (open && !d.open) {
+      if (typeof d.showModal === "function") d.showModal();
+      else d.setAttribute("open", "");
+    } else if (!open && d.open) {
+      if (typeof d.close === "function") d.close();
+      else d.removeAttribute("open");
+    }
+  }, [open]);
+  return (
+    <dialog
+      ref={ref}
+      className="sheet"
+      aria-label={label}
+      onClose={onClose}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClick={(e) => {
+        if (e.target === ref.current) onClose(); // the backdrop
+      }}
+    >
+      <div className="sheet-body">
+        <span className="sheet-grab" aria-hidden="true" />
+        {open && children}
+      </div>
+    </dialog>
   );
 }

@@ -4,6 +4,7 @@ import { Link, useLocation, useSearchParams } from "react-router";
 import { get, request } from "../api";
 import { ASSISTANTS } from "../assistant";
 import { dateTime } from "../format";
+import { useTouch } from "../media";
 import { AssistantNextSteps, choiceBody, TILE, useSaveProfile } from "../pages/Welcome";
 import { keys, useSession } from "../queries";
 import type { AssistantClient, AssistantKey, AssistantsStatus, ConnectorSettings, ConnectorToken } from "../types";
@@ -408,6 +409,8 @@ export function AssistantsPanel({ s, c }: { s: AssistantsStatus; c?: ConnectorSe
   const disconnect = useDisconnect(unticking ?? "chatgpt");
   const item = (key: AssistantKey) => s.items.find((i) => i.key === key);
   const order = ASSISTANTS.map((a) => a.key);
+  // On a phone or tablet no assistant can be set up yet (2026-11-29); a connected one can still be managed.
+  const touch = useTouch();
 
   function choose(next: AssistantKey[], then?: () => void) {
     const sorted = order.filter((k) => next.includes(k));
@@ -465,18 +468,21 @@ export function AssistantsPanel({ s, c }: { s: AssistantsStatus; c?: ConnectorSe
                   <h3 className="settings-row-title">{label(k)}</h3>
                   <span className={on ? "chip good" : "chip"}>{k === "chatgpt" ? (on ? "Signed in" : "Not signed in") : on ? "Connected" : "Not connected"}</span>
                   {!picked.includes(k) && <span className="chip">Not in your list</span>}
+                  {touch && !on && <span className="chip">Not yet on phone</span>}
                 </span>
-                <span className="small muted">{detail.filter(Boolean).join(" · ")}</span>
+                <span className="small muted">{touch && !on ? "Set it up on a computer." : detail.filter(Boolean).join(" · ")}</span>
               </span>
-              <button
-                type="button"
-                className="btn small"
-                aria-expanded={open === k}
-                aria-label={`${verb} ${label(k)}`}
-                onClick={() => setOpen(open === k ? null : k)}
-              >
-                {open === k ? "Close" : verb}
-              </button>
+              {!(touch && !on) && (
+                <button
+                  type="button"
+                  className="btn small"
+                  aria-expanded={open === k}
+                  aria-label={`${verb} ${label(k)}`}
+                  onClick={() => setOpen(open === k ? null : k)}
+                >
+                  {open === k ? "Close" : verb}
+                </button>
+              )}
             </div>
             {open === k && (
               <div className="assistant-steps">

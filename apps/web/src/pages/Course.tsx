@@ -4,7 +4,7 @@ import { Fragment, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { get, request } from "../api";
 import { MathText } from "../components/Markdown";
-import { Async, BandChip, BandMeter, Card, Difficulty, Empty, ErrorNote, GradeChip, PageHead, StudyChip, StudyMeter } from "../components/ui";
+import { Async, BandChip, BandMeter, Card, Difficulty, Empty, ErrorNote, GradeChip, HeadLoading, PageHead, StudyChip, StudyMeter } from "../components/ui";
 import { CourseDialog, CourseDot, FocusControl, groupPath } from "../components/organise";
 import { TargetDialog } from "../components/TargetDialog";
 import { CheckChip, CheckFirstPanel, PracticeLimitControl } from "../components/CheckFirst";
@@ -52,7 +52,7 @@ export function CoursePage() {
 
   return (
     <div className="page course-page">
-      <Async q={q} lines={8}>
+      <Async q={q} lines={8} head={<HeadLoading crumbs />}>
         {(o) => {
           const active = o.targets.find((t) => t.id === o.active_target_id);
           const isInterest = o.course.kind === "interest";

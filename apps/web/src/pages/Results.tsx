@@ -359,22 +359,23 @@ function Answers({ courseId }: { courseId?: string }) {
         );
         return (
           <>
+            {/* On a phone the two filters are chips on one line (2026-11-29); each opens the phone's own picker. */}
             <div className="results-filters">
               {!courseId && (
-              <label className="field">
-                Course
-                <select value={course} onChange={(e) => setCourse(e.target.value)}>
-                  <option value="all">All courses</option>
-                  {(courses.data ?? []).map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                <label className={course === "all" ? "field filter-chip" : "field filter-chip set"}>
+                  <span className="filter-label">Course</span>
+                  <select value={course} onChange={(e) => setCourse(e.target.value)}>
+                    <option value="all">All courses</option>
+                    {(courses.data ?? []).map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               )}
-              <label className="field">
-                Grade
+              <label className={grade === "all" ? "field filter-chip" : "field filter-chip set"}>
+                <span className="filter-label">Grade</span>
                 <select value={grade} onChange={(e) => setGrade(e.target.value)}>
                   {GRADES.map(([v, label]) => (
                     <option key={v} value={v}>
@@ -383,6 +384,18 @@ function Answers({ courseId }: { courseId?: string }) {
                   ))}
                 </select>
               </label>
+              {(course !== "all" && !courseId) || grade !== "all" ? (
+                <button
+                  type="button"
+                  className="linklike small filter-clear"
+                  onClick={() => {
+                    setCourse("all");
+                    setGrade("all");
+                  }}
+                >
+                  Clear
+                </button>
+              ) : null}
             </div>
             {shown.length === 0 ? (
               <p className="muted">{rows.length === 0 ? "No answers yet." : "No answers match these filters."}</p>

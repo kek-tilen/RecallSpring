@@ -6,10 +6,10 @@ import { Link, useParams, useSearchParams } from "react-router";
 import { get, newKey, request } from "../api";
 import { SelfAssessOffer, SelfCheckNote, SelfTag } from "../components/SelfAssess";
 import { MathText } from "../components/Markdown";
-import { Async, Card, ErrorNote, GradeChip, PageHead } from "../components/ui";
+import { Async, Card, ErrorNote, GradeChip, PageHead, Sheet } from "../components/ui";
 import { UNSURE_HINT, dateTime } from "../format";
 import { keys } from "../queries";
-import { usePhone } from "../media";
+import { useOnline, usePhone } from "../media";
 import type { AttemptDetail, ConceptRow, ReviewRunView } from "../types";
 
 /**
@@ -33,6 +33,15 @@ interface QuestionView {
 interface Draft {
   text: string;
   key: string; // client_request_id: the same one on every retry, so a lost response never saves twice
+  at?: number; // when it was last typed (ms); older than DRAFT_DAYS and it is dropped
+}
+
+/** A draft that is never saved is kept this long in this browser (2026-11-29). */
+export const DRAFT_DAYS = 7;
+const DRAFT_PREFIXES = ["rs-answer-draft:", "rs-answer-note:", "rs-summary-draft:"];
+
+function stale(d: Partial<Draft>, now: number): boolean {
+  return typeof d.at === "number" && now - d.at > DRAFT_DAYS * 86_400_000;
 }
 
 function readDraft(storeKey: string, initial = ""): Draft {
@@ -40,12 +49,32 @@ function readDraft(storeKey: string, initial = ""): Draft {
     const raw = localStorage.getItem(storeKey);
     if (raw) {
       const d = JSON.parse(raw) as Partial<Draft>;
-      if (typeof d.text === "string" && typeof d.key === "string") return { text: d.text, key: d.key };
+      if (stale(d, Date.now())) localStorage.removeItem(storeKey);
+      else if (typeof d.text === "string" && typeof d.key === "string") return { text: d.text, key: d.key, at: d.at };
     }
   } catch {
     /* storage unavailable: start empty */
   }
   return { text: initial, key: newKey() };
+}
+
+/** Drops drafts older than DRAFT_DAYS from this browser; run once when the app starts. */
+export function dropOldDrafts(now = Date.now()) {
+  try {
+    const old: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || !DRAFT_PREFIXES.some((p) => k.startsWith(p))) continue;
+      try {
+        if (stale(JSON.parse(localStorage.getItem(k) ?? "{}") as Partial<Draft>, now)) old.push(k);
+      } catch {
+        /* not ours to judge */
+      }
+    }
+    old.forEach((k) => localStorage.removeItem(k));
+  } catch {
+    /* storage unavailable */
+  }
 }
 
 /** ``initial`` is the text when nothing is stored yet (Change answer starts from the saved answer). */
@@ -54,7 +83,7 @@ export function useDraft(storeKey: string, initial = ""): [Draft, (text: string)
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the initial text matters only for a new key
   useEffect(() => setDraft(readDraft(storeKey, initial)), [storeKey]);
   const update = (text: string) => {
-    const next = { ...draft, text };
+    const next = { ...draft, text, at: Date.now() };
     setDraft(next);
     try {
       localStorage.setItem(storeKey, JSON.stringify(next));
@@ -283,6 +312,8 @@ export interface InReview {
   change?: { text: string; note: string | null; unsure: boolean };
   onSaved: (run: ReviewRunView, kind: AnswerKind) => void;
   onCancel?: () => void;
+  /** Skip for now (phones, 2026-11-29): on to the next question, this one stays open. */
+  onSkip?: () => void;
 }
 
 /** Review now (2026-11-27, kept runs 2026-11-28): the answer form inside a review; after saving, the review moves on. */
@@ -318,6 +349,16 @@ function AnswerForm({ q, sessionId, onSaved, inReview }: {
   const [unsure, setUnsure] = useState(changing?.unsure ?? false);
   // 2026-11-27: on phones Unsure and I don't know are both always visible; with text, I don't know asks first.
   const phone = usePhone();
+  // 2026-11-29: on phones the review's other choices sit behind More, so Save gets the whole width.
+  const bar = !!inReview && phone;
+  const [more, setMore] = useState(false);
+  const unsureNow = useRef(false); // "Save, but I'm unsure" saves at once, before the state has changed
+  // Offline (2026-11-29): the draft stays in this browser; saving waits for the connection.
+  const online = useOnline();
+  const [wasOffline, setWasOffline] = useState(false);
+  useEffect(() => {
+    if (!online) setWasOffline(true);
+  }, [online]);
   const [dropAnswer, setDropAnswer] = useState(false);
   const [saved, setSaved] = useState<Saved | null>(null);
   const [savedPhotos, setSavedPhotos] = useState<string[]>([]);
@@ -335,7 +376,7 @@ function AnswerForm({ q, sessionId, onSaved, inReview }: {
     answer_mode: openNotes ? "open_notes" : "closed_notes",
     photo_ids: kind === "answer" ? photos.ids : [],
     answer_seconds: timing.clock.seconds(q.id),
-    unsure: kind === "answer" && markedUnsure,
+    unsure: kind === "answer" && hasAnswer && (unsure || unsureNow.current),
   });
   const save = useMutation({
     mutationFn: async (kind: AnswerKind): Promise<{ saved: Saved; run?: ReviewRunView }> => {
@@ -369,7 +410,7 @@ function AnswerForm({ q, sessionId, onSaved, inReview }: {
     },
   });
   const saveKey = (e: KeyboardEvent<HTMLElement>) => {
-    if (isSaveKey(e) && hasAnswer && !photos.saving && !save.isPending) save.mutate("answer");
+    if (isSaveKey(e) && hasAnswer && online && !photos.saving && !save.isPending) save.mutate("answer");
   };
   const saveLabel = inReview ? (changing ? "Save the new answer" : "Save and next") : onSaved ? "Save and send to ChatGPT" : "Save answer";
 
@@ -424,7 +465,7 @@ function AnswerForm({ q, sessionId, onSaved, inReview }: {
         style={{ gap: 12 }}
         onSubmit={(e) => {
           e.preventDefault();
-          if (hasAnswer && !photos.saving) save.mutate("answer");
+          if (hasAnswer && online && !photos.saving) save.mutate("answer");
         }}
         onPaste={photos.onPaste}
         {...photos.dropProps}
@@ -441,6 +482,17 @@ function AnswerForm({ q, sessionId, onSaved, inReview }: {
           <p className="notice small" style={{ margin: 0 }}>
             Changing your answer: the new one is graded, the earlier one stays in its history.
           </p>
+        )}
+        {!online ? (
+          <p className="notice warn small" role="status" style={{ margin: 0 }}>
+            You're offline. Your answer is kept on this device; save it when you're back online.
+          </p>
+        ) : (
+          wasOffline && (
+            <p className="notice small" role="status" style={{ margin: 0 }}>
+              Back online.{hasAnswer ? " Your draft is still here." : ""}
+            </p>
+          )
         )}
         <label className="field">
           Your answer
@@ -464,17 +516,22 @@ function AnswerForm({ q, sessionId, onSaved, inReview }: {
           <input type="checkbox" checked={openNotes} onChange={(e) => setOpenNotes(e.target.checked)} />I used my notes or the material
         </label>
         {save.error && <ErrorNote error={save.error} />}
-        <div className="row">
+        <div className={bar ? "row answer-bar" : "row"}>
+          {bar && (
+            <button type="button" className="btn answer-more" aria-haspopup="dialog" disabled={save.isPending} onClick={() => setMore(true)}>
+              More
+            </button>
+          )}
           <button
             type="submit"
             className="btn primary"
-            disabled={!hasAnswer || photos.saving || save.isPending}
+            disabled={!hasAnswer || !online || photos.saving || save.isPending}
             title={`${saveLabel} · ${SAVE_KEY}`}
             aria-keyshortcuts={SAVE_KEY_ARIA}
           >
-            {saveLabel}
+            {online ? saveLabel : "Save when online"}
           </button>
-          {(hasAnswer || phone) && (
+          {!bar && (hasAnswer || phone) && (
             <button
               type="button"
               className="guess-toggle"
@@ -486,23 +543,92 @@ function AnswerForm({ q, sessionId, onSaved, inReview }: {
               Unsure
             </button>
           )}
-          {(!hasAnswer || phone) && !changing && (
+          {!bar && (!hasAnswer || phone) && !changing && (
             <button
               type="button"
               className="btn ghost"
               aria-expanded={hasAnswer ? dropAnswer : undefined}
-              disabled={save.isPending}
+              disabled={save.isPending || !online}
               onClick={() => (hasAnswer ? setDropAnswer(true) : save.mutate("dont_know"))}
             >
               I don't know
             </button>
           )}
-          {changing && inReview?.onCancel && (
+          {!bar && changing && inReview?.onCancel && (
             <button type="button" className="btn ghost" onClick={inReview.onCancel}>
               Keep the saved answer
             </button>
           )}
         </div>
+        {bar && (
+          <Sheet open={more} label="More choices for this answer" onClose={() => setMore(false)}>
+            <button
+              type="button"
+              className="sheet-row"
+              disabled={!hasAnswer || !online || photos.saving || save.isPending}
+              onClick={() => {
+                setMore(false);
+                setUnsure(true);
+                unsureNow.current = true;
+                save.mutate("answer");
+              }}
+            >
+              Save, but I'm unsure
+            </button>
+            {!changing && (
+              <button
+                type="button"
+                className="sheet-row"
+                disabled={!online || save.isPending}
+                onClick={() => {
+                  setMore(false);
+                  if (hasAnswer) setDropAnswer(true);
+                  else save.mutate("dont_know");
+                }}
+              >
+                I don't know this one
+              </button>
+            )}
+            {!noteOpen && !note.text && (
+              <button
+                type="button"
+                className="sheet-row"
+                onClick={() => {
+                  setMore(false);
+                  setNoteOpen(true);
+                }}
+              >
+                Add a note for your assistant
+              </button>
+            )}
+            {changing && inReview?.onCancel ? (
+              <button
+                type="button"
+                className="sheet-row"
+                onClick={() => {
+                  setMore(false);
+                  inReview.onCancel?.();
+                }}
+              >
+                Keep the saved answer
+              </button>
+            ) : (
+              !changing &&
+              inReview?.onSkip && (
+                <button
+                  type="button"
+                  className="sheet-row"
+                  onClick={() => {
+                    setMore(false);
+                    inReview.onSkip?.();
+                  }}
+                >
+                  Skip for now
+                </button>
+              )
+            )}
+          </Sheet>
+        )}
         {inReview &&
           (noteOpen || note.text ? (
             <label className="field">
@@ -511,16 +637,18 @@ function AnswerForm({ q, sessionId, onSaved, inReview }: {
               <span className="hint">Not graded and not part of your answer. Your assistant reads it when it grades.</span>
             </label>
           ) : (
-            <p className="small" style={{ margin: 0 }}>
-              <button type="button" className="linklike" onClick={() => setNoteOpen(true)}>
-                + Add a note for your assistant
-              </button>
-            </p>
+            !bar && (
+              <p className="small" style={{ margin: 0 }}>
+                <button type="button" className="linklike" onClick={() => setNoteOpen(true)}>
+                  + Add a note for your assistant
+                </button>
+              </p>
+            )
           ))}
         {hasAnswer && dropAnswer && (
           <div className="notice small row" role="group" aria-label="Replace your answer with I don't know">
             <span>Save “I don't know” instead of what you wrote? Your text is not kept.</span>
-            <button type="button" className="btn small" disabled={save.isPending} onClick={() => save.mutate("dont_know")}>
+            <button type="button" className="btn small" disabled={save.isPending || !online} onClick={() => save.mutate("dont_know")}>
               Yes, I don't know
             </button>
             <button type="button" className="btn small ghost" onClick={() => setDropAnswer(false)}>

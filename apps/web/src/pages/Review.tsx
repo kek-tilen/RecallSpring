@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Link } from "react-router";
 import { get, request } from "../api";
-import { Async, Empty, ErrorNote, PageHead } from "../components/ui";
+import { Async, Empty, ErrorNote, HeadLoading, PageHead } from "../components/ui";
 import { dateLabel, daysFromToday, nextDays, plural, relativeDay, shortDay, timeOnly } from "../format";
 import { courseTitles, keys, useCourses, useReviews } from "../queries";
 import type { CourseColor, OpenReviewRun, ReviewItem } from "../types";
@@ -343,7 +343,7 @@ export function ReviewPage() {
   const colors = new Map((courses.data ?? []).map((c) => [c.id, c.color]));
   return (
     <div className="page">
-      <Async q={q} lines={6}>
+      <Async q={q} lines={6} head={<HeadLoading title="Review" />}>
         {(data) => {
           const upcoming = data.items.filter((i) => !i.is_due);
           const due = new Map<string, ReviewItem[]>();

@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { RouterProvider } from "react-router";
 import { ApiError, setUnauthenticatedHandler } from "./api";
+import { dropOldDrafts } from "./pages/Answer";
 import { router } from "./routes";
 import { applyTheme } from "./theme";
 import "@fontsource-variable/newsreader/opsz.css";
@@ -19,6 +20,16 @@ const queryClient = new QueryClient({
 });
 
 applyTheme();
+dropOldDrafts();
+
+// Only for the offline page (public/sw.js, 2026-11-29); not in development, where Vite serves the files.
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(() => {
+      /* no offline page then; everything else works */
+    });
+  });
+}
 
 setUnauthenticatedHandler(() => {
   queryClient.clear();

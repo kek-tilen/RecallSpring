@@ -1,4 +1,6 @@
+import { useAssistant } from "../assistant";
 import { plural } from "../format";
+import { useTouch } from "../media";
 import { useWaitingAnswers } from "../queries";
 import type { WaitingAnswers } from "../types";
 import { StudyIn, gradeMessage } from "./StudyIn";
@@ -12,6 +14,8 @@ import { StudyIn, gradeMessage } from "./StudyIn";
  */
 export function WaitingForGrade({ courseId }: { courseId?: string }) {
   const w = useWaitingAnswers(courseId).data;
+  const touch = useTouch();
+  const a = useAssistant();
   if (!w?.total) return null;
   const courses = byCourse(w);
   return (
@@ -19,9 +23,13 @@ export function WaitingForGrade({ courseId }: { courseId?: string }) {
       <h2 id={`waiting-${courseId ?? "all"}`} className="waiting-title">
         {plural(w.total, "answer")} waiting for a grade
       </h2>
-      <p className="small muted">Their next review dates are set once they are graded.</p>
-      <StudyIn ask={{ label: "Grade my answers", message: gradeMessage(w) }} />
-      {!courseId && courses.length > 1 && (
+      <p className="small muted">
+        Their next review dates are set once they are graded.
+        {/* No assistant works from a phone yet (2026-11-29). */}
+        {touch && ` Grade them with ${a.name} on your computer.`}
+      </p>
+      {!touch && <StudyIn ask={{ label: "Grade my answers", message: gradeMessage(w) }} />}
+      {!touch && !courseId && courses.length > 1 && (
         <details className="waiting-courses">
           <summary className="small muted">Or one course at a time</summary>
           <ul>

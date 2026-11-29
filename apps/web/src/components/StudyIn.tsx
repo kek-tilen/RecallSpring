@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { ASSISTANTS } from "../assistant";
+import { useTouch } from "../media";
+import { Sheet } from "./ui";
 import { useAssistants, useCourses, useSession } from "../queries";
 import type { AssistantKey, AssistantsStatus, WaitingAnswers } from "../types";
 
@@ -131,6 +133,21 @@ export function StudyIn({
     document.addEventListener("mousedown", away);
     return () => document.removeEventListener("mousedown", away);
   }, [open]);
+  const touch = useTouch();
+  const here = useLocation().pathname;
+  const menuName = ask ? `${label} in` : course ? `${label} ${review?.concept?.term ?? course.title} in` : "Go through today's plan in";
+
+  if (touch) {
+    const reviewHere = course && review && review.due !== false && !ask ? `/review/now/${course.id}` : null;
+    return (
+      <NotYetOnPhone
+        button={course || ask ? `${label} in…` : "Go through today's plan in…"}
+        title={`${menuName}…`}
+        offered={offered.length ? offered : ASSISTANTS.map((a) => a.key)}
+        reviewHere={reviewHere && reviewHere !== here ? reviewHere : null}
+      />
+    );
+  }
 
   async function study(key: AssistantKey | "copy") {
     setOpen(false);
@@ -187,7 +204,7 @@ export function StudyIn({
         <div
           className="study-in-menu"
           role="menu"
-          aria-label={ask ? `${label} in` : course ? `${label} ${review?.concept?.term ?? course.title} in` : "Go through today's plan in"}
+          aria-label={menuName}
           onKeyDown={(e) => {
             if (e.key === "Escape") setOpen(false);
           }}
@@ -215,6 +232,46 @@ export function StudyIn({
           {note}
         </p>
       )}
+    </div>
+  );
+}
+
+/**
+ * On a phone or tablet (touch, no mouse; 2026-11-29) no assistant can work with RecallSpring yet: Codex and
+ * Antigravity connect from a computer, and Claude's and ChatGPT's phone apps need their own sign-in to RecallSpring
+ * (OAuth), which is planned. The button stays, so the feature is not a secret, and says so; nothing opens.
+ */
+function NotYetOnPhone({ button, title, offered, reviewHere }: { button: string; title: string; offered: AssistantKey[]; reviewHere: string | null }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="study-in">
+      <button
+        type="button"
+        className="btn small not-yet"
+        aria-haspopup="dialog"
+        aria-label={`${title.replace(/…$/, "")}, not yet on phone`}
+        onClick={() => setOpen(true)}
+      >
+        {button}
+      </button>
+      <Sheet open={open} label={title} onClose={() => setOpen(false)}>
+        <p className="sheet-title">{title}</p>
+        {offered.map((k) => (
+          <button key={k} type="button" className="sheet-row" disabled>
+            {ASSISTANTS.find((a) => a.key === k)?.label ?? k}
+            <span className="sheet-tag">Not yet on phone</span>
+          </button>
+        ))}
+        <p className="small muted sheet-note">
+          Assistants work with RecallSpring on a computer for now. Claude's and ChatGPT's phone apps need their own sign-in to
+          RecallSpring, which is planned.
+        </p>
+        {reviewHere && (
+          <Link to={reviewHere} className="btn primary" onClick={() => setOpen(false)}>
+            Review now here
+          </Link>
+        )}
+      </Sheet>
     </div>
   );
 }

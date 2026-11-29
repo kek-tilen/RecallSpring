@@ -112,7 +112,7 @@ function Timer() {
           RecallSpring is reachable again.
         </p>
       )}
-      <p className="tiny muted" style={{ margin: 0, textAlign: "center" }}>
+      <p className="tiny muted keys-hint" style={{ margin: 0, textAlign: "center" }}>
         Space starts or pauses · F opens focus mode · a block stopped after at least a minute is saved as stopped early.
       </p>
     </section>

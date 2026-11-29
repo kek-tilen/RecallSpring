@@ -115,7 +115,8 @@ describe("calm home (ADR-012, variant A)", () => {
 
   it("shows the next step beside the plan button, today's plan, the week and today in detail", async () => {
     renderHome(dashboard());
-    expect((await screen.findByRole("heading", { level: 1 })).textContent).toMatch(/^Good (morning|afternoon|evening), Tina$/);
+    // the greeting is there while the page loads (2026-11-29); the name follows with the session
+    expect((await screen.findByRole("heading", { level: 1, name: /Tina$/ })).textContent).toMatch(/^Good (morning|afternoon|evening), Tina$/);
     const next = screen.getByRole("region", { name: "Next step" });
     expect(next.querySelector("a.btn")?.textContent).toBe("Open concept");
     // today's plan across all courses can be taken to an assistant (2026-11-26), beside the next step (2026-11-27)
