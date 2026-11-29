@@ -184,14 +184,26 @@ function FamilyDetail({ f }: { f: Family }) {
       <Async q={q} lines={4}>
         {(quiz) => (
           <>
-            <p className="muted small results-detail-note">{versionNote(f, quiz.comparison ?? null)}</p>
+            {last.status === "open" ? (
+              // Not submitted: the way to answer it sits next to the line that says so (2026-11-29).
+              <div className="row results-detail-open">
+                <p className="muted small results-detail-note">{versionNote(f, quiz.comparison ?? null)}</p>
+                <Link to={`/simulations/${last.id}`} className="btn small primary">
+                  Answer it
+                </Link>
+              </div>
+            ) : (
+              <p className="muted small results-detail-note">{versionNote(f, quiz.comparison ?? null)}</p>
+            )}
             {quiz.comparison ? <Versions c={quiz.comparison} /> : <OneVersion items={quiz.items} />}
-            <div className="results-actions">
-              {last.status === "submitted" && last.mode === "practice" && <RetakeMissed f={f} c={quiz.comparison ?? null} />}
-              <Link to={`/simulations/${last.id}`} className={last.status === "open" ? "btn small primary" : "btn small"}>
-                {last.status === "open" ? "Answer it" : "Open answers"}
-              </Link>
-            </div>
+            {last.status !== "open" && (
+              <div className="results-actions">
+                {last.status === "submitted" && last.mode === "practice" && <RetakeMissed f={f} c={quiz.comparison ?? null} />}
+                <Link to={`/simulations/${last.id}`} className="btn small">
+                  Open answers
+                </Link>
+              </div>
+            )}
           </>
         )}
       </Async>

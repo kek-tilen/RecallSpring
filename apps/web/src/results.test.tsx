@@ -148,6 +148,22 @@ describe("Results (2026-11-27)", () => {
     expect(within(detail).getByRole("link", { name: "Open answers" }).getAttribute("href")).toBe("/simulations/v2");
   });
 
+  it("puts Answer it next to the line saying the simulation is not submitted", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const path = new URL(typeof input === "string" ? input : (input as Request).url, "http://localhost").pathname.replace("/api/v1", "");
+      if (path === "/quizzes") return json([quiz("o1", { status: "open", submitted_at: null, earned_points: null, title: "Ports practice" })]);
+      if (path === "/quizzes/o1") return json({ quiz_id: "o1", course_id: "k1", title: "Ports practice", status: "open", items: [], comparison: null });
+      return json([]);
+    });
+    show("/simulations");
+    const detail = await screen.findByRole("region", { name: "Ports practice" });
+    const note = await within(detail).findByText(/Not submitted yet/);
+    const answer = within(detail).getByRole("link", { name: "Answer it" });
+    expect(answer.getAttribute("href")).toBe("/simulations/o1");
+    expect(note.parentElement).toBe(answer.parentElement); // on the same line, not below the questions
+    expect(within(detail).queryByRole("link", { name: "Open answers" })).toBeNull();
+  });
+
   it("lists every answer with its concept, feedback and grade, filtered by course and grade", async () => {
     serve();
     show("/simulations?view=answers");

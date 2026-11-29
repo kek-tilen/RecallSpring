@@ -6353,6 +6353,20 @@ dialog.sheet::backdrop {
   margin: 4px 0 10px;
 }
 
+/* Not submitted: "Answer it" beside the line, wrapping under it on a narrow screen. */
+.results-detail-open {
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  margin: 4px 0 10px;
+}
+
+.results-detail-open .results-detail-note {
+  margin: 0;
+  flex: 1 1 16rem;
+}
+
 .results-table td,
 .results-table th {
   vertical-align: middle;
