@@ -1,13 +1,13 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { request } from "../api";
 import { CopyButton } from "../components/Copy";
 import { StudyIn } from "../components/StudyIn";
 import { AwaitingGrade, QuizForm } from "../components/QuizForm";
 import { MathText } from "../components/Markdown";
 import { Async, Card, Empty, ErrorNote, GradeChip, HeadLoading, PageHead } from "../components/ui";
-import { ATTEMPT_KIND, dateLabel, dateTime, gradedBy, plural } from "../format";
+import { ATTEMPT_KIND, GRADE_LABEL, dateLabel, dateTime, gradeLabel, gradedBy, plural } from "../format";
 import { courseTitles, keys, useCourses, useQuiz } from "../queries";
 import type { QuizComparison, QuizItemView, QuizSummary, QuizView } from "../types";
 
@@ -191,12 +191,12 @@ export function QuizTable({ quizzes, titles }: { quizzes: QuizSummary[]; titles?
   );
 }
 
-function Item({ item, submitted }: { item: QuizItemView; submitted: boolean }) {
+function Item({ item, submitted, titleId }: { item: QuizItemView; submitted: boolean; titleId?: string }) {
   const picked = item.answer?.match(/^([A-H])\)/)?.[1];
   return (
     <li className="stack" style={{ gap: 10 }}>
       <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
-        <strong>
+        <strong id={titleId} tabIndex={titleId ? -1 : undefined}>
           {item.position}. <MathText text={item.prompt} />
         </strong>
         <span className="small muted">
@@ -263,12 +263,120 @@ function Item({ item, submitted }: { item: QuizItemView; submitted: boolean }) {
   );
 }
 
+/*
+ * One at a time (mockup `simulation-views`, 2026-11-29): a submitted simulation as a short list like Results ›
+ * Answers, one question open, Previous and Next. Off (the default) every question is open. Remembered in this
+ * browser; the open question is in the address (?q=<number>, 0 for none).
+ */
+const ONE_KEY = "rs.simOneAtATime";
+
+function readOne(): boolean {
+  try {
+    return localStorage.getItem(ONE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeOne(on: boolean): void {
+  try {
+    if (on) localStorage.setItem(ONE_KEY, "1");
+    else localStorage.removeItem(ONE_KEY);
+  } catch {
+    /* private mode: the switch simply is not remembered */
+  }
+}
+
+/** The first question without full points, else the first. */
+function firstToOpen(items: QuizItemView[]): QuizItemView | undefined {
+  return items.find((i) => (i.earned ?? 0) < i.points) ?? items[0];
+}
+
+function MiniGrade({ item }: { item: QuizItemView }) {
+  if (item.grade === null || item.grade === undefined) {
+    return item.type === "open" && item.kind === "answer" ? <span className="grade-mini">Waiting</span> : <span />;
+  }
+  const tone = item.grade >= 3 ? "grade-mini good" : item.grade >= 1 ? "grade-mini warn" : "grade-mini bad";
+  return (
+    <span className={tone} title={gradeLabel(item.grade)}>
+      {GRADE_LABEL[item.grade] ?? "Grade"} {item.grade}
+    </span>
+  );
+}
+
+function OneAtATime({ items }: { items: QuizItemView[] }) {
+  const [params, setParams] = useSearchParams();
+  const asked = params.get("q");
+  const open = asked === null ? firstToOpen(items) : items.find((i) => String(i.position) === asked);
+  const at = open ? items.indexOf(open) : -1;
+  const moved = useRef(false);
+  const go = (item: QuizItemView | null) => {
+    moved.current = true;
+    const next = new URLSearchParams(params);
+    next.set("q", item ? String(item.position) : "0");
+    setParams(next, { replace: true });
+  };
+  useEffect(() => {
+    if (!moved.current || !open) return;
+    moved.current = false;
+    // The opened question's heading takes the focus, so it comes into view and a screen reader reads it.
+    document.getElementById(`sim-q-${open.position}`)?.focus();
+  }, [open]);
+  if (items.length === 0) return null;
+  return (
+    <Card>
+      <ul className="sim-rows" aria-label="Questions">
+        {items.map((i, k) => {
+          const on = k === at;
+          return (
+            <li key={i.question_id} className={on ? "open" : undefined}>
+              <button type="button" className="sim-row" aria-expanded={on} onClick={() => go(on ? null : i)}>
+                <span className="sim-row-n">{i.position}.</span>
+                <span className="sim-row-q">{i.prompt}</span>
+                <MiniGrade item={i} />
+                <span className="tiny muted sim-row-p">
+                  {i.earned === null || i.earned === undefined ? "–" : i.earned}/{i.points}
+                </span>
+              </button>
+              {on && (
+                <div className="sim-open">
+                  <ol className="list" style={{ listStyle: "none" }}>
+                    <Item item={i} submitted titleId={`sim-q-${i.position}`} />
+                  </ol>
+                  <div className="sim-nav">
+                    <button type="button" className="btn small" disabled={k === 0} onClick={() => go(items[k - 1] ?? null)}>
+                      ‹ Previous
+                    </button>
+                    <span className="tiny muted">
+                      {k + 1} of {items.length}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn small primary"
+                      disabled={k === items.length - 1}
+                      onClick={() => go(items[k + 1] ?? null)}
+                    >
+                      Next ›
+                    </button>
+                  </div>
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </Card>
+  );
+}
+
 export function SimulationPage() {
   const { quizId = "" } = useParams();
   const q = useQuiz(quizId);
   const courses = useCourses();
   const titles = courseTitles(courses.data);
   const [onlyMissed, setOnlyMissed] = useState(false);
+  const [one, setOne] = useState(readOne);
+  const [, setParams] = useSearchParams();
   return (
     <div className="page">
       <Async q={q} lines={8} head={<HeadLoading crumbs />}>
@@ -310,12 +418,37 @@ export function SimulationPage() {
               {quiz.comparison && <Comparison c={quiz.comparison} current={quiz.quiz_id} />}
               {submitted && quiz.mode === "practice" && <Retake quiz={quiz} course={titles[quiz.course_id] ?? "this course"} />}
               {submitted && (
-                <label className="row small">
-                  <input type="checkbox" checked={onlyMissed} onChange={(e) => setOnlyMissed(e.target.checked)} />
-                  Show only questions without full points
-                </label>
+                <div className="sim-view-bar">
+                  <label className="row small sim-only-missed">
+                    <input type="checkbox" checked={onlyMissed} onChange={(e) => setOnlyMissed(e.target.checked)} />
+                    Show only questions without full points
+                  </label>
+                  <label className="row small sim-one-switch">
+                    <span>One at a time</span>
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      className="switch"
+                      checked={one}
+                      onChange={(e) => {
+                        setOne(e.target.checked);
+                        writeOne(e.target.checked);
+                        // Switched on: the first question without full points opens (no question in the address).
+                        setParams(
+                          (p) => {
+                            const next = new URLSearchParams(p);
+                            next.delete("q");
+                            return next;
+                          },
+                          { replace: true },
+                        );
+                      }}
+                    />
+                  </label>
+                </div>
               )}
-              {submitted && (
+              {submitted && one && <OneAtATime items={items} />}
+              {submitted && !one && (
                 <Card>
                   <ol className="list" style={{ listStyle: "none" }}>
                     {items.map((i) => (
