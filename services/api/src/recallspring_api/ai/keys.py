@@ -1,9 +1,14 @@
 """The learner's own AI key for grading in the app (2026-11-29, docs/04 → Grading in the app).
 
-Each key is one file in ``secrets_dir`` (``grading-<user id>.age``), encrypted with age to the server's identity:
+Each key is one file in ``secrets_dir``, encrypted with age to the server's identity:
 ``RS_SECRETS_KEY`` when set, otherwise ``server.agekey`` created once next to it (owner-only). The key is never in the
 database (so never in backups), never in logs or audit, and never sent back to the browser: only its last four
-characters are kept, in ``ai_grading_settings.key_hint``. After a restore on another server the learner adds it again.
+characters are kept, in ``ai_grading_connections.key_hint``. After a restore on another server the learner adds it
+again.
+
+Files (2026-11-29, several connections): ``grading-<user id>-<connection id>.age`` for each connection, and
+``grading-<user id>.age``, which stays the key of the default model's connection, so the previous version (one
+connection) keeps working after a rollback. ``connection_id=None`` below means that file.
 """
 
 from __future__ import annotations
@@ -40,8 +45,10 @@ def _identity() -> x25519.Identity:
         return identity
 
 
-def _path(user_id: uuid.UUID) -> Path:
-    return _dir() / f"grading-{user_id}.age"
+def _path(user_id: uuid.UUID, connection_id: uuid.UUID | None = None) -> Path:
+    if connection_id is None:
+        return _dir() / f"grading-{user_id}.age"
+    return _dir() / f"grading-{user_id}-{connection_id}.age"
 
 
 def hint(api_key: str) -> str:
@@ -49,16 +56,16 @@ def hint(api_key: str) -> str:
     return api_key.strip()[-4:]
 
 
-def save(user_id: uuid.UUID, api_key: str) -> None:
+def save(user_id: uuid.UUID, api_key: str, connection_id: uuid.UUID | None = None) -> None:
     identity = _identity()
     sealed = pyrage.encrypt(api_key.strip().encode("utf-8"), [identity.to_public()])
-    _write_atomic(_path(user_id), sealed)
+    _write_atomic(_path(user_id, connection_id), sealed)
 
 
-def load(user_id: uuid.UUID) -> str | None:
+def load(user_id: uuid.UUID, connection_id: uuid.UUID | None = None) -> str | None:
     """The key, or None when there is none or it cannot be opened (another server's identity: add it again)."""
     try:
-        raw = _path(user_id).read_bytes()
+        raw = _path(user_id, connection_id).read_bytes()
     except FileNotFoundError:
         return None
     try:
@@ -67,5 +74,11 @@ def load(user_id: uuid.UUID) -> str | None:
         return None
 
 
-def delete(user_id: uuid.UUID) -> None:
-    _path(user_id).unlink(missing_ok=True)
+def delete(user_id: uuid.UUID, connection_id: uuid.UUID | None = None) -> None:
+    _path(user_id, connection_id).unlink(missing_ok=True)
+
+
+def delete_all(user_id: uuid.UUID) -> None:
+    """Every grading key of this learner (Remove all keys)."""
+    for path in _dir().glob(f"grading-{user_id}*.age"):
+        path.unlink(missing_ok=True)

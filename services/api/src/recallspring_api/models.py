@@ -990,7 +990,9 @@ class AiGhostUsage(Base):
 
 class AiGradingSettings(Base):
     """Grading in the app with the learner's own key (migration 0046, 2026-11-29). The key itself is never here:
-    it lives encrypted in ``secrets_dir`` (ai/keys.py); this row keeps where to send it, the price and the limit."""
+    it lives encrypted in ``secrets_dir`` (ai/keys.py). Since migration 0049 the connections are in
+    ``ai_grading_connections``; this row keeps what they share (limit, mode, default and harder model) and mirrors the
+    default model and its connection in the other columns, which the previous version reads."""
 
     __tablename__ = "ai_grading_settings"
 
@@ -1030,14 +1032,43 @@ class AiGradingSettings(Base):
     )
 
 
+class AiGradingConnection(Base):
+    """One provider and address a learner grades with (migration 0049, 2026-11-29): Azure OpenAI at one resource,
+    Claude in Foundry, OpenRouter... The key is never here: one encrypted file per connection (ai/keys.py)."""
+
+    __tablename__ = "ai_grading_connections"
+
+    id: Mapped[uuid.UUID] = _pk()
+    user_id: Mapped[uuid.UUID] = _owner()
+    provider: Mapped[str] = mapped_column(String(30), nullable=False)
+    base_url: Mapped[str] = mapped_column(String(300), nullable=False)
+    key_hint: Mapped[str | None] = mapped_column(String(8))
+    state: Mapped[str] = mapped_column(String(20), nullable=False)
+    last_error: Mapped[str | None] = mapped_column(String(80))
+    tested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = _created()
+    updated_at: Mapped[datetime] = _updated()
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "provider", "base_url", name="uq_ai_grading_connections_address"),
+        CheckConstraint(
+            "provider IN ('azure_openai','openai_compatible','anthropic_api','foundry_anthropic')", name="provider"
+        ),
+        CheckConstraint("state IN ('working','not_working')", name="state"),
+    )
+
+
 class AiGradingModel(Base):
-    """One model (an Azure deployment, or a model name) a learner grades with through their connection, with its own
-    price (migration 0047, 2026-11-29)."""
+    """One model (an Azure deployment, or a model name) a learner grades with through one of their connections, with
+    its own price (migration 0047, 2026-11-29; the connection since 0049)."""
 
     __tablename__ = "ai_grading_models"
 
     id: Mapped[uuid.UUID] = _pk()
     user_id: Mapped[uuid.UUID] = _owner()
+    connection_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("ai_grading_connections.id", ondelete="CASCADE"), nullable=False, index=True
+    )
     model: Mapped[str] = mapped_column(String(120), nullable=False)
     reported_model: Mapped[str | None] = mapped_column(String(120))
     price_in_per_mtok: Mapped[float] = mapped_column(Numeric(10, 4), nullable=False)
@@ -1048,7 +1079,7 @@ class AiGradingModel(Base):
     created_at: Mapped[datetime] = _created()
 
     __table_args__ = (
-        UniqueConstraint("user_id", "model", name="uq_ai_grading_models_user_model"),
+        UniqueConstraint("connection_id", "model", name="uq_ai_grading_models_connection_model"),
         CheckConstraint("price_in_per_mtok >= 0 AND price_out_per_mtok >= 0", name="prices"),
         CheckConstraint("effort IS NULL OR effort IN ('low','medium','high')", name="effort"),
     )
@@ -1064,6 +1095,10 @@ class AiUsageLedger(Base):
     id: Mapped[uuid.UUID] = _pk()
     user_id: Mapped[uuid.UUID] = _owner()
     provider: Mapped[str] = mapped_column(String(30), nullable=False)
+    # Which connection the call went to (migration 0049); emptied when the connection is removed.
+    connection_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("ai_grading_connections.id", ondelete="SET NULL")
+    )
     model: Mapped[str] = mapped_column(String(120), nullable=False)
     task: Mapped[str] = mapped_column(String(20), nullable=False)
     attempt_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("attempts.id"))
