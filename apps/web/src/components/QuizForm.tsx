@@ -84,8 +84,8 @@ const isChoice = (item: Item) => item.type === "mcq" && Boolean(item.options);
 
 /** After a choice moves on, how long Mark as guess stays (mockup `simulation-answering-faster`, 2026-11-29). */
 export const GUESS_OFFER_MS = 6000;
-/** The pause after a choice before the next question opens, so you see what you chose. */
-export const MOVE_ON_MS = 600;
+/** The pause after a choice before the next question opens, so you see what you chose (0.4 s, 2026-11-29). */
+export const MOVE_ON_MS = 400;
 
 type GuessOffer = { qid: string; position: number; option: string };
 
@@ -275,6 +275,8 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
    * above the question that opened, and waits while it is pointed at or focused.
    */
   const moveOn = useRef<number | undefined>(undefined);
+  // While the pause runs, a thin line fills under the choice (or along the card for I don't know): it is moving on.
+  const [movingOn, setMovingOn] = useState<{ qid: string; option?: string } | null>(null);
   const [offer, setOffer] = useState<GuessOffer | null>(null);
   const [offerPaused, setOfferPaused] = useState(false);
   const offerClock = useRef<{ id?: number; left: number; since: number; hover: boolean; focus: boolean }>({
@@ -319,8 +321,10 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
     change(item.question_id, next);
     if (!oneOn) return;
     window.clearTimeout(moveOn.current);
+    setMovingOn({ qid: item.question_id, option: next.option ?? undefined });
     moveOn.current = window.setTimeout(() => {
       moveOn.current = undefined;
+      setMovingOn(null);
       if (!oneOnRef.current) return;
       const now = latest.current;
       const k = view.items.findIndex((i) => i.question_id === item.question_id);
@@ -359,6 +363,7 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
     if (item === undefined) return;
     window.clearTimeout(moveOn.current);
     moveOn.current = undefined;
+    setMovingOn(null);
     if (offer) dropOffer();
     moved.current = true;
     one?.setQ(item ? String(item.position) : "0");
@@ -422,6 +427,9 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
           <fieldset aria-labelledby={`q-${item.question_id}`}>
             {item.options.map((o) => (
               <label key={o.key} className="choice">
+                {movingOn?.qid === item.question_id && movingOn.option === o.key && (
+                  <span className="move-on-line" aria-hidden="true" />
+                )}
                 <input
                   type="radio"
                   name={item.question_id}
@@ -588,6 +596,7 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
                           Next ›
                         </button>
                       )}
+                      {movingOn?.qid === i.question_id && !movingOn.option && <span className="move-on-line" aria-hidden="true" />}
                     </div>
                     {offerPlace === "below" && guessStrip("below")}
                   </li>

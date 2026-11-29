@@ -8597,6 +8597,48 @@ input.switch:focus-visible {
 .qf-next-wide {
   display: none;
 }
+/*
+ * A chosen option in a simulation (2026-11-29): a thicker border in the text colour, no green and no tick, so it never
+ * reads as "correct". The inset shadow thickens it without moving anything. In One at a time an option gives a little
+ * under the finger, and a thin line fills while the next question is about to open.
+ */
+.quiz-q .choice:has(input:checked) {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
+  background: transparent;
+}
+.sim-open {
+  position: relative;
+}
+.sim-open .choice {
+  position: relative;
+  transition: transform 100ms ease-out;
+}
+.sim-open .choice:active {
+  transform: scale(0.98);
+}
+.move-on-line {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 3px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--ink);
+  opacity: 0.45;
+  transform-origin: left;
+  animation: move-on 0.4s linear forwards;
+  pointer-events: none;
+}
+@keyframes move-on {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .move-on-line {
+    display: none;
+  }
+}
 .sim-open .quiz-q-head {
   align-items: flex-start !important;
   flex-wrap: nowrap;

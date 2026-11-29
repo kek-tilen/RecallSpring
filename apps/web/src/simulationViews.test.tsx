@@ -263,7 +263,10 @@ describe("Answering one at a time", () => {
     await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("?q=5"));
     fireEvent.click(screen.getByLabelText(/Port 52/));
     expect(card(5).textContent).toContain("Answered");
+    // while it waits, a line fills under the choice: it is moving on
+    expect(screen.getByLabelText(/Port 52/).closest("label")?.querySelector(".move-on-line")).toBeTruthy();
     await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("?q=6"));
+    expect(document.querySelector(".move-on-line")).toBeNull();
     const list = screen.getByRole("list", { name: "Questions" });
     const offered = screen.getByRole("button", { name: "Mark question 5 as a guess" });
     expect(offered.closest(".sim-row-offer")?.textContent).toContain("Which port 5?");
@@ -327,6 +330,8 @@ describe("Answering one at a time", () => {
     fireEvent.click(screen.getByRole("button", { name: "‹ Previous" }));
     await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("?q=5"));
     fireEvent.click(screen.getByRole("checkbox", { name: "I don't know" }));
+    // I don't know has its line along the bottom of the card
+    expect(card(5).querySelector(":scope > .move-on-line")).toBeTruthy();
     // nothing is left without an answer: it stays, no Mark as guess for I don't know, and the bar says so
     await new Promise((r) => setTimeout(r, 700));
     expect(screen.getByTestId("where").textContent).toBe("?q=5");
