@@ -157,9 +157,10 @@ the learner pays for, also on the phone, where no assistant works yet. Guide for
     Anthropic's server-side `fallbacks` are not used. A reply with `stop_reason: refusal` leaves the answer waiting
     with `ai_declined` ("Claude declined to grade this answer"), billed and recorded, and the key keeps working;
     nothing is sent to another model. "Credit balance is too low" is `ai_provider_quota`.
-  - One connection per learner: Azure OpenAI and Claude at the same time is a later step.
+  - Several connections at once (2026-11-29, below): for example Azure OpenAI, Claude in Foundry and OpenRouter.
 - **The key** (`ai/keys.py`): tested with one tiny grading request before it is kept; only a key that worked is
-  stored, as `secrets_dir/grading-<user id>.age`, age-encrypted to the server identity (`RS_SECRETS_KEY`, or
+  stored, one file per connection (`secrets_dir/grading-<user id>-<connection id>.age`; the default model's
+  connection also under the earlier name `grading-<user id>.age`, for a rollback), age-encrypted to the server identity (`RS_SECRETS_KEY`, or
   `secrets_dir/server.agekey` created once, owner-only). Never in the database (so never in backups), logs, audit,
   idempotency records or the browser; Settings shows the last four characters. After a restore on another server the
   learner adds it again.
@@ -203,6 +204,27 @@ the learner pays for, also on the phone, where no assistant works yet. Guide for
   always mirror it, so the previous version keeps working after a rollback. Optionally another model grades the
   harder questions, Bloom 4-5 (`harder_model_id`, never the default). One monthly limit covers them all. A new
   endpoint or key removes the other models; removing a model keeps its grades.
+- **Several connections** (2026-11-29, mockup `grading-connections`, `ai_grading_connections`, migration 0049): up to
+  5 connections (provider and address, one per learner and address) with up to 10 models in all. Each connection has
+  its own key file, state and last error; each model belongs to one connection (`connection_id`; a model name is
+  unique within it) and every call goes through its model's connection: its address, its key, its adapter. The
+  default model, the model for harder questions (any model of any connection), the monthly limit and the mode are
+  shared; one reservation under the same lock covers every call. `POST /settings/grading/connections` tests and adds
+  one (no limit field; its first model is not the default), `PUT /settings/grading/connections/{id}` changes its
+  address, key or model (tested; a new address removes its other models), `POST …/connections/{id}/remove` deletes
+  its key file and models (grades stay, its ledger rows lose the connection; the rule for harder questions turns off
+  when it held that model). The default model's connection can be removed only as the last one (Remove all keys).
+  `POST /settings/grading/models` takes `connection_id` (default: the default model's connection). A failure marks
+  only that connection (`not_working` for a rejected key, no credit, an unknown or refusing model); nothing is sent
+  to another connection by itself. A batch stops for all answers only at the limit; a rejected key or no credit
+  stops the rest of that connection's answers, an unknown model the rest of that model's. The ledger keeps the
+  connection (`ai_usage_ledger.connection_id`) for "this month" per connection. Audit: `ai.grading_connection_added`,
+  `ai.grading_connection_removed`, and the existing actions with the connection in their details.
+  - Rollback: the settings row still mirrors the default model and its connection and `grading-<user id>.age` holds
+    that connection's key, so the previous version grades with the default model; the other connections wait unused.
+    Migration 0049 moves each learner's one connection into the new table (models and ledger rows attached to it);
+    its downgrade refuses while any learner has more than one connection, so it deletes nothing. After the upgrade
+    the default connection copies the earlier key file to its own the first time it is read.
 - **Grade again with …** (`POST /attempts/{id}/grade-again`, `model_id`): an answer typed in RecallSpring can be
   graded again with another of the learner's models. The new assessment supersedes the earlier one, which stays in
   the answer's history; the newest grade counts. A failed second grade leaves the answer evaluated with the first.

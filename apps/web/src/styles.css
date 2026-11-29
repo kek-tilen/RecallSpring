@@ -8338,3 +8338,106 @@ input.switch:focus-visible {
 .grade-with-key {
   margin-top: 4px;
 }
+
+/* Several connections (2026-11-29): one card per provider and address; on a phone a 44 px row that opens the card. */
+.grading-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.grading-conn {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.grading-conn.bad {
+  border-color: var(--warning);
+  box-shadow: 0 0 0 3px var(--warning-bg);
+}
+.grading-conn > summary {
+  list-style: none;
+  cursor: pointer;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.grading-conn > summary::-webkit-details-marker {
+  display: none;
+}
+.grading-conn > summary:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+.grading-conn[open] > summary {
+  margin-bottom: 8px;
+}
+.grading-conn-head {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+.grading-conn-head > span:first-child {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.grading-conn[open] .grading-conn-count {
+  display: none;
+}
+.grading-conn-actions {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.grading-default select,
+.grading-shared select {
+  max-width: 100%;
+}
+.grade-again-menu {
+  position: relative;
+}
+.grade-again-menu > summary {
+  list-style: none;
+  display: inline-flex;
+}
+.grade-again-menu > summary::-webkit-details-marker {
+  display: none;
+}
+.grade-again-list {
+  margin-top: 6px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 360px;
+}
+.grade-again-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.grade-again-item:hover:not(:disabled) {
+  background: var(--surface);
+}
+.grade-again-item:disabled {
+  opacity: 0.55;
+  cursor: default;
+}

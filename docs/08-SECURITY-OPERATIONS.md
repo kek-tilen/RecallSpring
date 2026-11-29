@@ -229,7 +229,8 @@ stays the main copy.
   backup settings file (`cloud`); when `RS_BACKUP_SETTINGS_FROM_WEB=false`, `RS_CLOUD_FOLDER_DIR` turns the copy on
   by itself (Settings cannot connect anything there) and removing it stops the copy.
 - **Grading keys (2026-11-29):** a learner's own AI key for grading in the app is kept only after a test that
-  worked, as `secrets_dir/grading-<user id>.age`, age-encrypted to the server identity: `RS_SECRETS_KEY` when set
+  worked, as `secrets_dir/grading-<user id>-<connection id>.age` (several connections, 2026-11-29; the default
+  model's connection also as `grading-<user id>.age`, for a rollback), age-encrypted to the server identity: `RS_SECRETS_KEY` when set
   (recommended on a server: then the files are useless without the server's environment), otherwise
   `secrets_dir/server.agekey`, created once, owner-only. Not in the database or backups, never in logs, audit,
   idempotency records or the browser (only its last four characters). Errors keep a short code, never the

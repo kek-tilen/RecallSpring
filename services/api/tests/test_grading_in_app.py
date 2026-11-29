@@ -132,8 +132,9 @@ def test_setting_up_tests_the_key_first_and_never_shows_it_again(owner_api: Api,
     assert str(azure.requests[0].url) == f"{ENDPOINT}/openai/v1/chat/completions"
     assert azure.requests[0].headers["api-key"] == KEY and azure.bodies()[0]["model"] == "recallspring-grading"
     # stored encrypted in the secrets folder, not in the database or the audit
+    # one file for the connection, and the same key under the old name for a rollback (2026-11-29)
     files = list(get_settings().secrets_dir.glob("grading-*.age"))
-    assert len(files) == 1 and KEY.encode() not in files[0].read_bytes()
+    assert len(files) == 2 and all(KEY.encode() not in f.read_bytes() for f in files)
     with new_session() as db:
         audits = db.scalars(select(AuditEvent).where(AuditEvent.action.like("ai.grading%"))).all()
         assert [a.action for a in audits] == ["ai.grading_key_added"]

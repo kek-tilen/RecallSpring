@@ -1068,10 +1068,35 @@ export interface GradingSettings {
   limit_reached?: boolean;
   near_limit?: boolean;
   per_answer_usd?: number;
-  /** Several models through one connection (2026-11-29). */
+  /** Several models through one connection (2026-11-29); all models of all connections, in the order of the cards. */
   models?: GradingModel[];
   default_model_id?: string | null;
   harder_model_id?: string | null;
+  /** Several connections (2026-11-29): each with its own address, key and models. The top-level fields above are the
+   * default model's connection. */
+  connections?: GradingConnection[];
+  max_connections?: number;
+  max_models?: number;
+  not_working?: number;
+  /** Spent this month through connections removed since. */
+  earlier_spent_usd?: number;
+}
+
+export interface GradingConnection {
+  id: string;
+  provider: GradingProvider;
+  provider_label: string;
+  base_url: string;
+  key_hint: string | null;
+  has_key: boolean;
+  state: "working" | "not_working";
+  last_error: string | null;
+  reason: string | null;
+  tested_at: string | null;
+  month_spent_usd: number;
+  /** It holds the default model. */
+  is_default: boolean;
+  models: GradingModel[];
 }
 
 export interface GradingModel {
@@ -1082,6 +1107,9 @@ export interface GradingModel {
   price_out_per_mtok: number;
   per_answer_usd: number;
   is_default: boolean;
+  connection_id?: string;
+  /** The model for harder questions (Analyze, Evaluate). */
+  is_harder?: boolean;
   /** Claude only; null for other providers. */
   effort?: GradingEffort | null;
 }

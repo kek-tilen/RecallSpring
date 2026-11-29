@@ -331,6 +331,8 @@ export function Confirm({ open, title, children, confirmLabel, danger, busy, onC
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  // Its own id: several dialogs on one page (one per grading connection) must not share a title.
+  const titleId = useId();
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
@@ -338,9 +340,9 @@ export function Confirm({ open, title, children, confirmLabel, danger, busy, onC
     if (!open && d.open) d.close();
   }, [open]);
   return (
-    <dialog ref={ref} onClose={onClose} aria-labelledby="confirm-title">
+    <dialog ref={ref} onClose={onClose} aria-labelledby={titleId}>
       <div className="stack">
-        <h2 id="confirm-title">{title}</h2>
+        <h2 id={titleId}>{title}</h2>
         <div className="small">{children}</div>
         <div className="row" style={{ justifyContent: "flex-end" }}>
           <button type="button" className="btn" onClick={onClose}>

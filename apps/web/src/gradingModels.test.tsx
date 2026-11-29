@@ -171,7 +171,7 @@ describe("Settings: several models", () => {
     await waitFor(() => expect(calls.some((c) => c.path === "/settings/grading/options")).toBe(true));
     expect(calls.find((c) => c.path === "/settings/grading/options")!.body).toEqual({ harder_model_id: "m2" });
 
-    fireEvent.click(screen.getByRole("button", { name: "+ Add a model" }));
+    fireEvent.click(screen.getByRole("button", { name: "+ Add a deployment" }));
     const form = screen.getByRole("form", { name: "Add a model" });
     fireEvent.change(within(form).getByLabelText(/Deployment name or model/), { target: { value: "gpt-6-nano" } });
     fireEvent.click(within(form).getByRole("button", { name: "Test and add" }));

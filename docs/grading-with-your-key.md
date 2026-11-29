@@ -89,6 +89,22 @@ answers and a stronger one for the harder questions:
   one counts.
 - One monthly limit covers all models. Each has its own price.
 
+## Several connections
+
+You can keep several providers side by side, each with its own key and its own models, for example Azure OpenAI,
+Claude in Microsoft Foundry and OpenRouter (up to 5 connections and 10 models in all):
+
+- **+ Add a connection** opens the same setup form, without the limit: one monthly limit covers all connections.
+  The key is tested first, and the first model of a new connection is not the default.
+- The same provider twice is fine with a different address (two Azure resources). The same address again: add the
+  model to the connection you already have.
+- **Default model** and **Grade harder questions with** can be any model of any connection.
+- When one connection stops working (key rejected, no credit, unknown model), only its card says so. Its answers
+  wait; RecallSpring does not send them to another connection by itself. Use **Grade again with …**, which lists the
+  models by connection, or choose another default.
+- **Remove connection…** deletes its key and models; grades it gave stay. The connection with your default model can
+  be removed once you choose a default from another connection.
+
 ## When it cannot grade
 
 Your answer is always saved first, and it simply waits. RecallSpring never switches to another model or provider.

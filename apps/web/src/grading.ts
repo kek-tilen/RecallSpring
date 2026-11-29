@@ -2,7 +2,7 @@
  * Grading in the app with the learner's own key (2026-11-29): the words for each state, the quiet price line, and
  * whether an answer is being graded right now.
  */
-import type { GradingEffort, GradingSettings, ReviewRunAnswer } from "./types";
+import type { GradingConnection, GradingEffort, GradingModel, GradingSettings, ReviewRunAnswer } from "./types";
 
 /** What the learner reads when grading could not run; the answer is always saved and waits. */
 export const GRADING_REASONS: Record<string, string> = {
@@ -33,7 +33,7 @@ export function isClaude(provider: string | null | undefined): boolean {
 
 export const EFFORT_LABELS: Record<GradingEffort, string> = { low: "Low", medium: "Medium", high: "High" };
 
-/** "less than a cent", "about 2 cents", "about $0.20": small on purpose (owner, 2026-11-29). */
+/** "less than a cent", "about 2 cents", "about $0.20": small on purpose (2026-11-29). */
 export function aboutCost(usd: number): string {
   if (usd < 0.005) return "less than a cent";
   const cents = Math.round(usd * 100);
@@ -45,9 +45,57 @@ export function usd(value: number): string {
   return `$${value.toFixed(2)}`;
 }
 
+/** "my-resource" from https://my-resource.openai.azure.com/openai/v1; the host for other services. */
+export function resourceName(url: string | undefined): string {
+  if (!url) return "";
+  try {
+    const host = new URL(url).hostname;
+    return host.endsWith(".azure.com") ? (host.split(".")[0] ?? host) : host;
+  } catch {
+    return url;
+  }
+}
+
+/**
+ * The learner's connections (2026-11-29). A server from before several connections sends only the one connection's
+ * fields at the top level: it becomes the only card.
+ */
+export function connectionsOf(g: GradingSettings | undefined): GradingConnection[] {
+  if (!g?.configured) return [];
+  if (g.connections) return g.connections;
+  return [
+    {
+      id: "",
+      provider: g.provider ?? "azure_openai",
+      provider_label: g.provider_label ?? PROVIDER_LABELS[g.provider ?? ""] ?? "",
+      base_url: g.base_url ?? "",
+      key_hint: g.key_hint ?? null,
+      has_key: !!g.has_key,
+      state: g.state ?? "working",
+      last_error: g.last_error ?? null,
+      reason: g.reason ?? null,
+      tested_at: g.tested_at ?? null,
+      month_spent_usd: g.month_spent_usd ?? 0,
+      is_default: true,
+      models: g.models ?? [],
+    },
+  ];
+}
+
+/** "Azure OpenAI · my-res", "Claude (Anthropic)" (one address, so none after the name). */
+export function connectionName(c: Pick<GradingConnection, "provider" | "provider_label" | "base_url">): string {
+  return c.provider === "anthropic_api" ? c.provider_label : `${c.provider_label} · ${resourceName(c.base_url)}`;
+}
+
+/** The connection a model is called through. */
+export function connectionOf(g: GradingSettings | undefined, m: GradingModel): GradingConnection | undefined {
+  const all = connectionsOf(g);
+  return all.find((c) => c.id === m.connection_id) ?? all.find((c) => c.models.some((x) => x.id === m.id));
+}
+
 /** The key can grade an answer the learner points at (Grade again, Grade with my key): mode does not matter. */
 export function keyReady(g: GradingSettings | undefined): boolean {
-  return !!g?.configured && !!g.has_key && !g.limit_reached && (g.models?.length ?? 0) > 0;
+  return !!g?.configured && !g.limit_reached && connectionsOf(g).some((c) => c.has_key && c.models.length > 0);
 }
 
 /** The learner's key can grade now: set up, the key is there, and the month's limit is not reached. */
