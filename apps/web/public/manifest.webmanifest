@@ -1,10 +1,11 @@
 {
+  "id": "/",
   "name": "RecallSpring",
   "short_name": "RecallSpring",
   "description": "Your self-hosted study companion.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
+  "background_color": "#f6f8f9",
   "theme_color": "#ffffff",
   "icons": [
     {
