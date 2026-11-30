@@ -331,4 +331,5 @@ def test_the_learner_sets_new_facts_a_day_or_no_limit(owner_api: Api, conn: Conn
     assert {f["id"]: f["state"] for f in _facts(owner_api, course)["items"]}[learnt] == "recalled"
 
     history = [h["detail"] for h in owner_api.get("/history").json() if h["type"] == "facts.pace"]
-    assert history[0] == "no limit on new facts a day"
+    # The clock is frozen, so these entries share a timestamp and their order is not fixed.
+    assert "no limit on new facts a day" in history and "25 a day" in history
