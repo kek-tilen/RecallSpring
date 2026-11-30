@@ -47,6 +47,11 @@ export function dayHeading(iso: string): string {
   return fmt({ weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date(iso));
 }
 
+/** "November 2026": the month headings of Results (2026-11-30). */
+export function monthHeading(iso: string): string {
+  return fmt({ month: "long", year: "numeric" }).format(new Date(iso));
+}
+
 export function relativeDay(iso: string): string {
   const n = daysFromToday(iso);
   if (n === 0) return "today";

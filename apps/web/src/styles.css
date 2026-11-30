@@ -8453,6 +8453,68 @@ input.switch:focus-visible {
 .results-answers li:has(> .results-day) {
   padding-top: 14px;
 }
+
+/* Results search (2026-11-30): a search field over the filters, month headings, "Show more" and the count. */
+.results-tools {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.results-search {
+  position: relative;
+  display: block;
+  max-width: 560px;
+}
+.results-search svg {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+.results-search input[type="search"] {
+  padding-left: 38px;
+  background: var(--surface-elevated);
+}
+.results-tools .results-filters {
+  margin-bottom: 0;
+}
+.results-month {
+  margin: 14px 0 4px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.results-list > li:first-child .results-month {
+  margin-top: 0;
+}
+.results-more {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+}
+.results-count {
+  margin: 8px 0 0;
+  text-align: center;
+}
+@media (max-width: 860px) {
+  /* Four chips do not fit a phone: the row scrolls sideways, the page does not. */
+  .results-tools .results-filters {
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .results-tools .results-filters .field.filter-chip,
+  .results-tools .filter-clear {
+    flex: 0 0 auto;
+  }
+  .results-month {
+    margin-bottom: 0;
+  }
+}
 .new-grade {
   display: inline-block;
   margin-left: 6px;

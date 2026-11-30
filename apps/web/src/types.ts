@@ -326,6 +326,24 @@ export interface QuizSummary {
   same_day_practice?: boolean;
 }
 
+/** A page of Results › Simulations (2026-11-30): every version of the families on the page. */
+export interface SimulationPage {
+  items: QuizSummary[];
+  /** first version's id → the question that matched the search */
+  matches: Record<string, string>;
+  total: number;
+  offset: number;
+  limit: number;
+}
+
+/** A page of Results › Answers (2026-11-30). */
+export interface AnswerPage {
+  items: AttemptRow[];
+  total: number;
+  offset: number;
+  limit: number;
+}
+
 /** Every version of a simulation side by side (2026-11-26); null without retakes. */
 export interface QuizComparison {
   benchmark_quiz_id: string;

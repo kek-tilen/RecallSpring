@@ -188,12 +188,17 @@ describe("Results › Answers: newest grades first", () => {
     const now = new Date();
     const today = new Date(now.getTime() - 60_000).toISOString();
     const calls = serve((path) => {
-      if (path === "/attempts")
-        return json([
-          row("a2", { grade: 2, assessment_status: "final", status: "evaluated", graded_at: today, feedback: "Partly right." }),
-          row("a3", { grade: 3, assessment_status: "final", status: "evaluated", graded_at: today, feedback: "Good." }),
-          row("a1", { submitted_at: "2026-11-20T10:00:00Z" }),
-        ]);
+      if (path === "/results/answers")
+        return json({
+          items: [
+            row("a2", { grade: 2, assessment_status: "final", status: "evaluated", graded_at: today, feedback: "Partly right." }),
+            row("a3", { grade: 3, assessment_status: "final", status: "evaluated", graded_at: today, feedback: "Good." }),
+            row("a1", { submitted_at: "2026-11-20T10:00:00Z" }),
+          ],
+          total: 3,
+          offset: 0,
+          limit: 20,
+        });
       if (path === "/attempts/a2")
         return json({
           id: "a2",

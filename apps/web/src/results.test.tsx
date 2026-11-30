@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { improveMessage } from "./pages/Course";
@@ -58,10 +58,28 @@ const row = (id: string, grade: number | null, extra: Partial<AttemptRow> = {}):
   ...extra,
 });
 
+const page = (items: unknown[], extra: object = {}) => ({ items, total: items.length, offset: 0, limit: 10, ...extra });
+
+const ANSWERS = [row("a", 3), row("b", 1, { course_id: "k2" }), row("c", null)];
+
+const seen: URL[] = [];
+
 function serve() {
+  seen.length = 0;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-    const path = new URL(typeof input === "string" ? input : (input as Request).url, "http://localhost").pathname.replace("/api/v1", "");
-    if (path === "/quizzes") return json(QUIZZES);
+    const url = new URL(typeof input === "string" ? input : (input as Request).url, "http://localhost");
+    seen.push(url);
+    const path = url.pathname.replace("/api/v1", "");
+    if (path === "/results/simulations") return json(page(QUIZZES, { total: 2, matches: {} }));
+    if (path === "/results/answers") {
+      // the server filters (2026-11-30); this stand-in filters the same way
+      const course = url.searchParams.get("course_id");
+      const grade = url.searchParams.get("grade");
+      const rows = ANSWERS.filter(
+        (a) => (!course || a.course_id === course) && (!grade || (grade === "waiting" ? a.grade === null : a.grade === Number(grade))),
+      );
+      return json(page(rows, { limit: 20 }));
+    }
     if (path === "/quizzes/v1")
       return json({
         quiz_id: "v1",
@@ -81,8 +99,12 @@ function serve() {
           ],
         },
       });
-    if (path === "/attempts") return json([row("a", 3), row("b", 1, { course_id: "k2" }), row("c", null)]);
-    if (path === "/courses") return json([{ id: "k1", title: "Cell Biology" }, { id: "k2", title: "Linear Algebra" }]);
+    if (path === "/attempts") return json(ANSWERS);
+    if (path === "/courses")
+      return json([
+        { id: "k1", title: "Cell Biology", status: "active" },
+        { id: "k2", title: "Linear Algebra", status: "archived" },
+      ]);
     const one = path.match(/^\/attempts\/(\w+)$/);
     if (one) {
       const grade = one[1] === "a" ? 3 : 1;
@@ -151,7 +173,8 @@ describe("Results (2026-11-27)", () => {
   it("puts Answer it next to the line saying the simulation is not submitted", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const path = new URL(typeof input === "string" ? input : (input as Request).url, "http://localhost").pathname.replace("/api/v1", "");
-      if (path === "/quizzes") return json([quiz("o1", { status: "open", submitted_at: null, earned_points: null, title: "Ports practice" })]);
+      if (path === "/results/simulations")
+        return json({ items: [quiz("o1", { status: "open", submitted_at: null, earned_points: null, title: "Ports practice" })], matches: {}, total: 1, offset: 0, limit: 10 });
       if (path === "/quizzes/o1") return json({ quiz_id: "o1", course_id: "k1", title: "Ports practice", status: "open", items: [], comparison: null });
       return json([]);
     });
@@ -174,12 +197,19 @@ describe("Results (2026-11-27)", () => {
     expect(list.textContent).not.toContain("Name the carrier");
     expect(list.textContent).toContain("Waiting for a grade");
 
+    // a course of a past semester is in the list, below the active ones
+    expect(screen.getByRole("group", { name: "Past semesters" }).textContent).toContain("Linear Algebra");
     fireEvent.change(screen.getByLabelText("Course"), { target: { value: "k2" } });
-    expect(within(screen.getByRole("list", { name: "Answers" })).getAllByRole("listitem")).toHaveLength(1);
-    fireEvent.change(screen.getByLabelText("Course"), { target: { value: "all" } });
+    await waitFor(() => expect(within(screen.getByRole("list", { name: "Answers" })).getAllByRole("listitem")).toHaveLength(1));
+    expect(seen.at(-1)!.searchParams.get("course_id")).toBe("k2");
+    fireEvent.change(screen.getByLabelText("Course"), { target: { value: "" } });
     fireEvent.change(screen.getByLabelText("Grade"), { target: { value: "waiting" } });
-    const waiting = within(screen.getByRole("list", { name: "Answers" })).getAllByRole("listitem");
-    expect(waiting.map((li) => li.textContent)).toEqual([expect.stringContaining("Concept c")]);
+    await waitFor(() =>
+      expect(within(screen.getByRole("list", { name: "Answers" })).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+        expect.stringContaining("Concept c"),
+      ]),
+    );
+    expect(screen.getByText("1 of 1 match")).toBeTruthy();
     expect(screen.getByText("AI grades are study feedback, not a score.")).toBeTruthy();
   });
 

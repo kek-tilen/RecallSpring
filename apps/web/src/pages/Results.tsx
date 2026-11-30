@@ -1,18 +1,21 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { IconSearch } from "@tabler/icons-react";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { request } from "../api";
+import { get, request } from "../api";
 import { CourseDot } from "../components/organise";
 import { Async, Empty, ErrorNote, GradeChip, PageHead } from "../components/ui";
-import { GRADE_LABEL, dateLabel, dayHeading, gradeLabel, plural, shortDay } from "../format";
+import { GRADE_LABEL, dateLabel, dayHeading, gradeLabel, monthHeading, plural, shortDay } from "../format";
 import { isNewGrade, markGradeSeen } from "../grading";
 import { useAllAttempts } from "../components/JustGraded";
-import { courseTitles, useCourses, useQuiz, useQuizzes } from "../queries";
-import type { AttemptRow, CourseColor, QuizComparison, QuizSummary } from "../types";
+import { courseTitles, useCourses, useQuiz } from "../queries";
+import { markParts, searchTerms } from "../search";
+import type { AnswerPage, AttemptRow, CourseColor, QuizComparison, QuizSummary, SimulationPage } from "../types";
 import { AnswerDetail } from "./Course";
 
 // Results (UI direction, 2026-11-27): "How did I answer?" Two views: simulations with their versions side by side,
-// and every answer with its grade (filter by course and grade); each answer's feedback opens in place.
+// and every answer with its grade; each answer's feedback opens in place. Both are searched and filtered on the
+// server and come a page at a time (2026-11-30), so a semester of results stays findable.
 
 /** One simulation with its retakes: the first version is the benchmark, later ones follow in order. */
 interface Family {
@@ -87,52 +90,288 @@ export function CourseResults({ courseId, answers }: { courseId: string; answers
 
 // ---------------------------------------------------------------- simulations
 
+const SIM_PAGE = 10;
+const ANSWER_PAGE = 20;
+
+/** Filters live in the page address (2026-11-30), so Back and a shared link keep them. */
+function useFilters() {
+  const [params, setParams] = useSearchParams();
+  const value = (k: string) => params.get(k) ?? "";
+  const set = (patch: Record<string, string>) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        for (const [k, v] of Object.entries(patch)) {
+          if (v) next.set(k, v);
+          else next.delete(k);
+        }
+        return next;
+      },
+      { replace: true },
+    );
+  return { value, set };
+}
+
+/** The search field: the address (and the list) follows the typing after a short pause. */
+function SearchBox({ value, label, onSearch }: { value: string; label: string; onSearch: (q: string) => void }) {
+  const [text, setText] = useState(value);
+  const sent = useRef(value);
+  const search = useRef(onSearch);
+  search.current = onSearch;
+  useEffect(() => {
+    if (value !== sent.current) {
+      sent.current = value;
+      setText(value);
+    }
+  }, [value]);
+  useEffect(() => {
+    const q = text.trim();
+    if (q === sent.current) return;
+    const t = setTimeout(() => {
+      sent.current = q;
+      search.current(q);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [text]);
+  return (
+    <label className="results-search">
+      <IconSearch size={18} stroke={1.75} aria-hidden="true" focusable="false" />
+      <input type="search" value={text} placeholder={label} aria-label={label} maxLength={200} onChange={(e) => setText(e.target.value)} />
+    </label>
+  );
+}
+
+/** Text with the query's words marked. */
+function Marked({ text, terms }: { text: string; terms: string[] }) {
+  return (
+    <>
+      {markParts(text, terms).map((p, i) => (p.mark ? <mark key={i}>{p.text}</mark> : <span key={i}>{p.text}</span>))}
+    </>
+  );
+}
+
+/** A filter as a chip; on a phone it opens the phone's own picker. */
+function FilterChip({ label, value, onChange, children }: { label: string; value: string; onChange: (v: string) => void; children: ReactNode }) {
+  return (
+    <label className={value ? "field filter-chip set" : "field filter-chip"}>
+      <span className="filter-label">{label}</span>
+      <select value={value} onChange={(e) => onChange(e.target.value)}>
+        {children}
+      </select>
+    </label>
+  );
+}
+
+/** Active courses first, courses of past semesters below. */
+function CourseOptions() {
+  const courses = useCourses().data ?? [];
+  const active = courses.filter((c) => c.status === "active");
+  const past = courses.filter((c) => c.status !== "active");
+  return (
+    <>
+      <option value="">All courses</option>
+      {active.map((c) => (
+        <option key={c.id} value={c.id}>
+          {c.title}
+        </option>
+      ))}
+      {past.length > 0 && (
+        <optgroup label="Past semesters">
+          {past.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.title}
+            </option>
+          ))}
+        </optgroup>
+      )}
+    </>
+  );
+}
+
+const WHEN = [
+  ["", "All time"],
+  ["7d", "Last 7 days"],
+  ["30d", "Last 30 days"],
+] as const;
+
+function WhenOptions() {
+  return (
+    <>
+      {WHEN.map(([v, label]) => (
+        <option key={v} value={v}>
+          {label}
+        </option>
+      ))}
+    </>
+  );
+}
+
+function ShowMore({ shown, total, step, more }: { shown: number; total: number; step: number; more: () => void }) {
+  if (shown >= total) return null;
+  return (
+    <button type="button" className="btn small results-more" onClick={more}>
+      Show {Math.min(step, total - shown)} more
+    </button>
+  );
+}
+
+/** "10 of 124", or "3 of 3 match" while searching or filtering. */
+function countLine(shown: number, total: number, filtered: boolean): string {
+  return `${Math.min(shown, total)} of ${total}${filtered ? " match" : ""}`;
+}
+
 function Simulations({ courseId }: { courseId?: string }) {
-  const q = useQuizzes();
+  const f = useFilters();
+  const query = f.value("q");
+  const course = courseId ?? f.value("course");
+  const kind = f.value("kind");
+  const scoreBand = f.value("score");
+  const when = f.value("when");
+  const filtered = !!(query || (!courseId && course) || kind || scoreBand || when);
+  const q = useInfiniteQuery({
+    queryKey: ["quizzes", "search", course, query, kind, scoreBand, when],
+    queryFn: ({ pageParam }) =>
+      get<SimulationPage>("/results/simulations", {
+        course_id: course || undefined,
+        q: query || undefined,
+        kind: kind || undefined,
+        score: scoreBand || undefined,
+        when: when || undefined,
+        offset: pageParam,
+        limit: SIM_PAGE,
+      }),
+    initialPageParam: 0,
+    getNextPageParam: (last) => (last.offset + last.limit < last.total ? last.offset + last.limit : undefined),
+    placeholderData: keepPreviousData,
+  });
   const courses = useCourses();
   const colors = new Map((courses.data ?? []).map((c) => [c.id, c.color]));
   const titles = courseTitles(courses.data);
   const [picked, setPicked] = useState<string | null>(null);
+  const terms = searchTerms(query);
+  const clear = () => f.set({ q: "", course: "", kind: "", score: "", when: "" });
   return (
-    <Async q={q} lines={5}>
-      {(quizzes) => {
-        const list = families(courseId ? quizzes.filter((x) => x.course_id === courseId) : quizzes);
-        if (list.length === 0) {
-          return <Empty title="No simulations yet">Ask your assistant for a midterm simulation once you have studied the material.</Empty>;
-        }
-        const chosen = list.find((f) => f.first.id === picked) ?? list[0]!;
-        return (
-          <>
-            <div className="results-layout">
-              <ul className="results-list" aria-label="Simulations">
-                {list.map((f) => (
-                  <li key={f.first.id}>
-                    <FamilyRow f={f} color={colors.get(f.first.course_id)} course={titles[f.first.course_id] ?? ""} on={f === chosen} pick={() => setPicked(f.first.id)} />
-                  </li>
-                ))}
-              </ul>
-              <section className="results-detail" aria-labelledby="results-detail-title">
-                <FamilyDetail f={chosen} />
-              </section>
-            </div>
-            {!courseId && <LatestAnswers />}
-          </>
-        );
-      }}
-    </Async>
+    <>
+      <div className="results-tools">
+        <SearchBox value={query} label="Search simulations" onSearch={(v) => f.set({ q: v })} />
+        <div className="results-filters">
+          {!courseId && (
+            <FilterChip label="Course" value={course} onChange={(v) => f.set({ course: v })}>
+              <CourseOptions />
+            </FilterChip>
+          )}
+          <FilterChip label="Kind" value={kind} onChange={(v) => f.set({ kind: v })}>
+            <option value="">All kinds</option>
+            <option value="practice">Simulations</option>
+            <option value="diagnostic">Check first</option>
+          </FilterChip>
+          <FilterChip label="Score" value={scoreBand} onChange={(v) => f.set({ score: v })}>
+            <option value="">Any score</option>
+            <option value="low">Under 50 %</option>
+            <option value="mid">50–79 %</option>
+            <option value="high">80 % or more</option>
+          </FilterChip>
+          <FilterChip label="When" value={when} onChange={(v) => f.set({ when: v })}>
+            <WhenOptions />
+          </FilterChip>
+          {filtered && (
+            <button type="button" className="linklike small filter-clear" onClick={clear}>
+              Clear
+            </button>
+          )}
+        </div>
+      </div>
+      <Async q={q} lines={5}>
+        {(data) => {
+          const total = data.pages[0]?.total ?? 0;
+          const list = families(data.pages.flatMap((p) => p.items));
+          const found: Record<string, string> = Object.assign({}, ...data.pages.map((p) => p.matches));
+          if (list.length === 0) {
+            return filtered ? (
+              <p className="muted">
+                No simulations match.{" "}
+                <button type="button" className="linklike" onClick={clear}>
+                  Clear the search and filters
+                </button>
+              </p>
+            ) : (
+              <Empty title="No simulations yet">Ask your assistant for a midterm simulation once you have studied the material.</Empty>
+            );
+          }
+          const chosen = list.find((x) => x.first.id === picked) ?? list[0]!;
+          return (
+            <>
+              <div className="results-layout">
+                <div className="results-list-col">
+                  <ul className="results-list" aria-label="Simulations">
+                    {list.map((x, i) => {
+                      const month = monthHeading(x.versions.at(-1)!.created_at);
+                      const showMonth = i === 0 || monthHeading(list[i - 1]!.versions.at(-1)!.created_at) !== month;
+                      return (
+                        <li key={x.first.id}>
+                          {showMonth && <div className="results-month">{month}</div>}
+                          <FamilyRow
+                            f={x}
+                            color={colors.get(x.first.course_id)}
+                            course={titles[x.first.course_id] ?? ""}
+                            on={x === chosen}
+                            pick={() => setPicked(x.first.id)}
+                            terms={terms}
+                            match={found[x.first.id]}
+                          />
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <ShowMore shown={list.length} total={total} step={SIM_PAGE} more={() => void q.fetchNextPage()} />
+                  <p className="tiny muted results-count">{countLine(list.length, total, filtered)}</p>
+                </div>
+                <section className="results-detail" aria-labelledby="results-detail-title">
+                  <FamilyDetail f={chosen} terms={terms} />
+                </section>
+              </div>
+              {!courseId && <LatestAnswers />}
+            </>
+          );
+        }}
+      </Async>
+    </>
   );
 }
 
-function FamilyRow({ f, color, course, on, pick }: { f: Family; color: CourseColor | null | undefined; course: string; on: boolean; pick: () => void }) {
+function FamilyRow({
+  f,
+  color,
+  course,
+  on,
+  pick,
+  terms = [],
+  match,
+}: {
+  f: Family;
+  color: CourseColor | null | undefined;
+  course: string;
+  on: boolean;
+  pick: () => void;
+  terms?: string[];
+  match?: string;
+}) {
   const body = (
     <>
       <span className="results-row-what">
         <span className="results-row-title">
-          <CourseDot color={color} /> {f.first.title}
+          <CourseDot color={color} /> <Marked text={f.first.title} terms={terms} />
         </span>
         <span className="muted small">
           {course && <span className="sr-only">{course}, </span>}
           {familyNote(f)}
+          {match && (
+            <>
+              {" · “"}
+              <Marked text={short(match, 70)} terms={terms} />
+              {"”"}
+            </>
+          )}
         </span>
       </span>
       <span className="results-score">{score(f.first)}</span>
@@ -173,7 +412,7 @@ function versionNote(f: Family, c: QuizComparison | null): string {
   return `${what}; ${last.same_day_practice ? "practice only, not counted in readiness" : "version 1 stays the benchmark"}.`;
 }
 
-function FamilyDetail({ f }: { f: Family }) {
+function FamilyDetail({ f, terms = [] }: { f: Family; terms?: string[] }) {
   const last = f.versions.at(-1)!;
   const q = useQuiz(f.first.id);
   return (
@@ -195,7 +434,7 @@ function FamilyDetail({ f }: { f: Family }) {
             ) : (
               <p className="muted small results-detail-note">{versionNote(f, quiz.comparison ?? null)}</p>
             )}
-            {quiz.comparison ? <Versions c={quiz.comparison} /> : <OneVersion items={quiz.items} />}
+            {quiz.comparison ? <Versions c={quiz.comparison} terms={terms} /> : <OneVersion items={quiz.items} terms={terms} />}
             {last.status !== "open" && (
               <div className="results-actions">
                 {last.status === "submitted" && last.mode === "practice" && <RetakeMissed f={f} c={quiz.comparison ?? null} />}
@@ -256,7 +495,7 @@ function Grade({ grade }: { grade: number }) {
   );
 }
 
-function Versions({ c }: { c: QuizComparison }) {
+function Versions({ c, terms }: { c: QuizComparison; terms: string[] }) {
   return (
     <table className="results-versions">
       <thead>
@@ -272,7 +511,9 @@ function Versions({ c }: { c: QuizComparison }) {
       <tbody>
         {c.questions.map((q) => (
           <tr key={q.question_id}>
-            <td>{short(q.prompt)}</td>
+            <td>
+              <Marked text={short(q.prompt)} terms={terms} />
+            </td>
             {q.versions.map((v, i) => (
               <td key={c.versions[i]!.quiz_id}>
                 {!v ? (
@@ -291,12 +532,20 @@ function Versions({ c }: { c: QuizComparison }) {
   );
 }
 
-function OneVersion({ items }: { items: { question_id: string; prompt: string; points: number; earned?: number | null; grade?: number | null }[] }) {
+function OneVersion({
+  items,
+  terms,
+}: {
+  items: { question_id: string; prompt: string; points: number; earned?: number | null; grade?: number | null }[];
+  terms: string[];
+}) {
   return (
     <ul className="results-items">
       {items.map((i) => (
         <li key={i.question_id}>
-          <span>{short(i.prompt)}</span>
+          <span>
+            <Marked text={short(i.prompt)} terms={terms} />
+          </span>
           {i.grade !== null && i.grade !== undefined ? <Grade grade={i.grade} /> : <span className="muted small">{i.earned === null || i.earned === undefined ? "–" : `${i.earned}/${i.points}`}</span>}
         </li>
       ))}
@@ -345,8 +594,26 @@ function whenLine(a: AttemptRow): string {
   return `answered ${answered} · graded ${graded === "Today" || graded === "Yesterday" ? graded.toLowerCase() : dateLabel(a.graded_at)}`;
 }
 
-function AnswerLine({ a }: { a: AttemptRow }) {
+function AnswerLine({ a, terms = [] }: { a: AttemptRow; terms?: string[] }) {
   const what = a.concepts?.map((c) => c.term).join(", ") || short(a.question, 60);
+  if (terms.length > 0) {
+    // While searching: the question with the matches marked (a match in the answer shows when it opens).
+    return (
+      <>
+        <span className="results-answer-what">
+          <span>{what}</span>
+          <span className="muted small">
+            <Marked text={short(a.question, 90)} terms={terms} />
+          </span>
+        </span>
+        {a.grade !== null ? (
+          <GradeChip grade={a.grade} status={a.assessment_status} />
+        ) : (
+          <span className="muted small">{a.kind === "answer" ? "Waiting for a grade" : "Not graded"}</span>
+        )}
+      </>
+    );
+  }
   return (
     <>
       <span className="results-answer-what">
@@ -362,8 +629,9 @@ function AnswerLine({ a }: { a: AttemptRow }) {
 }
 
 const GRADES = [
-  ["all", "All grades"],
+  ["", "All grades"],
   ["waiting", "Waiting for a grade"],
+  ["low", "Fragile or lower"],
   ["4", "Transfer (4)"],
   ["3", "Solid (3)"],
   ["2", "Partial (2)"],
@@ -372,15 +640,33 @@ const GRADES = [
 ] as const;
 
 function Answers({ courseId }: { courseId?: string }) {
-  const q = useAttempts();
+  const f = useFilters();
+  const query = f.value("q");
+  const course = courseId ?? f.value("course");
+  const grade = f.value("grade");
+  const when = f.value("when");
+  const filtered = !!(query || (!courseId && course) || grade || when);
+  const q = useInfiniteQuery({
+    queryKey: ["attempts", "search", course, query, grade, when],
+    queryFn: ({ pageParam }) =>
+      get<AnswerPage>("/results/answers", {
+        course_id: course || undefined,
+        q: query || undefined,
+        grade: grade || undefined,
+        when: when || undefined,
+        offset: pageParam,
+        limit: ANSWER_PAGE,
+      }),
+    initialPageParam: 0,
+    getNextPageParam: (last) => (last.offset + last.limit < last.total ? last.offset + last.limit : undefined),
+    placeholderData: keepPreviousData,
+  });
   const courses = useCourses();
   const titles = courseTitles(courses.data);
-  const [picked, setCourse] = useState("all");
-  const course = courseId ?? picked;
-  const [grade, setGrade] = useState("all");
+  const terms = searchTerms(query);
+  const clear = () => f.set({ q: "", course: "", grade: "", when: "" });
   // ?open=<answer> (from Graded just now, Today's activity): that answer opens and comes into view (2026-11-29).
-  const [params] = useSearchParams();
-  const asked = params.get("open");
+  const asked = f.value("open") || null;
   const [open, setOpen] = useState<string | null>(asked);
   const [, seenTick] = useState(0);
   const loaded = !!q.data;
@@ -392,95 +678,95 @@ function Answers({ courseId }: { courseId?: string }) {
     document.getElementById(`answer-${asked}`)?.scrollIntoView?.({ block: "start" });
   }, [asked, loaded]);
   return (
-    <Async q={q} lines={6}>
-      {(rows) => {
-        const shown = rows.filter(
-          (a) =>
-            (course === "all" || a.course_id === course) &&
-            (grade === "all" || (grade === "waiting" ? a.grade === null && a.kind === "answer" : a.grade === Number(grade))),
-        );
-        return (
-          <>
-            {/* On a phone the two filters are chips on one line (2026-11-29); each opens the phone's own picker. */}
-            <div className="results-filters">
-              {!courseId && (
-                <label className={course === "all" ? "field filter-chip" : "field filter-chip set"}>
-                  <span className="filter-label">Course</span>
-                  <select value={course} onChange={(e) => setCourse(e.target.value)}>
-                    <option value="all">All courses</option>
-                    {(courses.data ?? []).map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.title}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+    <>
+      <div className="results-tools">
+        <SearchBox value={query} label="Search answers" onSearch={(v) => f.set({ q: v })} />
+        {/* On a phone the filters are chips on one line (2026-11-29); each opens the phone's own picker. */}
+        <div className="results-filters">
+          {!courseId && (
+            <FilterChip label="Course" value={course} onChange={(v) => f.set({ course: v })}>
+              <CourseOptions />
+            </FilterChip>
+          )}
+          <FilterChip label="Grade" value={grade} onChange={(v) => f.set({ grade: v })}>
+            {GRADES.map(([v, label]) => (
+              <option key={v} value={v}>
+                {label}
+              </option>
+            ))}
+          </FilterChip>
+          <FilterChip label="When" value={when} onChange={(v) => f.set({ when: v })}>
+            <WhenOptions />
+          </FilterChip>
+          {filtered && (
+            <button type="button" className="linklike small filter-clear" onClick={clear}>
+              Clear
+            </button>
+          )}
+        </div>
+      </div>
+      <Async q={q} lines={6}>
+        {(data) => {
+          const total = data.pages[0]?.total ?? 0;
+          const shown = data.pages.flatMap((p) => p.items);
+          return (
+            <>
+              {shown.length === 0 ? (
+                <p className="muted">
+                  {filtered ? (
+                    <>
+                      No answers match.{" "}
+                      <button type="button" className="linklike" onClick={clear}>
+                        Clear the search and filters
+                      </button>
+                    </>
+                  ) : (
+                    "No answers yet."
+                  )}
+                </p>
+              ) : (
+                <ul className="results-answers" aria-label="Answers">
+                  {shown.map((a, i) => {
+                    // A heading for each day of the latest change: a grade given today stands under Today.
+                    const day = dayHeading(latest(a));
+                    const showDay = i === 0 || dayHeading(latest(shown[i - 1]!)) !== day;
+                    return (
+                      <li key={a.attempt_id} id={`answer-${a.attempt_id}`} className={open === a.attempt_id ? "open" : undefined}>
+                        {showDay && <div className="results-day">{day}</div>}
+                        <button
+                          type="button"
+                          className="results-answer"
+                          aria-expanded={open === a.attempt_id}
+                          onClick={() => {
+                            markGradeSeen(a.attempt_id);
+                            seenTick((n) => n + 1);
+                            setOpen(open === a.attempt_id ? null : a.attempt_id);
+                          }}
+                        >
+                          <AnswerLine a={a} terms={terms} />
+                        </button>
+                        <span className="muted tiny results-answer-meta">
+                          {titles[a.course_id] ?? ""} · {whenLine(a)}
+                          {a.quiz_id && (
+                            <>
+                              {" · "}
+                              <Link to={`/simulations/${a.quiz_id}`}>simulation</Link>
+                            </>
+                          )}
+                        </span>
+                        {open === a.attempt_id && <AnswerDetail row={a} />}
+                      </li>
+                    );
+                  })}
+                </ul>
               )}
-              <label className={grade === "all" ? "field filter-chip" : "field filter-chip set"}>
-                <span className="filter-label">Grade</span>
-                <select value={grade} onChange={(e) => setGrade(e.target.value)}>
-                  {GRADES.map(([v, label]) => (
-                    <option key={v} value={v}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {(course !== "all" && !courseId) || grade !== "all" ? (
-                <button
-                  type="button"
-                  className="linklike small filter-clear"
-                  onClick={() => {
-                    setCourse("all");
-                    setGrade("all");
-                  }}
-                >
-                  Clear
-                </button>
-              ) : null}
-            </div>
-            {shown.length === 0 ? (
-              <p className="muted">{rows.length === 0 ? "No answers yet." : "No answers match these filters."}</p>
-            ) : (
-              <ul className="results-answers" aria-label="Answers">
-                {shown.map((a, i) => {
-                  // A heading for each day of the latest change: a grade given today stands under Today.
-                  const day = dayHeading(latest(a));
-                  const showDay = i === 0 || dayHeading(latest(shown[i - 1]!)) !== day;
-                  return (
-                  <li key={a.attempt_id} id={`answer-${a.attempt_id}`} className={open === a.attempt_id ? "open" : undefined}>
-                    {showDay && <div className="results-day">{day}</div>}
-                    <button
-                      type="button"
-                      className="results-answer"
-                      aria-expanded={open === a.attempt_id}
-                      onClick={() => {
-                        markGradeSeen(a.attempt_id);
-                        seenTick((n) => n + 1);
-                        setOpen(open === a.attempt_id ? null : a.attempt_id);
-                      }}
-                    >
-                      <AnswerLine a={a} />
-                    </button>
-                    <span className="muted tiny results-answer-meta">
-                      {titles[a.course_id] ?? ""} · {whenLine(a)}
-                      {a.quiz_id && (
-                        <>
-                          {" · "}
-                          <Link to={`/simulations/${a.quiz_id}`}>simulation</Link>
-                        </>
-                      )}
-                    </span>
-                    {open === a.attempt_id && <AnswerDetail row={a} />}
-                  </li>
-                  );
-                })}
-              </ul>
-            )}
-            <p className="tiny muted">AI grades are study feedback, not a score.</p>
-          </>
-        );
-      }}
-    </Async>
+              <ShowMore shown={shown.length} total={total} step={ANSWER_PAGE} more={() => void q.fetchNextPage()} />
+              {shown.length > 0 && <p className="tiny muted results-count">{countLine(shown.length, total, filtered)}</p>}
+              <p className="tiny muted">AI grades are study feedback, not a score.</p>
+            </>
+          );
+        }}
+      </Async>
+    </>
   );
 }

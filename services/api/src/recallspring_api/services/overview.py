@@ -343,7 +343,22 @@ def attempts_list(db: Session, user: User, course_id: uuid.UUID | None, limit: i
     )
     if course_id is not None:
         stmt = stmt.where(Question.course_id == course_id)
-    rows = db.execute(stmt).all()
+    return attempt_rows(db, [a.id for a, _ in db.execute(stmt).all()])
+
+
+def attempt_rows(db: Session, attempt_ids: list[uuid.UUID]) -> list[dict[str, Any]]:
+    """The rows of Results › Answers for these answers, in the given order."""
+    if not attempt_ids:
+        return []
+    found = {
+        a.id: (a, q)
+        for a, q in db.execute(
+            select(Attempt, Question)
+            .join(Question, Question.id == Attempt.question_id)
+            .where(Attempt.id.in_(attempt_ids))
+        ).all()
+    }
+    rows = [found[i] for i in attempt_ids if i in found]
     # Results → Answers (2026-11-27): which concepts each answer was about, so a row reads "concept · feedback".
     terms: dict[uuid.UUID, list[dict[str, str]]] = {}
     if rows:

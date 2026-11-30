@@ -19,7 +19,7 @@ from ..deps import Ctx, WriteCtx, commit_with_response, current_ctx, replay_if_s
 from ..errors import not_found
 from ..models import Attempt, Concept, Course, Quiz
 from ..schemas import QuizDraftIn, QuizSubmitIn, RetakeIn
-from ..services import calendar, deleted, grading, overview, week
+from ..services import calendar, deleted, grading, overview, results_search, week
 from ..services import quizzes as quiz_svc
 from ..services.ownership import course_alive, owned
 from ..services.planner import today_plan
@@ -120,6 +120,56 @@ def list_attempts(
     if course_id is not None:
         owned(db, Course, course_id, ctx.user.id)
     return overview.attempts_list(db, ctx.user, course_id, limit)
+
+
+@router.get("/results/simulations")
+def search_simulations(
+    course_id: uuid.UUID | None = None,
+    q: str | None = Query(default=None, max_length=results_search.MAX_QUERY),
+    kind: str | None = Query(default=None, pattern="^(practice|diagnostic)$"),
+    score: str | None = Query(default=None, pattern="^(low|mid|high)$"),
+    when: str | None = Query(default=None, pattern="^(7d|30d)$"),
+    offset: int = Query(default=0, ge=0, le=100_000),
+    limit: int = Query(default=10, ge=1, le=100),
+    ctx: Ctx = Depends(current_ctx),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Results › Simulations (2026-11-30): search (titles and questions, case and accents ignored) and filters,
+    a page of simulation families at a time, newest change first."""
+    if course_id is not None:
+        owned(db, Course, course_id, ctx.user.id)
+    return results_search.simulations(
+        db,
+        ctx.user,
+        clock.now(),
+        course_id=course_id,
+        q=q,
+        kind=kind,
+        score=score,
+        when=when,
+        offset=offset,
+        limit=limit,
+    )
+
+
+@router.get("/results/answers")
+def search_answers(
+    course_id: uuid.UUID | None = None,
+    q: str | None = Query(default=None, max_length=results_search.MAX_QUERY),
+    grade: str | None = Query(default=None, pattern="^(waiting|low|[0-4])$"),
+    when: str | None = Query(default=None, pattern="^(7d|30d)$"),
+    offset: int = Query(default=0, ge=0, le=100_000),
+    limit: int = Query(default=20, ge=1, le=100),
+    ctx: Ctx = Depends(current_ctx),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Results › Answers (2026-11-30): search (question and answer) and filters, a page at a time, so every
+    answer can be found, not only the latest ones."""
+    if course_id is not None:
+        owned(db, Course, course_id, ctx.user.id)
+    return results_search.answers(
+        db, ctx.user, clock.now(), course_id=course_id, q=q, grade=grade, when=when, offset=offset, limit=limit
+    )
 
 
 @router.get("/history")

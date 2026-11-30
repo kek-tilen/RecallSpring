@@ -76,9 +76,21 @@ with its retakes folded in (course colour, "23 Nov · 2 versions", "check first"
 points as the benchmark). The picked one shows beside the list: its versions side by side per question with their
 grades as small chips ("Partial 2"), one line on what the newest version is, `Retake without full points` and
 `Open answers` (the newest version). On phones the list opens a simulation directly, each
-retake has its own row, and the latest graded answers follow. **Answers** lists every answer (newest first, up to 200)
-as "concept · first sentence of the feedback" with its grade or "Waiting for a grade", filtered by course and grade;
+retake has its own row, and the latest graded answers follow. **Answers** lists every answer (newest change first)
+as "concept · first sentence of the feedback" with its grade or "Waiting for a grade";
 a row opens the answer and the full explanation of its grade in place. "AI grades are study feedback, not a score."
+
+**Search and filters (2026-11-30)**, so a semester of results stays findable. Each view has a search field and filter
+chips; both run on the server and the list comes a page at a time with `Show 10 more` (simulations) or
+`Show 20 more` (answers) and a count ("10 of 124", "3 of 3 match"). Simulations are grouped under month headings.
+Simulations search the titles and questions of every version (the matching question shows in the row, matches are
+marked) and filter by Course, Kind (Simulations / Check first), Score of the first version (under 50 %, 50–79 %,
+80 % or more) and When (last 7 days, last 30 days, all time). Answers search the question and the learner's answer
+and filter by Course, Grade (also "Fragile or lower") and When. Case and accents do not matter ("resitev" finds
+"rešitev"). The Course list has the active courses first and courses of past semesters below. Filters live in the
+page address, so Back and a shared link keep them; `Clear` resets them. On a phone the chips stay on one line that
+scrolls sideways. Web API: `GET /results/simulations` and `GET /results/answers` (`q`, filters, `offset`, `limit`;
+the reply has `items` and `total`).
 
 ### Courses and a course (UI direction, 2026-11-27)
 
