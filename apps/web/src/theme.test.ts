@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { applyTheme, readTheme, saveTheme, THEMES } from "./theme";
+import { applyTheme, barColors, readTheme, saveTheme, THEMES } from "./theme";
 
 afterEach(() => {
   localStorage.clear();
@@ -36,5 +36,20 @@ describe("Themes", () => {
     expect(readTheme()).toBe("system");
     applyTheme();
     expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
+  });
+
+  it("tells the phone the colour of the app's top bar, so its bars blend in (2026-11-30)", () => {
+    const metas = () => [...document.head.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')].map((m) => [m.getAttribute("media") ?? "", m.content]);
+    saveTheme("nord");
+    expect(metas()).toEqual([["", "#353c4a"]]);
+    saveTheme("blossom");
+    expect(metas()).toEqual([["", "#ffffff"]]);
+    // Match my computer: the browser picks the light or the dark one
+    saveTheme("system");
+    expect(metas()).toEqual([
+      ["(prefers-color-scheme: light)", "#ffffff"],
+      ["(prefers-color-scheme: dark)", "#1d2a25"],
+    ]);
+    expect(barColors("dark")).toEqual([{ color: "#1d2a25" }]);
   });
 });

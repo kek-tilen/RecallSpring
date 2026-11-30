@@ -47,4 +47,9 @@ describe("themes", () => {
       expect(ratio(token(b, "--on-primary"), token(b, "--primary"))).toBeGreaterThanOrEqual(4.5);
     }
   });
+
+  it("each theme's phone bar is its --surface-elevated, the colour of the app's top bar (2026-11-30)", () => {
+    for (const t of THEMES.filter((x) => x.id !== "light")) expect(token(block(t.id), "--surface-elevated"), t.id).toBe(t.bar);
+    expect(THEMES.find((x) => x.id === "light")?.bar).toBe("#ffffff");
+  });
 });
