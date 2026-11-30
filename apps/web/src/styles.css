@@ -8739,8 +8739,11 @@ input.switch:focus-visible {
   from { transform: scaleX(1); }
   to { transform: scaleX(0); }
 }
+/* As tall as any other row (44px): 2px + a 40px hit area + 2px, so nothing moves when the offer goes (2026-11-30). */
 .sim-row-offer {
   cursor: default;
+  padding-top: 2px;
+  padding-bottom: 2px;
 }
 .sim-row-offer:hover {
   background: var(--warning-bg);
