@@ -1031,8 +1031,9 @@ async def test_the_forms_offer_unsure_once_there_is_an_answer(api: FakeApi) -> N
         assert "unsure" in html and "I don't know" in html
 
 
-async def test_cheat_sheet_tools(api: FakeApi) -> None:
+async def test_cheat_sheet_tools(api: FakeApi, monkeypatch: pytest.MonkeyPatch) -> None:
     # 2026-11-28: cheat sheet lines come from the material (section IDs) or what the learner's notes add (note ID)
+    monkeypatch.setenv("RS_WEB_URL", "https://study.example.org/")
     api.route("GET", "/targets/t1/cheat-sheet", 200, {"concepts": [], "without_lines": ["Entropy"]})
     api.route(
         "POST", "/targets/t1/cheat-sheet/items", 201, {"saved": 1, "rejected": [], "web_path": "/exams/t1/cheat-sheet"}
@@ -1040,8 +1041,8 @@ async def test_cheat_sheet_tools(api: FakeApi) -> None:
     item = {"concept_id": "c1", "kind": "point", "text": "H = 0 for a pure state", "evidence_refs": ["s1"]}
     async with Client(mcp) as client:
         tools = {t.name: t for t in (await client.list_tools()).tools}
-        await client.call_tool("get_cheat_sheet", {"target_id": "t1"})
-        await client.call_tool("write_cheat_sheet", {"target_id": "t1", "items": [item]})
+        read = await client.call_tool("get_cheat_sheet", {"target_id": "t1"})
+        written = await client.call_tool("write_cheat_sheet", {"target_id": "t1", "items": [item]})
         instructions = client.instructions or ""
     paths = [(r.method, r.url.path.removeprefix("/api/v1/connector")) for r in api.requests]
     assert paths == [("GET", "/targets/t1/cheat-sheet"), ("POST", "/targets/t1/cheat-sheet/items")]
@@ -1050,6 +1051,11 @@ async def test_cheat_sheet_tools(api: FakeApi) -> None:
     assert not tools["write_cheat_sheet"].annotations.destructive_hint
     assert "CHEAT SHEET:" in instructions and "material does not have" in instructions
     assert "Never add anything the sources do not contain" in instructions
+    # 2026-11-30: a full address, since Codex opened the bare path as a file
+    page = "https://study.example.org/exams/t1/cheat-sheet"
+    assert json.loads(read.content[0].text)["web_url"] == page
+    assert json.loads(written.content[0].text)["web_url"] == page
+    assert "give them the link (web_url)" in instructions
 
 
 async def test_create_facts_sends_both_ways_and_sources(api: FakeApi) -> None:

@@ -197,7 +197,7 @@ Start of every study session in a course:
    IDs it comes from; note only for something useful from the learner's notes that the material does not have,
    with the note ID. Never add anything the sources do not contain. Several calls are fine (at most 120 lines
    each). The learner picks the length, the columns and what is shown on the cheat sheet page, and pins, edits or
-   hides lines there: lines they pinned or edited stay. When done, give them the link (web_path).
+   hides lines there: lines they pinned or edited stay. When done, give them the link (web_url).
    FACTS: when a part you teach has things to learn by heart (ports, abbreviations, dates, names, units, a
    definition to recall word for word), offer once, in one short sentence, to save them as facts; never instead of
    explaining them. Only on yes, or when the learner asks for facts: get_facts (never repeat one it has), then
@@ -315,6 +315,14 @@ def web_link(path: str, **query: str | None) -> str:
     base = (os.environ.get("RS_WEB_URL") or get_client().api_url).rstrip("/")
     params = {k: v for k, v in query.items() if v}
     return f"{base}{path}" + (f"?{urlencode(params)}" if params else "")
+
+
+def with_web_url(data: Any) -> Any:
+    """Adds web_url (the full address) next to a web_path the API returns: an app such as Codex reads a bare path as
+    a file on the learner's computer (2026-11-30)."""
+    if isinstance(data, dict) and isinstance(data.get("web_path"), str) and data["web_path"].startswith("/"):
+        return {**data, "web_url": web_link(data["web_path"])}
+    return data
 
 
 def shows_forms(ctx: Context | None) -> bool:
@@ -692,8 +700,12 @@ async def get_exam_readiness(target_id: str | None = None, course_id: str | None
 async def get_cheat_sheet(target_id: str) -> str:
     """The cheat sheet of one kolokvij or exam (target_id from get_study_context): the learner's options, the lines
     so far per concept in scope (with their source; pinned or edited lines are the learner's) and without_lines, the
-    concepts that have none yet. A final exam's sheet starts with the lines of the course's other sheets."""
-    return as_json(await get_client().get(f"/targets/{target_id}/cheat-sheet"))
+    concepts that have none yet. A final exam's sheet starts with the lines of the course's other sheets. web_url is
+    the cheat sheet page."""
+    sheet = await get_client().get(f"/targets/{target_id}/cheat-sheet")
+    if isinstance(sheet, dict):
+        sheet = {**sheet, "web_url": web_link(f"/exams/{target_id}/cheat-sheet")}
+    return as_json(sheet)
 
 
 @mcp.tool(annotations=READ)
@@ -1024,9 +1036,9 @@ async def write_cheat_sheet(target_id: str, items: list[dict[str, Any]], model_n
     note), text (short, in the language of the material, at most 400 characters), evidence_refs (section IDs you
     read, for point and formula) or note_id (for note: only what the material does not have). Your earlier lines
     for the same concepts are replaced; the learner's pinned or edited lines stay. Lines without a valid source are
-    refused one by one (rejected, with the reason). Returns web_path, the cheat sheet page."""
+    refused one by one (rejected, with the reason). Returns web_url, the cheat sheet page to give the learner."""
     payload = {"items": items, "model_name": model_name}
-    return as_json(await get_client().post(f"/targets/{target_id}/cheat-sheet/items", payload))
+    return as_json(with_web_url(await get_client().post(f"/targets/{target_id}/cheat-sheet/items", payload)))
 
 
 @mcp.tool(annotations=READ)
