@@ -68,39 +68,10 @@ function applyBars(theme: ThemeId): void {
   }
 }
 
-/*
- * An installed app's navigation bar (2026-11-30): Chrome colours it from the manifest, read when the app is installed
- * or updated, not from theme-color. So the page offers the manifest of the theme in use (public/manifests/, the same
- * app with that theme's colours); "Match my computer" offers White's or Dark's by the system setting. After a theme
- * change, the installed app takes the new colours when the browser next updates it.
- */
-const systemDark = () => typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: dark)").matches;
-
-export function manifestHref(theme: ThemeId, dark = systemDark()): string {
-  const id = theme === "system" ? (dark ? "dark" : "light") : theme;
-  return id === "light" ? "/manifest.webmanifest" : `/manifests/${id}.webmanifest`;
-}
-
-function applyManifest(theme: ThemeId): void {
-  const link = document.head.querySelector<HTMLLinkElement>('link[rel="manifest"]');
-  const href = manifestHref(theme);
-  if (link && link.getAttribute("href") !== href) link.setAttribute("href", href);
-}
-
-let watching = false;
-
 export function applyTheme(theme: ThemeId = readTheme()): void {
   if (theme === "system") document.documentElement.removeAttribute("data-theme");
   else document.documentElement.setAttribute("data-theme", theme);
   applyBars(theme);
-  applyManifest(theme);
-  if (!watching && typeof window.matchMedia === "function") {
-    watching = true;
-    // With "Match my computer", a switch between light and dark changes the manifest offered too.
-    window.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", () => {
-      if (readTheme() === "system") applyManifest("system");
-    });
-  }
 }
 
 export function saveTheme(theme: ThemeId): void {

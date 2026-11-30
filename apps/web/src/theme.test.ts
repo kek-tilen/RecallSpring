@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { applyTheme, barColors, manifestHref, readTheme, saveTheme, THEMES } from "./theme";
+import { applyTheme, barColors, readTheme, saveTheme, THEMES } from "./theme";
 
 afterEach(() => {
   localStorage.clear();
@@ -51,22 +51,5 @@ describe("Themes", () => {
       ["(prefers-color-scheme: dark)", "#1d2a25"],
     ]);
     expect(barColors("dark")).toEqual([{ color: "#1d2a25" }]);
-  });
-
-  it("offers the manifest of the theme in use, so an installed app's navigation bar matches (2026-11-30)", () => {
-    const link = document.createElement("link");
-    link.rel = "manifest";
-    link.href = "/manifest.webmanifest";
-    document.head.appendChild(link);
-    try {
-      saveTheme("nord");
-      expect(link.getAttribute("href")).toBe("/manifests/nord.webmanifest");
-      saveTheme("light");
-      expect(link.getAttribute("href")).toBe("/manifest.webmanifest");
-    } finally {
-      link.remove();
-    }
-    expect(manifestHref("system", false)).toBe("/manifest.webmanifest");
-    expect(manifestHref("system", true)).toBe("/manifests/dark.webmanifest");
   });
 });

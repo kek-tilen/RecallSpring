@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { manifestHref, THEMES } from "./theme";
+import { THEMES } from "./theme";
 
 let css = "";
 beforeAll(async () => {
@@ -51,19 +51,5 @@ describe("themes", () => {
   it("each theme's phone bar is its --surface-elevated, the colour of the app's top bar (2026-11-30)", () => {
     for (const t of THEMES.filter((x) => x.id !== "light")) expect(token(block(t.id), "--surface-elevated"), t.id).toBe(t.bar);
     expect(THEMES.find((x) => x.id === "light")?.bar).toBe("#ffffff");
-  });
-
-  it("each theme's manifest is the same app with that theme's colours (2026-11-30)", async () => {
-    const fsModule = "node:fs";
-    const { readFileSync } = (await import(/* @vite-ignore */ fsModule)) as { readFileSync: (path: string, encoding: string) => string };
-    const cwd = (globalThis as unknown as { process: { cwd(): string } }).process.cwd();
-    const read = (path: string) => JSON.parse(readFileSync(`${cwd}/public${path}`, "utf8")) as Record<string, unknown>;
-    const base = read("/manifest.webmanifest");
-    expect(base.id).toBe("/");
-    for (const t of THEMES) {
-      const m = read(manifestHref(t.id));
-      expect({ ...m, background_color: null, theme_color: null }, t.id).toEqual({ ...base, background_color: null, theme_color: null });
-      expect([m.theme_color, m.background_color], t.id).toEqual([t.bar, t.swatch[0]]);
-    }
   });
 });
