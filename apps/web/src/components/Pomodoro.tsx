@@ -704,6 +704,9 @@ function FocusMode({ onClose }: { onClose: () => void }) {
     } else if (e.key === " " && !(e.target instanceof HTMLButtonElement)) {
       e.preventDefault();
       p.toggle();
+    } else if ((e.key === "f" || e.key === "F") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      fullScreen();
     } else if (e.key === "Tab" && box.current) {
       const items = Array.from(box.current.querySelectorAll<HTMLElement>(FOCUSABLE));
       if (items.length === 0) return;
@@ -721,7 +724,7 @@ function FocusMode({ onClose }: { onClose: () => void }) {
 
   function fullScreen() {
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
-    else void box.current?.requestFullscreen?.().catch(() => undefined);
+    else if (document.fullscreenEnabled) void box.current?.requestFullscreen?.().catch(() => undefined);
   }
 
   const { run, settings, left } = p;
@@ -762,7 +765,9 @@ function FocusMode({ onClose }: { onClose: () => void }) {
               Exit focus mode
             </button>
           </div>
-          <p className="tiny focus-mode-hint">Space starts or pauses · Esc exits</p>
+          <p className="tiny focus-mode-hint">
+            Space starts or pauses · {typeof document !== "undefined" && document.fullscreenEnabled ? "F full screen · " : ""}Esc exits
+          </p>
       </FocusStage>
     </div>,
     document.body,

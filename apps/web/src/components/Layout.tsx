@@ -55,6 +55,15 @@ function under(path: string, base: string): boolean {
   return path === base || path.startsWith(`${base}/`);
 }
 
+/**
+ * Ctrl+B (Cmd+B) hides or shows the menu, as in code editors (2026-11-30): on many keyboards "\" needs AltGr, so
+ * Ctrl+\ could not be typed. Ctrl+\ still works where it can be.
+ */
+export function togglesMenu(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">): boolean {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return false;
+  return (e.key.toLowerCase() === "b" && !e.shiftKey) || e.key === "\\";
+}
+
 /** "?" opens the Guide, except while typing or with a dialog open (2026-11-27). */
 export function opensHelp(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "target">): boolean {
   if (e.key !== "?" || e.ctrlKey || e.metaKey || e.altKey) return false;
@@ -127,7 +136,7 @@ export function Layout() {
   const navigate = useNavigate();
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === "\\") {
+      if (togglesMenu(e)) {
         e.preventDefault();
         toggle(!hidden);
       } else if (opensHelp(e)) {
@@ -151,7 +160,7 @@ export function Layout() {
             aria-expanded={false}
             aria-controls="rail"
             aria-label="Show menu"
-            title="Show menu (Ctrl+\)"
+            title="Show menu (Ctrl+B)"
             onClick={() => toggle(false)}
           >
             <IconLayoutSidebar size={18} stroke={1.75} aria-hidden="true" focusable="false" />
@@ -170,7 +179,7 @@ export function Layout() {
               aria-expanded={true}
               aria-controls="rail"
               aria-label="Hide menu"
-              title="Hide menu (Ctrl+\)"
+              title="Hide menu (Ctrl+B)"
               onClick={() => toggle(true)}
             >
               <IconLayoutSidebar size={18} stroke={1.75} aria-hidden="true" focusable="false" />

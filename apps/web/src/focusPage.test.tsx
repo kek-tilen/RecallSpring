@@ -98,6 +98,36 @@ describe("Focus as drawn (2026-11-27)", () => {
     expect(document.activeElement).toBe(skip);
   });
 
+  it("F opens focus mode in full screen and toggles full screen there, as in a video player (2026-11-30)", () => {
+    Object.defineProperty(document, "fullscreenEnabled", { configurable: true, value: true });
+    let full: Element | null = null;
+    Object.defineProperty(document, "fullscreenElement", { configurable: true, get: () => full });
+    const request = vi.fn(function (this: Element) {
+      full = this;
+      return Promise.resolve();
+    });
+    Element.prototype.requestFullscreen = request;
+    document.exitFullscreen = vi.fn(() => {
+      full = null;
+      return Promise.resolve();
+    });
+    try {
+      show();
+      fireEvent.keyDown(window, { key: "f" });
+      const mode = screen.getByRole("dialog", { name: "Focus mode" });
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(mode.textContent).toContain("F full screen");
+      fireEvent.keyDown(mode, { key: "f" });
+      expect(document.exitFullscreen).toHaveBeenCalledTimes(1);
+      fireEvent.keyDown(mode, { key: "F" });
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole("dialog", { name: "Focus mode" })).toBe(mode); // F never closes focus mode
+    } finally {
+      delete (document as { fullscreenEnabled?: boolean }).fullscreenEnabled;
+      delete (document as { fullscreenElement?: Element | null }).fullscreenElement;
+    }
+  });
+
   it("focus mode: while the clock runs the buttons fade until a move, tap or key; paused they stay (2026-11-30)", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {

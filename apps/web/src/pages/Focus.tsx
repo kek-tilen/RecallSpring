@@ -55,7 +55,11 @@ function Timer() {
         e.preventDefault();
         startOrPause();
       } else if (e.key === "f" || e.key === "F") {
+        // F: focus mode over the whole screen, as F in a video player (2026-11-30); F or Esc there leaves full screen.
         e.preventDefault();
+        if (document.fullscreenEnabled && !document.fullscreenElement) {
+          void document.documentElement.requestFullscreen?.().catch(() => undefined);
+        }
         p.setFocusMode(true);
       }
     }
@@ -126,7 +130,7 @@ function Timer() {
         </p>
       )}
       <p className="tiny muted keys-hint" style={{ margin: 0, textAlign: "center" }}>
-        Space starts or pauses · F opens focus mode · a block stopped after at least a minute is saved as stopped early.
+        Space starts or pauses · F opens focus mode in full screen · a block stopped after at least a minute is saved as stopped early.
       </p>
     </section>
   );

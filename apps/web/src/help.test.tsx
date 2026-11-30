@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { opensHelp } from "./components/Layout";
+import { opensHelp, togglesMenu } from "./components/Layout";
 import { STEPS } from "./guide";
 import { GuidePage } from "./pages/Guide";
 
@@ -13,6 +13,17 @@ afterEach(() => {
 
 const key = (k: string, target: EventTarget | null = document.body, mods: Partial<KeyboardEvent> = {}) =>
   ({ key: k, ctrlKey: false, metaKey: false, altKey: false, target, ...mods }) as KeyboardEvent;
+
+describe("menu shortcut (2026-11-30)", () => {
+  it("Ctrl+B or Cmd+B hides and shows the menu; Ctrl+\ still works where the keyboard has it", () => {
+    expect(togglesMenu(key("b", document.body, { ctrlKey: true }))).toBe(true);
+    expect(togglesMenu(key("B", document.body, { metaKey: true }))).toBe(true);
+    expect(togglesMenu(key("\\", document.body, { ctrlKey: true }))).toBe(true);
+    expect(togglesMenu(key("b"))).toBe(false);
+    expect(togglesMenu(key("b", document.body, { ctrlKey: true, altKey: true }))).toBe(false); // AltGr combinations
+    expect(togglesMenu(key("B", document.body, { ctrlKey: true, shiftKey: true }))).toBe(false); // the browser's bookmarks bar
+  });
+});
 
 describe("Help", () => {
   it("opens with the ? key, but not while typing, in a dialog or with a modifier", () => {
