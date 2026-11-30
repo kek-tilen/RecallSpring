@@ -62,6 +62,9 @@ from .targets import active_target, concept_weights, latest_profile, live_target
 PLAN_POLICY = "plan-v3"
 MAX_ITEMS = 6
 MAX_INTEREST_ITEMS = 3
+# Reviews of passed targets' material: their own few places, within the maintenance share of the day; they never
+# take the places of the active targets' work (2026-11-30).
+MAX_MAINTENANCE_ITEMS = 2
 BASE_MINUTES = {"Review due": 4, "Maintain": 3, "Relearn": 10, "Strengthen": 6, "Learn next": 12, "Practice": 6}
 # ADR-014: how deep a review goes, and its estimate before the learner's own pace is known (services/pace.py).
 DEPTH_MINUTES = pace.DEFAULT_MINUTES
@@ -341,12 +344,11 @@ def today_plan(
     ranked = sorted(main, key=lambda i: (-round(i["_score"], 6), i.get("_order", ()), i["term"]))
     plan = _Fill(available)
     maintenance_budget = round(available * user.maintenance_percent / 100)
-    for _, item in sorted(maintenance, key=lambda m: m[0]):
+    for _, item in sorted(maintenance, key=lambda m: m[0])[:MAX_MAINTENANCE_ITEMS]:
         if plan.maint_used and plan.maint_used + item["estimated_minutes"] > maintenance_budget:
             break
         plan.add(item)
         plan.maint_used += item["estimated_minutes"]
-    maint_count = len(plan.items)
 
     def kind_of(item: dict[str, Any]) -> str:
         return "course" if not overview else courses[item["course_id"]].kind
@@ -361,14 +363,14 @@ def today_plan(
         for i in focus_items:
             i["focus"] = True
             i["why_selected"] = f"Focus: you chose {focus.title} until {until}. " + i["why_selected"]
-        added = plan.fill(focus_items, available, MAX_ITEMS - maint_count, first=True)
-        course_slots = MAX_ITEMS - maint_count - (added if focus.kind == "course" else 0)
+        added = plan.fill(focus_items, available, MAX_ITEMS, first=True)
+        course_slots = MAX_ITEMS - (added if focus.kind == "course" else 0)
         plan.fill(course_items, available, course_slots, first=False)
         if not behind:
             plan.fill(interest_items, available, MAX_INTEREST_ITEMS - (added if focus.kind == "interest" else 0))
     else:
         plan.fill(interest_items, plan.used + reserved, MAX_INTEREST_ITEMS, first=reserved > 0)
-        plan.fill(course_items, available, MAX_ITEMS - maint_count, first=True)
+        plan.fill(course_items, available, MAX_ITEMS, first=True)
         if not behind:
             plan.fill(interest_items, available, MAX_INTEREST_ITEMS - plan.count(interest_items))
 

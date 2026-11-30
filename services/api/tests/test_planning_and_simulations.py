@@ -137,6 +137,30 @@ def test_passed_kolokvij_goes_to_maintenance_and_the_next_one_gets_priority(
     assert [i["term"] for i in only_course["items"]] == ["Nmap", "Firewalls"]
 
 
+def test_maintenance_never_takes_the_places_of_the_next_exam(
+    owner_api: Api, conn: ConnectorApi, frozen: FrozenClock
+) -> None:
+    """2026-11-30: a dozen due reviews of a passed kolokvij fitted into the maintenance share and used up every place
+    in the plan, so the exams two days away got nothing. Maintenance now has its own few places."""
+    passed, ids = course_with_concepts(owner_api, conn, [f"Old {n:02}" for n in range(12)])
+    k1 = target(conn, passed, "1. kolokvij", "2026-11-18", [])
+    assert conn.post(f"/targets/{k1['id']}/update", {"status": "passed"}).status_code == 200
+    for concept in ids.values():
+        owner_api.answer(question_for(owner_api, passed, concept), kind="dont_know", text="")
+    nxt, _ = course_with_concepts(owner_api, conn, ["Disk images", "Hashes", "Chain of custody"], title="Statistics")
+    target(conn, nxt, "1. kolokvij", "2026-11-22", [])
+    frozen.advance(days=1)  # every Old concept is due today; the next kolokvij is in 2 days
+    assert conn.post("/availability", {"day": "2026-11-20", "minutes": 330}).status_code == 200
+
+    items = conn.get("/plan").json()["items"]
+    assert sorted(i["term"] for i in items if i["category"] == "Learn next") == [
+        "Chain of custody",
+        "Disk images",
+        "Hashes",
+    ]
+    assert [i["category"] for i in items].count("Maintain") == 2 and items[-1]["category"] == "Maintain"
+
+
 def test_capacity_check_warns_when_time_is_short(owner_api: Api, conn: ConnectorApi, frozen: FrozenClock) -> None:
     course, ids = course_with_concepts(owner_api, conn, [f"Concept {i}" for i in range(10)])
     target(conn, course, "1. kolokvij", "2026-11-21", [])  # whole course, Thursday + Friday left
