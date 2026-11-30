@@ -9404,3 +9404,46 @@ input.switch:focus-visible {
     animation: none;
   }
 }
+
+/* Facts: new facts a day (2026-11-30) */
+.pace-options {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.pace-option {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+
+.pace-option.on {
+  border-color: var(--primary);
+}
+
+.pace-option > input {
+  margin-top: 4px;
+  flex: none;
+}
+
+.pace-option > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pace-option input.pace-number {
+  width: 5.5em;
+  min-width: 0;
+  display: inline-block;
+  margin: 0 4px;
+  padding: 4px 8px;
+  text-align: right;
+}

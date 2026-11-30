@@ -943,8 +943,10 @@ async def create_facts(course_id: str, facts: list[FactDraft], model_name: str |
 
 @mcp.tool(annotations=READ)
 async def get_facts(course_id: str) -> str:
-    """The course's facts and their state (new, learning, due, recalled), how many are due today, and whether 15
-    new a day is enough before the next exam. The learner goes through facts in RecallSpring (Review › Facts)."""
+    """The course's facts and their state (new, learning, due, recalled; recalled = right on a later day than the day
+    it was learnt), how many are due today, and whether the course's new facts a day (15 by default, the learner's own
+    number, or no limit: per_day null) is enough before the next exam. The learner goes through facts in RecallSpring
+    (Review › Facts)."""
     return as_json(await get_client().get("/facts", course_id=course_id))
 
 

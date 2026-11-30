@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from .. import clock
 from ..db import get_db
 from ..deps import Ctx, WriteCtx, commit_with_response, csrf_ctx, current_ctx, replay_if_seen, write_ctx
+from ..errors import ApiError
 from ..models import Course, FactAnswer
 from ..schemas import FactAnswerIn, FactDecisionIn, FactPatch, FactsIn, FactsPaceIn
 from ..services import facts as svc
@@ -130,6 +131,18 @@ def set_facts_pace(
 ) -> dict[str, Any]:
     """New facts a day, and more until an exam when the learner accepts the suggestion (audited)."""
     course = owned(db, Course, course_id, ctx.user.id)
-    svc.set_pace(db, ctx.user, course, payload.per_day, payload.boost_per_day, payload.boost_until, clock.now())
+    if payload.no_limit and payload.per_day is not None:
+        raise ApiError(422, "facts_pace_conflict", "Choose a number a day or no limit, not both.")
+    svc.set_pace(
+        db,
+        ctx.user,
+        course,
+        payload.per_day,
+        payload.boost_per_day,
+        payload.boost_until,
+        clock.now(),
+        no_limit=payload.no_limit,
+        set_boost=bool({"boost_per_day", "boost_until"} & payload.model_fields_set),
+    )
     db.commit()
     return svc.summary(db, ctx.user, course, clock.now())

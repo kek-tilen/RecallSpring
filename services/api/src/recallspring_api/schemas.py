@@ -1406,9 +1406,11 @@ class FactDecisionIn(BaseModel):
 
 
 class FactsPaceIn(BaseModel):
-    """New facts a day; ``boost_per_day`` with ``boost_until`` only when the learner accepted more until an exam."""
+    """New facts a day (1-200, or ``no_limit``); ``boost_per_day`` with ``boost_until`` only when the learner accepted
+    more until an exam. Leaving both boost fields out keeps an accepted boost as it is."""
 
     model_config = ConfigDict(extra="forbid")
-    per_day: int | None = Field(default=None, ge=1, le=100)
-    boost_per_day: int | None = Field(default=None, ge=1, le=100)
+    per_day: int | None = Field(default=None, ge=1, le=200)
+    no_limit: bool = False
+    boost_per_day: int | None = Field(default=None, ge=1, le=200)
     boost_until: date | None = None

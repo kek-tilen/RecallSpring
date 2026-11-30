@@ -228,7 +228,8 @@ class Course(Base):
     # only: every connected assistant works with every course.
     usually_studied_in: Mapped[str | None] = mapped_column(String(16))
     # Facts (migration 0050, ADR-015): new facts a day, and more until an exam when the learner accepted it.
-    facts_new_per_day: Mapped[int] = mapped_column(SmallInteger, nullable=False, server_default="15", default=15)
+    # NULL = no limit (migration 0053).
+    facts_new_per_day: Mapped[int | None] = mapped_column(SmallInteger, server_default="15", default=15)
     facts_boost_per_day: Mapped[int | None] = mapped_column(SmallInteger)
     facts_boost_until: Mapped[date | None] = mapped_column(Date)
     revision: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1", default=1)
@@ -239,8 +240,8 @@ class Course(Base):
     __table_args__ = (
         CheckConstraint("kind IN ('course','interest')", name="kind"),
         CheckConstraint(
-            "facts_new_per_day BETWEEN 1 AND 100"
-            " AND (facts_boost_per_day IS NULL OR facts_boost_per_day BETWEEN 1 AND 100)",
+            "(facts_new_per_day IS NULL OR facts_new_per_day BETWEEN 1 AND 200)"
+            " AND (facts_boost_per_day IS NULL OR facts_boost_per_day BETWEEN 1 AND 200)",
             name="facts_new_per_day",
         ),
         CheckConstraint("status IN ('active','completed','archived')", name="status"),

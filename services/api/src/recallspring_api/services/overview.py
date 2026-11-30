@@ -551,6 +551,8 @@ def _detail(event_type: str, payload: dict[str, Any]) -> str | None:
         return f"{n} fact{'' if n == 1 else 's'} {who}"
     if event_type == "facts.pace":
         boost, until = payload.get("boost"), payload.get("until")
+        if payload.get("no_limit"):
+            return "no limit on new facts a day"
         return f"{payload.get('per_day')} a day" + (f", {boost} a day until {until}" if boost else "")
     return None
 

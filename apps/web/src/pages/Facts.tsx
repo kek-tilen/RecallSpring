@@ -250,6 +250,8 @@ function RoundDone({
   tally,
   nextDays,
   summary,
+  newCount,
+  onAnother,
 }: {
   courseId: string;
   title: string;
@@ -258,8 +260,14 @@ function RoundDone({
   tally: Tally;
   nextDays: string[];
   summary: FactsSummary;
+  /** new facts in this round: they are "learning" until remembered on a later day (2026-11-30) */
+  newCount: number;
+  onAnother: () => void;
 }) {
   const reviews = useReviews();
+  const after = useCourseFacts(courseId); // refreshed when the round ends
+  const fresh = after.isFetching ? undefined : after.data?.summary;
+  const left = fresh ? fresh.due + fresh.new_today : 0;
   const conceptsDue = (reviews.data?.items ?? []).some((i) => i.course_id === courseId && i.is_due);
   const minutes = Math.max(1, Math.round((Date.now() - started) / 60000));
   const byDay = new Map<string, number>();
@@ -290,14 +298,31 @@ function RoundDone({
         {when}
         {exam ? ` ${exam.name} on ${dateLabel(exam.date)}: facts come back more often before it.` : ""}
       </p>
+      {newCount > 0 && (
+        <p className="tiny muted">
+          {newCount === count
+            ? newCount === 1
+              ? "It is learning now."
+              : `All ${newCount} are learning now.`
+            : newCount === 1
+              ? "The new one is learning now."
+              : `The ${newCount} new ones are learning now.`}{" "}
+          A fact counts as recalled when you remember it on a later day.
+        </p>
+      )}
       <div className="fact-btns">
         <Link to="/review" className="btn">
           Done
         </Link>
         {conceptsDue && (
-          <Link to={`/review/now/${courseId}`} className="btn primary">
+          <Link to={`/review/now/${courseId}`} className={left > 0 ? "btn" : "btn primary"}>
             Review concepts
           </Link>
+        )}
+        {left > 0 && (
+          <button type="button" className="btn primary" onClick={onAnother}>
+            Another round · {left} left today
+          </button>
         )}
       </div>
     </div>
@@ -317,9 +342,23 @@ export function FactsRoundPage() {
   const firstTry = useRef(new Map<string, "typed" | "shown">());
   const started = useRef(Date.now());
   const [confirmEnd, setConfirmEnd] = useState(false);
+  const [loadingNext, setLoadingNext] = useState(false);
   useEffect(() => {
-    if (q.data && queue === null) setQueue(q.data.items.map((item) => ({ item, again: false })));
-  }, [q.data, queue]);
+    if (q.data && queue === null && !loadingNext) setQueue(q.data.items.map((item) => ({ item, again: false })));
+  }, [q.data, queue, loadingNext]);
+  // Another round (2026-11-30): when more are left for today than one round holds (a higher number a day, or no
+  // limit), the next round starts right away from a fresh pick.
+  const another = async () => {
+    setLoadingNext(true);
+    const next = await q.refetch();
+    firstTry.current.clear();
+    started.current = Date.now();
+    setTally({ first: 0, later: 0, shown: 0 });
+    setNextDays([]);
+    setAt(0);
+    setQueue((next.data?.items ?? []).map((item) => ({ item, again: false })));
+    setLoadingNext(false);
+  };
   const refresh = () => {
     // not this round: a refetch would be empty now and replace the summary (gcTime 0 drops it on leaving)
     void qc.invalidateQueries({ queryKey: factKeys.all, predicate: (x) => x.queryKey[1] !== "round" });
@@ -389,6 +428,8 @@ export function FactsRoundPage() {
                     tally={tally}
                     nextDays={nextDays}
                     summary={round.summary}
+                    newCount={newTotal}
+                    onAnother={() => void another()}
                   />
                 )
               )}
@@ -443,14 +484,25 @@ function Stats({ s }: { s: FactsSummary }) {
   );
 }
 
-function PaceLine({ s }: { s: FactsSummary }) {
+function PaceLine({ s, courseTitle }: { s: FactsSummary; courseTitle: string }) {
   const p = s.pace;
   const exam = p.exam;
+  const [changing, setChanging] = useState(false);
   return (
+    <>
     <p className="tiny muted">
-      Up to {p.per_day} new a day
-      {p.boost_until ? ` until ${dateLabel(p.boost_until)}, then ${p.base_per_day}` : ""}.
-      {exam && p.enough && s.new > 0 ? ` Each new fact comes up on at least 3 separate days before ${exam.name} on ${dateLabel(exam.date)}.` : ""}
+      {p.per_day === null ? (
+        "All new facts at once."
+      ) : (
+        <>
+          Up to {p.per_day} new a day
+          {p.boost_until ? ` until ${dateLabel(p.boost_until)}, then ${p.base_per_day}` : ""}.
+        </>
+      )}{" "}
+      <button type="button" className="linklike" onClick={() => setChanging(true)}>
+        Change
+      </button>
+      {exam && p.enough && s.new > 0 && p.per_day !== null ? ` Each new fact comes up on at least 3 separate days before ${exam.name} on ${dateLabel(exam.date)}.` : ""}
       {exam && !p.enough ? (
         <>
           {" "}
@@ -458,6 +510,108 @@ function PaceLine({ s }: { s: FactsSummary }) {
         </>
       ) : null}
     </p>
+    {changing && <PaceDialog s={s} courseTitle={courseTitle} onClose={() => setChanging(false)} />}
+    </>
+  );
+}
+
+const DEFAULT_PER_DAY = 15;
+const MAX_PER_DAY = 200;
+const ROUND_SIZE = 30;
+const SECONDS_PER_FACT = 12; // as the server's estimate on Review
+
+/**
+ * New facts a day for one course (2026-11-30): a number (1–200) or no limit. Facts already started come back on
+ * their own days either way; an accepted exam boost stays.
+ */
+function PaceDialog({ s, courseTitle, onClose }: { s: FactsSummary; courseTitle: string; onClose: () => void }) {
+  const qc = useQueryClient();
+  const base = s.pace.base_per_day;
+  const [noLimit, setNoLimit] = useState(base === null);
+  const [text, setText] = useState(String(base ?? DEFAULT_PER_DAY));
+  const n = Number(text);
+  const valid = noLimit || (Number.isInteger(n) && n >= 1 && n <= MAX_PER_DAY);
+  const save = useMutation({
+    mutationFn: () =>
+      request<FactsSummary>(`/courses/${s.course_id}/facts/pace`, { method: "POST", json: noLimit ? { no_limit: true } : { per_day: n } }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: factKeys.all });
+      void qc.invalidateQueries({ queryKey: keys.history });
+      onClose();
+    },
+  });
+  const today = noLimit ? s.new : valid ? Math.min(n, s.new) : 0;
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (valid) save.mutate();
+  }
+  return (
+    <Modal open title="New facts a day" onClose={onClose}>
+      <form className="stack" onSubmit={submit}>
+        <p className="small muted" style={{ margin: 0 }}>
+          For {courseTitle}. Facts you already started come back on their own days either way.
+        </p>
+        <fieldset className="pace-options">
+          <legend className="sr-only">New facts a day</legend>
+          <label className={`pace-option${noLimit ? "" : " on"}`}>
+            <input type="radio" name="pace" checked={!noLimit} onChange={() => setNoLimit(false)} />
+            <span>
+              <b>
+                Up to{" "}
+                <input
+                  type="number"
+                  className="pace-number"
+                  aria-label="New facts a day"
+                  inputMode="numeric"
+                  value={text}
+                  onFocus={() => setNoLimit(false)}
+                  onChange={(e) => {
+                    setText(e.target.value);
+                    setNoLimit(false);
+                  }}
+                />{" "}
+                a day
+              </b>
+              <span className="tiny muted">
+                1 to {MAX_PER_DAY}. {DEFAULT_PER_DAY} is the default: a few minutes for the new ones, and the reviews they
+                bring stay small.
+              </span>
+            </span>
+          </label>
+          <label className={`pace-option${noLimit ? " on" : ""}`}>
+            <input type="radio" name="pace" checked={noLimit} onChange={() => setNoLimit(true)} />
+            <span>
+              <b>No limit</b>
+              <span className="tiny muted">
+                {s.new > 0 ? `All ${plural(s.new, "new fact")} can come today.` : "Every new fact can come the day it is added."} They
+                all come back on the next days too.
+              </span>
+            </span>
+          </label>
+        </fieldset>
+        {!valid && <p className="small warnline">Enter a number from 1 to {MAX_PER_DAY}.</p>}
+        {valid && today > ROUND_SIZE && (
+          <p className="notice warn small" style={{ margin: 0 }}>
+            At {today} new today, expect most of them to come back tomorrow and the day after as well: about{" "}
+            {Math.max(1, Math.round((today * SECONDS_PER_FACT) / 60))} minutes a day for those alone.
+          </p>
+        )}
+        {s.pace.boost_until && !noLimit && (
+          <p className="tiny muted" style={{ margin: 0 }}>
+            The {s.pace.per_day} a day you accepted until {dateLabel(s.pace.boost_until)} stays; after it, this number.
+          </p>
+        )}
+        {save.error && <ErrorNote error={save.error} />}
+        <div className="row" style={{ justifyContent: "flex-end" }}>
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="btn primary" disabled={!valid || save.isPending}>
+            Save
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -680,6 +834,8 @@ function groupsOf(items: Fact[]): [string, Fact[]][] {
 export function CourseFactsTab({ courseId, concepts }: { courseId: string; concepts: ConceptRow[] }) {
   const qc = useQueryClient();
   const q = useCourseFacts(courseId);
+  const courses = useCourses();
+  const courseTitle = courseTitles(courses.data)[courseId] ?? "this course";
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Fact | null>(null);
   const [removed, setRemoved] = useState<Fact | null>(null);
@@ -702,7 +858,7 @@ export function CourseFactsTab({ courseId, concepts }: { courseId: string; conce
               <div className="course-facts-head">
                 <div>
                   {s.total > 0 && <Stats s={s} />}
-                  {s.total > 0 && <PaceLine s={s} />}
+                  {s.total > 0 && <PaceLine s={s} courseTitle={courseTitle} />}
                 </div>
                 <div className="row">
                   <button type="button" className="btn" onClick={() => setAdding(true)}>

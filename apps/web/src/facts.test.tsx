@@ -165,6 +165,7 @@ describe("a round of facts", () => {
     const stats = screen.getByText("first time").closest(".fact-stats")!;
     expect(stats.textContent).toBe("1first time1after another try0shown");
     expect(screen.getByText(/Next: 1 in 2 days\./)).toBeTruthy();
+    expect(screen.getByText(/The new one is learning now\. A fact counts as recalled when you remember it on a later day\./)).toBeTruthy();
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByText("Nothing to learn here today.")).toBeNull();
   });
@@ -330,5 +331,46 @@ describe("the exam's Facts card", () => {
     serve(({ path }) => (path === "/courses/c1/facts" ? json({ summary: { ...SUMMARY, total: 0 }, items: [] }) : undefined));
     show("/exams/t1", <FactsExamCard courseId="c1" targetId="t1" />);
     await waitFor(() => expect(document.querySelector(".card")).toBeNull());
+  });
+
+  it("goes on with another round while more are left for today (2026-11-30)", async () => {
+    const item = (n: number) => ({ fact_id: `n${n}`, prompt: `Term ${n}?`, new: true, answer: `Meaning ${n}`, sources: [], numeric: false });
+    let rounds = 0;
+    serve(({ method, path }) => {
+      if (path === "/courses/c1/facts/round") return json({ course_id: "c1", summary: SUMMARY, items: [item(rounds++ === 0 ? 1 : 2)] });
+      if (path === "/courses/c1/facts") return json({ summary: { ...SUMMARY, due: 0, new_today: 26 }, items: [] });
+      if (method === "POST" && path.endsWith("/answers")) return json(outcome({ fact_id: path.split("/")[2]!, answer: "x" }), 201);
+      return undefined;
+    });
+    show("/review/facts/c1", <FactsRoundPage />, "/review/facts/:courseId");
+    fireEvent.click(await screen.findByRole("button", { name: "Got it" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Term 1?" }), { target: { value: "Meaning 1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Check" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+    expect(await screen.findByText(/It is learning now\./)).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Another round · 26 left today" }));
+    expect(await screen.findByText("Term 2?")).toBeTruthy();
+  });
+
+  it("lets the learner choose new facts a day, or no limit (2026-11-30)", async () => {
+    const calls = serve(({ method, path }) => {
+      if (method === "GET" && path === "/courses/c1/facts") return json({ summary: { ...SUMMARY, total: 60, new: 56 }, items: [] });
+      if (method === "POST" && path === "/courses/c1/facts/pace") return json({ ...SUMMARY, pace: { ...PACE, per_day: null, base_per_day: null } });
+      return undefined;
+    });
+    show("/courses/c1", <CourseFactsTab courseId="c1" concepts={[]} />);
+    expect(await screen.findByText(/Up to 15 new a day\./)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
+    const dialog = await screen.findByRole("dialog", { name: "New facts a day" });
+    expect((within(dialog).getByRole("spinbutton", { name: "New facts a day" }) as HTMLInputElement).value).toBe("15");
+    fireEvent.change(within(dialog).getByRole("spinbutton", { name: "New facts a day" }), { target: { value: "250" } });
+    expect(within(dialog).getByText("Enter a number from 1 to 200.")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("radio", { name: /No limit/ }));
+    expect(within(dialog).getByText(/All 56 new facts can come today/)).toBeTruthy();
+    expect(within(dialog).getByText(/At 56 new today, expect most of them to come back/)).toBeTruthy();
+    const saveBtn = within(dialog).getByRole("button", { name: "Save" }) as HTMLButtonElement;
+    expect(saveBtn.disabled).toBe(false);
+    fireEvent.click(saveBtn);
+    await waitFor(() => expect(calls.find((c) => c.path === "/courses/c1/facts/pace")?.body).toEqual({ no_limit: true }));
   });
 });

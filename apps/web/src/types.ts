@@ -1444,8 +1444,9 @@ export interface CheatSheet {
 // ---------------------------------------------------------------- facts (ADR-015, 2026-11-29)
 
 export interface FactsPace {
-  per_day: number;
-  base_per_day: number;
+  /** null = no limit (all new facts can come today, 2026-11-30) */
+  per_day: number | null;
+  base_per_day: number | null;
   boost_until: string | null;
   enough: boolean;
   /** How many new a day would be enough before the next exam (a multiple of 5), when the pace is not. */

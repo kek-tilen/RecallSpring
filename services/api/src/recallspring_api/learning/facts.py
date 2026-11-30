@@ -9,8 +9,12 @@
 - **Before an exam:** a fact due after the day before the exam whose expected recall on the exam morning is under the
   exam's target comes back the day before the exam; a fact missed in the last 7 days comes back every day until it
   was recalled on 3 separate days since (successive relearning).
-- **New facts a day:** 15 by default. When that is too few for every new fact to come up on at least 3 days before the
-  exam, :func:`pace` says how many a day would be enough; the learner decides.
+- **Learning or recalled (2026-11-30):** a fact is *recalled* when its first try of a day after the day it was learnt
+  (or after its last miss) was right; until then it is *learning*, also when it was right on the day it was learnt.
+  Only the word: the dates are the same.
+- **New facts a day:** 15 by default, 1-200 or no limit per course (2026-11-30). When the number is too few for every
+  new fact to come up on at least 3 days before the exam, :func:`pace` says how many a day would be enough; the learner
+  decides.
 """
 
 from __future__ import annotations
@@ -30,6 +34,7 @@ POLICY_VERSION = "rs-facts-fsrs6-v1"
 DESIRED_RETENTION = 0.90
 MAXIMUM_INTERVAL = 365
 NEW_PER_DAY = 15
+MAX_PER_DAY = 200  # or no limit (None)
 ROUND_SIZE = 30
 RELEARN_WINDOW_DAYS = 7
 RELEARN_DAYS = 3  # recalled on this many separate days after a miss in the last week
@@ -155,7 +160,8 @@ def replay(reviews: Sequence[FactReview]) -> FactSchedule:
     if due <= last.day:
         due = last.day + timedelta(days=1)
     return FactSchedule(
-        state="recalled" if last.passed else "learning",
+        # right on a later day than the first (one counted answer a day): the day it was learnt does not count
+        state="recalled" if last.passed and len(reviews) > 1 else "learning",
         due=due,
         stability=float(card.stability) if card.stability is not None else None,
         difficulty=float(card.difficulty) if card.difficulty is not None else None,
@@ -215,16 +221,17 @@ def due_with_exam(
 
 @dataclass(frozen=True)
 class Pace:
-    per_day: int  # what is set now
+    per_day: int | None  # what is set now; None = no limit
     new_left: int
     enough: bool
     suggested: int | None  # how many a day would be enough, when the current pace is not
     until: date | None  # the exam the suggestion is for
 
 
-def pace(new_left: int, per_day: int, exam: Exam | None, today: date) -> Pace:
-    """Whether ``per_day`` new facts a day is enough for each to come up on 3 days before the exam."""
-    if exam is None or new_left == 0 or exam.day <= today:
+def pace(new_left: int, per_day: int | None, exam: Exam | None, today: date) -> Pace:
+    """Whether ``per_day`` new facts a day is enough for each to come up on 3 days before the exam (no limit always
+    is: every new fact can come today)."""
+    if per_day is None or exam is None or new_left == 0 or exam.day <= today:
         return Pace(per_day=per_day, new_left=new_left, enough=True, suggested=None, until=None)
     last_intro = exam.day - timedelta(days=INTRO_LEAD_DAYS)
     days = (last_intro - today).days + 1
@@ -233,5 +240,5 @@ def pace(new_left: int, per_day: int, exam: Exam | None, today: date) -> Pace:
     needed = math.ceil(new_left / days)
     if needed <= per_day:
         return Pace(per_day=per_day, new_left=new_left, enough=True, suggested=None, until=None)
-    suggested = min(100, 5 * math.ceil(needed / 5))
+    suggested = min(MAX_PER_DAY, 5 * math.ceil(needed / 5))
     return Pace(per_day=per_day, new_left=new_left, enough=False, suggested=suggested, until=exam.day)

@@ -45,6 +45,12 @@ def test_the_schedule_is_a_deterministic_fsrs6_replay_of_one_answer_a_day() -> N
     # FSRS-6 after a miss: stability about 1.5 days, so back in 2 days (every day only shortly before an exam)
     assert missed.state == "learning" and missed.due == D("2026-12-05") and missed.lapses == 1
     assert policy.replay([]).state == "new" and policy.replay([]).due is None
+    # Right only on the day it was learnt: still learning (2026-11-30); the dates are the same either way.
+    first_day = policy.replay(reviews[:1])
+    assert first_day.state == "learning" and first_day.due == D("2026-11-22")
+    assert policy.replay(
+        [policy.FactReview(D("2026-11-20"), False), policy.FactReview(D("2026-11-21"), True)]
+    ).state == ("recalled")
 
 
 def test_an_exam_brings_facts_back_before_it() -> None:
@@ -278,3 +284,51 @@ def test_the_pace_offer_before_an_exam_is_the_learners_choice(
     assert _facts(owner_api, course)["summary"]["pace"]["per_day"] == 15
     history = [h for h in owner_api.get("/history").json() if h["type"] == "facts.pace"]
     assert [h["detail"] for h in history] == ["15 a day, 20 a day until 2026-11-24"]
+
+
+def test_the_learner_sets_new_facts_a_day_or_no_limit(owner_api: Api, conn: ConnectorApi, frozen: FrozenClock) -> None:
+    """2026-11-30: 1-200 a day or no limit, per course; an accepted exam boost stays when only the number changes; a
+    round still has at most 30 facts, and a fact right only on its first day stays learning."""
+    course, _, _ = _course_with_sections(owner_api, conn)
+    facts = [{"prompt": f"Term {n}?", "answer": f"Meaning {n}"} for n in range(40)]
+    assert conn.post("/facts", {"course_id": course, "facts": facts}).status_code == 201
+
+    def pace(body: dict[str, Any]) -> Any:
+        return owner_api.post(f"/courses/{course}/facts/pace", body)
+
+    assert pace({"per_day": 201}).status_code == 422
+    assert pace({"per_day": 20, "no_limit": True}).json()["code"] == "facts_pace_conflict"
+    assert pace({"per_day": 25}).json()["pace"]["per_day"] == 25
+    assert len(owner_api.get(f"/courses/{course}/facts/round").json()["items"]) == 25
+
+    # An accepted boost stays when only the learner's own number changes.
+    pace({"boost_per_day": 35, "boost_until": "2026-11-24"})
+    kept = pace({"per_day": 10}).json()["pace"]
+    assert (kept["per_day"], kept["base_per_day"], kept["boost_until"]) == (35, 10, "2026-11-24")
+
+    unlimited = pace({"no_limit": True}).json()
+    assert unlimited["pace"] | {"exam": None} == {
+        "per_day": None,
+        "base_per_day": None,
+        "boost_until": None,
+        "enough": True,
+        "suggested": None,
+        "until": None,
+        "exam": None,
+    }
+    assert unlimited["new_today"] == 40
+    assert pace({"boost_per_day": 20, "boost_until": "2026-11-24"}).json()["code"] == "facts_no_limit"
+    first = owner_api.get(f"/courses/{course}/facts/round").json()["items"]
+    assert len(first) == 30 and all(i["new"] for i in first)
+
+    # Right on the day it was learnt: learning; right again on a later day: recalled.
+    learnt = first[0]["fact_id"]
+    assert _answer(owner_api, learnt, "Meaning 0").json()["passed"] is True
+    state = {f["id"]: f["state"] for f in _facts(owner_api, course)["items"]}
+    assert state[learnt] == "learning" and _facts(owner_api, course)["summary"]["recalled"] == 0
+    frozen.advance(days=3)
+    _answer(owner_api, learnt, "Meaning 0")
+    assert {f["id"]: f["state"] for f in _facts(owner_api, course)["items"]}[learnt] == "recalled"
+
+    history = [h["detail"] for h in owner_api.get("/history").json() if h["type"] == "facts.pace"]
+    assert history[0] == "no limit on new facts a day"

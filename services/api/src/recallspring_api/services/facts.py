@@ -63,7 +63,10 @@ def next_exam(
     return target, policy.Exam(day=target.due_date, target=exam_target(target.goal, target.exam_retention))
 
 
-def new_per_day(course: Course, today: date) -> int:
+def new_per_day(course: Course, today: date) -> int | None:
+    """Today's limit of new facts for the course; None = no limit (2026-11-30)."""
+    if course.facts_new_per_day is None:
+        return None
     if course.facts_boost_per_day and course.facts_boost_until and today <= course.facts_boost_until:
         return max(course.facts_new_per_day, course.facts_boost_per_day)
     return course.facts_new_per_day
@@ -315,14 +318,16 @@ def _pick(
         chosen.append((f, False))
         if f.pair_id:
             blocked.add(f.pair_id)
-    slots = max(0, new_per_day(course, today) - _introduced_today(db, user, course.id, today))
+    limit = new_per_day(course, today)
+    slots = None if limit is None else max(0, limit - _introduced_today(db, user, course.id, today))
     for f in facts:
-        if slots <= 0:
+        if slots is not None and slots <= 0:
             break
         if f.state != "new" or f.id in blocked:
             continue
         chosen.append((f, True))
-        slots -= 1
+        if slots is not None:
+            slots -= 1
         if f.pair_id:
             blocked.add(f.pair_id)
     return chosen
@@ -569,16 +574,31 @@ def restore(db: Session, user: User, fact: Fact, now: datetime, request_id: str 
 
 
 def set_pace(
-    db: Session, user: User, course: Course, per_day: int | None, boost: int | None, until: date | None, now: datetime
+    db: Session,
+    user: User,
+    course: Course,
+    per_day: int | None,
+    boost: int | None,
+    until: date | None,
+    now: datetime,
+    *,
+    no_limit: bool = False,
+    set_boost: bool = True,
 ) -> None:
-    """New facts a day, and more until an exam (only when the learner accepts it)."""
+    """New facts a day (1-200, or no limit), and more until an exam (only when the learner accepts it). ``set_boost``
+    false leaves an accepted exam boost as it is (the learner changed only their own number)."""
     today = today_for(user, now)
-    if per_day is not None:
+    if no_limit:
+        course.facts_new_per_day = None
+        set_boost, boost, until = True, None, None  # nothing to add on top of no limit
+    elif per_day is not None:
         course.facts_new_per_day = per_day
-    if boost is None:
+    if set_boost and boost is None:
         course.facts_boost_per_day = None
         course.facts_boost_until = None
-    else:
+    elif set_boost:
+        if course.facts_new_per_day is None:
+            raise ApiError(409, "facts_no_limit", "This course has no limit on new facts a day.")
         if until is None or until < today:
             raise ApiError(422, "facts_pace_until", "Say until which day (today or later).")
         course.facts_boost_per_day = boost
@@ -589,5 +609,10 @@ def set_pace(
         action="facts.pace",
         target_type="course",
         target_id=course.id,
-        details={"per_day": course.facts_new_per_day, "boost": boost, "until": until.isoformat() if until else None},
+        details={
+            "per_day": course.facts_new_per_day,
+            "no_limit": course.facts_new_per_day is None,
+            "boost": course.facts_boost_per_day,
+            "until": course.facts_boost_until.isoformat() if course.facts_boost_until else None,
+        },
     )

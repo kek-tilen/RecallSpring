@@ -96,6 +96,17 @@ not a grade, do not raise concept mastery and are not shown as exam readiness.
 2. Web: Review › Facts line and round page, the course's Facts tab with Add a fact, the pace offer on the exam card,
    Recently deleted.
 
+## Amendment (2026-11-30)
+
+- **Learning until a later day:** a fact right only on the day it was learnt is *learning*; it becomes *recalled*
+  when its first try of a later day is right (with one counted answer a day: the last counted answer passed and there
+  are at least two). Only the word changes: the replay and its dates are the same. Migration 0053 sets existing
+  recalled facts with one counted answer to learning.
+- **New facts a day:** each course has the learner's own number, 1–200 (15 by default), or **no limit** (`NULL`):
+  every new fact can come the same day. The exam offer works on top of a number until the exam (suggestions up to
+  200); with no limit there is nothing to offer. Changing the number keeps an accepted offer. A round still holds at
+  most 30 facts; when more are left for today the round page offers **Another round**.
+
 ## Consequences
 
 - A round costs no model calls and works offline from the assistant.
