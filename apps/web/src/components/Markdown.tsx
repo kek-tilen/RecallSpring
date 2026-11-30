@@ -207,7 +207,7 @@ function safeUrl(url: string): string | null {
 function Citation({ id, cite }: { id: string; cite: Cite | undefined }) {
   if (!cite) return <>{`[${id}]`}</>;
   return (
-    <Link className="cite" to={`/library/${cite.source_id}`} title={`${cite.filename} · ${cite.label}`} aria-label={`Source ${id}: ${cite.filename}, ${cite.label}`}>
+    <Link className="cite" to={`/library/${cite.source_id}?section=${cite.section_id}`} title={`${cite.filename} · ${cite.label}`} aria-label={`Source ${id}: ${cite.filename}, ${cite.label}`}>
       {id}
     </Link>
   );

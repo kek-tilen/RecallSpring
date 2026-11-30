@@ -294,7 +294,7 @@ function SentWith({ items }: { items: SentExcerpt[] }) {
       <ul>
         {items.map((c) => (
           <li key={c.ref}>
-            <strong>{c.ref}</strong> <Link to={`/library/${c.source_id}`}>{c.filename}</Link> · {c.label}
+            <strong>{c.ref}</strong> <Link to={`/library/${c.source_id}?section=${c.section_id}`}>{c.filename}</Link> · {c.label}
           </li>
         ))}
       </ul>
@@ -309,7 +309,7 @@ function CitedSources({ cites }: { cites: Cites }) {
     <ul className="chat-cited tiny" aria-label="Sources cited">
       {refs.map((r) => (
         <li key={r}>
-          <span className="cite">{r}</span> <Link to={`/library/${cites[r]!.source_id}`}>{cites[r]!.filename}</Link>
+          <span className="cite">{r}</span> <Link to={`/library/${cites[r]!.source_id}?section=${cites[r]!.section_id}`}>{cites[r]!.filename}</Link>
           <span className="muted"> · {cites[r]!.label}</span>
         </li>
       ))}

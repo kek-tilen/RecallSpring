@@ -100,6 +100,7 @@ export interface ReviewInfo {
 
 export interface SectionRef {
   section_id: string;
+  source_id: string;
   label: string;
   filename: string;
 }

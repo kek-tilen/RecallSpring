@@ -8,8 +8,10 @@ export interface ViewerPhoto {
 
 /** A large view of the learner's photos in a modal: fit to the screen or actual size (to read handwriting), with
  * previous/next (buttons, arrow keys) when there are several. Escape, Close or a click beside the photo closes it. */
-export function PhotoViewer({ photos, index, onIndex, onClose }: {
+export function PhotoViewer({ photos, index, onIndex, onClose, noun = "Photo" }: {
   photos: ViewerPhoto[];
+  /** What one item is called: "Photo", or "Page" / "Slide" for a file's pages (SourceViews). */
+  noun?: string;
   index: number;
   onIndex: (i: number) => void;
   onClose: () => void;
@@ -51,10 +53,10 @@ export function PhotoViewer({ photos, index, onIndex, onClose }: {
   }
 
   return (
-    <dialog ref={ref} className="photo-viewer" aria-label="Photo viewer" onClose={onClose} onKeyDown={onKey} onClick={onBackdrop}>
+    <dialog ref={ref} className="photo-viewer" aria-label={`${noun} viewer`} onClose={onClose} onKeyDown={onKey} onClick={onBackdrop}>
       <div className="photo-viewer-bar">
         <span className="photo-viewer-title" aria-live="polite">
-          {many ? `Photo ${index + 1} of ${photos.length}` : "Photo"}
+          {many ? `${noun} ${index + 1} of ${photos.length}` : noun}
           <span className="photo-viewer-name"> · {photo.name}</span>
         </span>
         <div className="row" style={{ gap: 6 }}>
@@ -75,12 +77,12 @@ export function PhotoViewer({ photos, index, onIndex, onClose }: {
       </div>
       <div className={`photo-viewer-stage${actual ? " is-actual" : ""}`} onClick={onBackdrop}>
         {broken ? (
-          <p className="photo-viewer-broken">This photo cannot be shown here{photo.download ? "; you can still download it." : "."}</p>
+          <p className="photo-viewer-broken">This {noun.toLowerCase()} cannot be shown here{photo.download ? "; you can still download it." : "."}</p>
         ) : (
           <img
             key={photo.src}
             src={photo.src}
-            alt={many ? `Photo ${index + 1}: ${photo.name}` : photo.name}
+            alt={many ? `${noun} ${index + 1}: ${photo.name}` : photo.name}
             title={actual ? "Click to fit to screen" : "Click for actual size"}
             onClick={() => setActual((a) => !a)}
             onError={() => setBroken(true)}
@@ -89,10 +91,10 @@ export function PhotoViewer({ photos, index, onIndex, onClose }: {
       </div>
       {many && (
         <>
-          <button type="button" className="photo-viewer-nav is-prev" aria-label="Previous photo" onClick={() => go(-1)}>
+          <button type="button" className="photo-viewer-nav is-prev" aria-label={`Previous ${noun.toLowerCase()}`} onClick={() => go(-1)}>
             ‹
           </button>
-          <button type="button" className="photo-viewer-nav is-next" aria-label="Next photo" onClick={() => go(1)}>
+          <button type="button" className="photo-viewer-nav is-next" aria-label={`Next ${noun.toLowerCase()}`} onClick={() => go(1)}>
             ›
           </button>
         </>

@@ -12,7 +12,7 @@ from .. import clock
 from ..db import get_db
 from ..deps import Ctx, WriteCtx, commit_with_response, current_ctx, replay_if_seen, write_ctx
 from ..errors import ApiError
-from ..ingest import jobs
+from ..ingest import jobs, pages
 from ..ingest.storage import (
     PACKAGE_KINDS,
     TEXT_KINDS,
@@ -26,7 +26,7 @@ from ..ingest.storage import (
     spool_bytes,
     upload_limit,
 )
-from ..models import Course, Source, SourceSection
+from ..models import Course, Job, Source, SourceSection
 from ..schemas import (
     MaterialCategory,
     SearchHitOut,
@@ -294,10 +294,16 @@ def list_sections(
     source_id: uuid.UUID,
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=200),
+    page: int | None = Query(default=None, ge=1, le=100_000),
+    section: uuid.UUID | None = None,
     ctx: Ctx = Depends(current_ctx),
     db: Session = Depends(get_db),
 ) -> SectionPageOut:
+    """A window of the extracted text. With ``page`` or ``section`` the window that holds that page or section
+    (the web app's "Text of this slide" and citation links); ``offset`` in the answer says where it starts."""
     source = owned(db, Source, source_id, ctx.user.id)
+    if page is not None or section is not None:
+        offset = svc.window_offset(db, source, limit, page=page, section_id=section)
     rows, total = svc.current_sections(db, source, offset, limit)
     return SectionPageOut(
         sections=[SectionOut.model_validate(r, from_attributes=True) for r in rows],
@@ -322,6 +328,69 @@ def download_original(
         filename=source.filename,
         content_disposition_type="attachment",
         headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"},
+    )
+
+
+PAGE_ERRORS = {
+    "page_out_of_range": (404, "There is no such page or slide in this file."),
+    "pages_not_ready": (409, "The pages of this file are still being prepared."),
+    "no_pages": (409, "Only PDF, Word, PowerPoint and OpenDocument files have pages to show."),
+    "original_missing": (410, "The original file is no longer available."),
+    "pdf_encrypted": (409, "This PDF is password-protected, so its pages can't be shown."),
+    "render_timeout": (504, "Drawing this page took too long. Try again."),
+}
+
+
+def _render_queued(db: Session, source: Source) -> bool:
+    return (
+        db.scalar(
+            select(Job.id)
+            .where(
+                Job.type == jobs.RENDER_PAGES,
+                Job.state.in_(("queued", "running")),
+                Job.payload["source_id"].astext == str(source.id),
+            )
+            .limit(1)
+        )
+        is not None
+    )
+
+
+@router.get("/sources/{source_id}/pages")
+def page_info(source_id: uuid.UUID, ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Whether the file's pages can be shown, how many there are and whether they are called pages or slides.
+    An Office file uploaded before pages existed (or before LibreOffice was installed) is queued here once."""
+    source = owned(db, Source, source_id, ctx.user.id)
+    info = pages.info(source.kind, source.sha256, source.page_count, source.parse_state)
+    if info.state == "preparing" and source.kind != "pdf" and not _render_queued(db, source):
+        jobs.enqueue(db, user_id=ctx.user.id, type=jobs.RENDER_PAGES, payload={"source_id": str(source.id)})
+        db.commit()
+    return info.as_dict()
+
+
+@router.get("/sources/{source_id}/pages/{page}")
+def page_image(
+    source_id: uuid.UUID,
+    page: int,
+    size: pages.Size = Query("screen"),
+    ctx: Ctx = Depends(current_ctx),
+    db: Session = Depends(get_db),
+) -> FileResponse:
+    """One page or slide as WebP, drawn on first view and then kept (ingest/pages.py)."""
+    if not 1 <= page <= 100_000:
+        raise ApiError(404, "page_out_of_range", PAGE_ERRORS["page_out_of_range"][1])
+    source = owned(db, Source, source_id, ctx.user.id)
+    kind, sha, original = source.kind, source.sha256, blob_path(source.storage_key)
+    db.close()  # drawing can take a few seconds: no database connection is held meanwhile
+    try:
+        path = pages.image(kind, sha, original, page, size)
+    except pages.PageFailure as exc:
+        status, message = PAGE_ERRORS.get(exc.code, (422, "This page could not be drawn."))
+        raise ApiError(status, exc.code, message) from exc
+    return FileResponse(
+        path,
+        media_type="image/webp",
+        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=604800"},
     )
 
 

@@ -5,11 +5,12 @@ import { API, get, request } from "../api";
 import { CourseDot, groupPath } from "../components/organise";
 import { useArrowSteps } from "../components/OneSwitch";
 import { PhotoViewer } from "../components/PhotoViewer";
+import { SourceViews } from "../components/SourceViews";
 import { Async, Card, Empty, ErrorNote, Highlighted, PageHead } from "../components/ui";
 import { Upload } from "../components/Upload";
 import { CATEGORY_LABEL, COUNT_LABEL, SOURCE_KIND, bytes, dateLabel, dateTime, parseNoteLabel, plural } from "../format";
 import { LIBRARY_KEYS, useCourses, useFolders, useGroups, useSources } from "../queries";
-import type { Course, Folder, Group, MaterialCategory, SearchHit, Section, Source } from "../types";
+import type { Course, Folder, Group, MaterialCategory, SearchHit, Source } from "../types";
 import type { ConceptRow } from "../types";
 
 const STATE: Record<Source["parse_state"], { tone: string; label: string }> = {
@@ -418,7 +419,7 @@ function Search() {
                   {r.hits.map((h) => (
                     <li key={h.section_id}>
                       <div className="small">
-                        <Link to={`/library/${h.source_id}#${h.section_id}`}>{h.filename}</Link> · {h.citation_label}
+                        <Link to={`/library/${h.source_id}?section=${h.section_id}`}>{h.filename}</Link> · {h.citation_label}
                       </div>
                       <div className="small muted">
                         <Highlighted text={h.snippet} />
@@ -1032,8 +1033,6 @@ export function CourseLibraryPage() {
 
 // ------------------------------------------------------------------ one file
 
-const PAGE = 25;
-
 function CategorySelect({ source }: { source: Source }) {
   const qc = useQueryClient();
   const save = useMutation({
@@ -1179,7 +1178,6 @@ function Details({ s }: { s: Source }) {
 
 export function SourcePage() {
   const { sourceId = "" } = useParams();
-  const [offset, setOffset] = useState(0);
   const courses = useCourses();
   const { archive } = useSourceActions();
   const titles = Object.fromEntries((courses.data ?? []).map((c) => [c.id, c.title]));
@@ -1187,11 +1185,6 @@ export function SourcePage() {
     queryKey: ["source", sourceId],
     queryFn: () => get<Source>(`/sources/${sourceId}`),
     refetchInterval: (q) => (q.state.data && ["pending", "processing"].includes(q.state.data.parse_state) ? 2500 : false),
-  });
-  const sections = useQuery({
-    queryKey: ["sections", sourceId, offset],
-    queryFn: () => get<{ sections: Section[]; total: number }>(`/sources/${sourceId}/sections`, { offset, limit: PAGE }),
-    enabled: source.data?.parse_state === "ready" || source.data?.parse_state === "needs_attention",
   });
   return (
     <div className="page">
@@ -1202,51 +1195,7 @@ export function SourcePage() {
             { to: `/library/course/${s.course_id}`, label: titles[s.course_id] ?? "Course" },
           ];
           if (s.folder_id && s.folder) crumbs.push({ to: `/library/course/${s.course_id}?folder=${s.folder_id}`, label: s.folder });
-          let body: ReactNode;
-          if (s.kind === "image") {
-            body = <PhotoBody s={s} />;
-          } else if (sections.data) {
-            body = (
-              <Card title="Extracted text" meta={`${plural(sections.data.total, "section")}`}>
-                <ol className="list" style={{ listStyle: "none" }}>
-                  {sections.data.sections.map((sec) => (
-                    <li key={sec.id} id={sec.id} className="stack" style={{ gap: 4 }}>
-                      <div className="small muted">
-                        {sec.citation_label}
-                        {sec.heading && ` · ${sec.heading}`}
-                      </div>
-                      <p className="reading pre small">{sec.text}</p>
-                    </li>
-                  ))}
-                </ol>
-                {sections.data.total > PAGE && (
-                  <div className="row" style={{ justifyContent: "space-between", marginTop: 12 }}>
-                    <button type="button" className="btn small" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>
-                      Previous
-                    </button>
-                    <span className="small muted">
-                      {offset + 1}–{Math.min(offset + PAGE, sections.data.total)} of {sections.data.total}
-                    </span>
-                    <button type="button" className="btn small" disabled={offset + PAGE >= sections.data.total} onClick={() => setOffset(offset + PAGE)}>
-                      Next
-                    </button>
-                  </div>
-                )}
-              </Card>
-            );
-          } else {
-            body = (
-              <Card title="Extracted text">
-                <p className="muted small">
-                  {sections.isPending && sections.fetchStatus !== "idle"
-                    ? "Loading…"
-                    : s.parse_state === "failed"
-                      ? s.parse_message ?? "Text couldn't be extracted. Try a text-based file or paste the content."
-                      : "Extraction is running in the background."}
-                </p>
-              </Card>
-            );
-          }
+          const body: ReactNode = s.kind === "image" ? <PhotoBody s={s} /> : <SourceViews s={s} />;
           return (
             <>
               <PageHead title={s.filename} crumbs={crumbs}>

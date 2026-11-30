@@ -177,7 +177,7 @@ export function ConceptPage() {
                       <ul className="list small">
                         {c.sections.map((s) => (
                           <li key={s.section_id}>
-                            <div>{s.filename}</div>
+                            <Link to={`/library/${s.source_id}?section=${s.section_id}`}>{s.filename}</Link>
                             <div className="muted">{s.label}</div>
                           </li>
                         ))}

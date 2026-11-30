@@ -8,6 +8,8 @@
   large) are converted by Pillow to a PNG or JPEG of at most LONG_EDGE pixels, with a pixel limit against
   decompression bombs. Vector drawings (EMF/WMF/SVG) are never decoded here: the whole page or slide shows them.
 
+- For the web app (pages.py), any of these PDFs is drawn as WebP at the size of the page view or the large view.
+
 Run directly:  python -I -m recallspring_api.ingest.visuals <kind> <path> <page|0> <picture|0>
 Prints one JSON object: {"images": [{label, mime, alt, data (base64)}], "skipped": [...], "count": n, "error": code}
 """
@@ -225,6 +227,50 @@ def pdf_page(path: Path, page: int, label: str = "p.") -> VisualResult:
         document.close()
 
 
+WEB_EDGES = {"web-screen": 1400, "web-large": 2400}  # the web app's page view and its large view (pages.py)
+WEB_QUALITY = 82
+MAX_WEB_BYTES = 4_000_000
+
+
+def pdf_page_web(path: Path, page: int, edge: int) -> VisualResult:
+    """A page as WebP for the web app: longest side ``edge`` pixels, colour, white background."""
+    import pypdfium2 as pdfium
+    from PIL import Image
+
+    try:
+        document = pdfium.PdfDocument(str(path))
+    except pdfium.PdfiumError as exc:
+        return VisualResult(error="pdf_encrypted" if "password" in str(exc).lower() else "pdf_unreadable")
+    try:
+        count = len(document)
+        if not 1 <= page <= count:
+            return VisualResult(count=count, error="page_out_of_range")
+        canvas = document[page - 1]
+        try:
+            width, height = canvas.get_size()
+            scale = min(6.0, (edge - 0.5) / max(width, height, 1.0))
+            bitmap = canvas.render(scale=scale, fill_color=(255, 255, 255, 255), rev_byteorder=True)
+            try:
+                if bitmap.n_channels != 3:
+                    return VisualResult(count=count, error="render_failed")
+                image = Image.frombuffer(
+                    "RGB", (bitmap.width, bitmap.height), bytes(bitmap.buffer), "raw", "RGB", bitmap.stride, 1
+                )
+                out = io.BytesIO()
+                image.save(out, "WEBP", quality=WEB_QUALITY, method=4)
+            finally:
+                bitmap.close()
+            if out.tell() > MAX_WEB_BYTES:
+                return VisualResult(count=count, skipped=[Skipped(f"page {page}", "too_large")])
+            return VisualResult([Visual(f"page {page}", "image/webp", out.getvalue())], count=count)
+        finally:
+            canvas.close()
+    except pdfium.PdfiumError:
+        return VisualResult(error="render_failed")
+    finally:
+        document.close()
+
+
 # ---------------------------------------------------------------- pictures
 
 Parts = list[str] | str | None  # a picture may have several parts (LibreOffice keeps a PNG copy next to an SVG)
@@ -351,6 +397,8 @@ def photo(path: Path) -> VisualResult:
 
 
 def render(path: Path, kind: str, page: int, picture: int) -> VisualResult:
+    if kind in WEB_EDGES:  # any PDF, the original or one LibreOffice made, for the web app
+        return pdf_page_web(path, page, WEB_EDGES[kind]) if page else VisualResult(error="page_required")
     if kind == "pdf":
         return pdf_page(path, page) if page else VisualResult(error="page_required")
     if kind in ("rendered-slides", "rendered-pages"):  # a PDF that LibreOffice made from an Office file

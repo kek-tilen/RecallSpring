@@ -76,15 +76,17 @@ def _sections_by_concept(db: Session, concept_ids: list[uuid.UUID]) -> dict[uuid
     if not concept_ids:
         return {}
     rows = db.execute(
-        select(ConceptSource.concept_id, SourceSection.id, SourceSection.citation_label, Source.filename)
+        select(ConceptSource.concept_id, SourceSection.id, SourceSection.citation_label, Source.filename, Source.id)
         .join(SourceSection, SourceSection.id == ConceptSource.section_id)
         .join(Source, Source.id == SourceSection.source_id)
         .where(ConceptSource.concept_id.in_(concept_ids))
         .order_by(Source.uploaded_at, SourceSection.page, SourceSection.position)
     ).all()
     out: dict[uuid.UUID, list[dict[str, Any]]] = {}
-    for concept_id, section_id, label, filename in rows:
-        out.setdefault(concept_id, []).append({"section_id": str(section_id), "label": label, "filename": filename})
+    for concept_id, section_id, label, filename, source_id in rows:
+        out.setdefault(concept_id, []).append(
+            {"section_id": str(section_id), "label": label, "filename": filename, "source_id": str(source_id)}
+        )
     return out
 
 

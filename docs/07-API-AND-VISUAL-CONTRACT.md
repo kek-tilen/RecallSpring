@@ -33,7 +33,9 @@ Prefix `/api/v1`. JSON UTF-8; bearer app session via secure HttpOnly cookie, CSR
 | GET/POST | `/courses/{id}/syllabus` | Syllabus objectives and coverage |
 | POST | `/sources` | Multipart upload; create extraction job |
 | GET | `/sources/{id}` | Status, metadata, sections |
-| GET | `/sources/{id}/sections` | Read extracted source sections |
+| GET | `/sources/{id}/sections` | Read extracted source sections (`offset`, `limit`). With `page=N` or `section=<id>` the window that holds that page or section; `offset` in the answer says where it starts |
+| GET | `/sources/{id}/pages` | Whether the file's pages can be shown in the web app: `{state: ready\|preparing\|unavailable\|failed\|none, label: page\|slide, count, reason, version}`. `unavailable` = a Word/PowerPoint/OpenDocument file on a server without LibreOffice; an Office file not prepared yet is queued once here |
+| GET | `/sources/{id}/pages/{n}?size=screen\|large` | One page or slide as WebP (longest side 1400 or 2400 px), drawn on first request in the isolated process and kept; `Cache-Control: private, max-age=604800`, `nosniff`. 404 `page_out_of_range`, 409 `pages_not_ready` / `no_pages` |
 | POST | `/sources/text` | Pasted Markdown/plain text becomes a source (fallback for scanned PDFs) |
 | GET | `/sources/search?q=&course_id=` | Full-text search over current sections; plain-text snippets marked « » |
 | GET | `/sources/{id}/file` | Unchanged original, always as attachment with `nosniff` |

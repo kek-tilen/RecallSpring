@@ -295,6 +295,8 @@ def create_source(
     db.flush()
     if kind != "image":
         jobs.enqueue(db, user_id=user.id, type=jobs.EXTRACT_SOURCE, payload={"source_id": str(source.id), "version": 1})
+    if kind in renderer.RENDERABLE and renderer.available():  # pages for the web app, after the text (pages.py)
+        jobs.enqueue(db, user_id=user.id, type=jobs.RENDER_PAGES, payload={"source_id": str(source.id)})
     learning_event(
         db,
         user_id=user.id,
@@ -321,6 +323,25 @@ def current_sections(db: Session, source: Source, offset: int, limit: int) -> tu
     total = db.scalar(select(func.count()).select_from(base.subquery())) or 0
     rows = list(db.scalars(base.order_by(SourceSection.position).offset(offset).limit(limit)))
     return rows, total
+
+
+def window_offset(
+    db: Session, source: Source, limit: int, *, page: int | None = None, section_id: uuid.UUID | None = None
+) -> int:
+    """The offset of the window of ``limit`` sections that holds the given section, or the first section on or
+    after the given page (the last window when the page is past the end, 0 when nothing matches)."""
+    current = (SourceSection.source_id == source.id, SourceSection.source_version == source.version)
+    position: int | None = None
+    if section_id is not None:
+        position = db.scalar(select(SourceSection.position).where(*current, SourceSection.id == section_id))
+    if position is None and page is not None:
+        position = db.scalar(
+            select(func.min(SourceSection.position)).where(*current, SourceSection.page >= page)
+        ) or db.scalar(select(func.max(SourceSection.position)).where(*current))
+    if position is None:
+        return 0
+    index = db.scalar(select(func.count()).where(*current, SourceSection.position < position)) or 0
+    return (index // limit) * limit
 
 
 def sections_in_course(

@@ -113,7 +113,7 @@ describe("Citations of the learner's material", () => {
       </MemoryRouter>,
     );
     const link = screen.getByRole("link", { name: "Source S1: Kakovost.md, Testiranje" });
-    expect(link.getAttribute("href")).toBe("/library/src1");
+    expect(link.getAttribute("href")).toBe("/library/src1?section=sec1"); // opens the file at the cited part
     expect(screen.getByText(/tudi \[S9\]/)).toBeTruthy();
     expect(screen.getAllByRole("link")).toHaveLength(1);
   });
