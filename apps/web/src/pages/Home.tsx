@@ -113,6 +113,30 @@ export function greeting(hour: number, name?: string | null): string {
   return name?.trim() ? `${base}, ${name.trim()}` : base;
 }
 
+/*
+ * Exam day (2026-11-30): a short encouraging line instead of Good morning, on the day of the nearest exam or midterm
+ * and the day before. One phrase per day, picked from the date (the same on every refresh), never random.
+ */
+const EXAM_DAY = ["Good luck today", "Exam day. You've got this", "Trust your preparation", "Exam day. One question at a time", "Today you show what you know"];
+const EXAM_EVENING = ["Exam day done. Rest well", "You made it through exam day"];
+const EXAM_EVE = ["Exam tomorrow. Light review, early night", "Almost there", "One more day. Rest counts too"];
+
+function pickFor(day: string, list: readonly string[]): string {
+  let h = 0;
+  for (const ch of day) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return list[h % list.length]!;
+}
+
+export function examGreeting(targets: TargetCapacity[], now: Date, name?: string | null): string | null {
+  const nearest = Math.min(...targets.filter((t) => t.days_left >= 0).map((t) => t.days_left));
+  if (nearest > 1) return null; // also when there is no exam ahead (Infinity)
+  const day = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
+  const hour = now.getHours();
+  const list = nearest === 1 ? EXAM_EVE : hour >= 18 ? EXAM_EVENING : EXAM_DAY;
+  const base = pickFor(day, list);
+  return name?.trim() ? `${base}, ${name.trim()}` : base;
+}
+
 function inDays(n: number): string {
   if (n <= 0) return "today";
   if (n === 1) return "tomorrow";
@@ -509,7 +533,7 @@ export function HomePage() {
               <div className={started ? "home-top" : "home-top single"}>
                 <header className="home-hello">
                   <p className="home-date">{longToday()}</p>
-                  <h1 className="home-greeting">{greeting(new Date().getHours(), name)}</h1>
+                  <h1 className="home-greeting">{examGreeting(d.plan.targets, new Date(), name) ?? greeting(new Date().getHours(), name)}</h1>
                   {started && (
                     <p className="home-sentence">
                       {todaySentence(d)}

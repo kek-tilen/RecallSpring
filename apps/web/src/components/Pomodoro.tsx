@@ -443,10 +443,27 @@ export function releaseAfterPointer(e: ReactMouseEvent, to?: HTMLElement | null)
   else button.blur();
 }
 
+/** Focus mode while the timer runs (2026-11-30): the buttons fade after this long without a move, tap or key. */
+export const CALM_AFTER_MS = 3000;
+
 function FocusMode({ onClose }: { onClose: () => void }) {
   const p = usePomodoro();
   const box = useRef<HTMLDivElement>(null);
   const opener = useRef<Element | null>(null);
+  const running = p.run.status === "running";
+  // Only the clock while it runs: a move, a tap or a key brings the buttons back (they take no clicks while hidden, so
+  // the tap that wakes them presses nothing). Paused or stopped, they stay.
+  const [calm, setCalm] = useState(false);
+  const calmTimer = useRef<number | undefined>(undefined);
+  const wake = useCallback(() => {
+    setCalm(false);
+    window.clearTimeout(calmTimer.current);
+    if (running) calmTimer.current = window.setTimeout(() => setCalm(true), CALM_AFTER_MS);
+  }, [running]);
+  useEffect(() => {
+    wake();
+    return () => window.clearTimeout(calmTimer.current);
+  }, [wake]);
 
   useEffect(() => {
     opener.current = document.activeElement;
@@ -463,6 +480,7 @@ function FocusMode({ onClose }: { onClose: () => void }) {
   }, []);
 
   function onKey(e: KeyboardEvent) {
+    wake();
     if (e.key === "Escape") {
       e.preventDefault();
       onClose();
@@ -493,12 +511,14 @@ function FocusMode({ onClose }: { onClose: () => void }) {
   return createPortal(
     <div
       ref={box}
-      className="focus-mode"
+      className={calm ? "focus-mode calm" : "focus-mode"}
       role="dialog"
       aria-modal="true"
       aria-label="Focus mode"
       tabIndex={-1}
       onKeyDown={onKey}
+      onPointerMove={wake}
+      onPointerDown={wake}
       onClick={(e) => releaseAfterPointer(e, box.current)}
     >
       <FocusStage settings={settings} className="focus-mode-stage">

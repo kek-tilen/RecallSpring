@@ -243,6 +243,62 @@
   --shadow: none;
 }
 
+:root[data-theme="blossom"] {
+  /* Blossom (2026-11-30): a soft pink light theme. Berry rose for actions so text and buttons keep 4.5:1; errors stay
+     an orange red, so they never read as the accent. Input borders 3:1. */
+  color-scheme: light;
+  --bg: #fdf7f8;
+  --surface: #f7e9ee;
+  --surface-elevated: #ffffff;
+  --primary: #9c3d68;
+  --primary-hover: #83305a;
+  --on-primary: #ffffff;
+  --ink: #3a2630;
+  --muted: #6c5260;
+  --border: #efdde3;
+  --border-strong: #a27a8b;
+  --warning: #8f5520;
+  --warning-bg: #fbeee3;
+  --danger: #b42318;
+  --danger-bg: #fdeaea;
+  --focus: #9c3d68;
+  --ramp-0: #f6d9e3;
+  --ramp-1: #e39ab4;
+  --ramp-2: #b9577d;
+  --ramp-3: #6e2442;
+  --gap: #fdf7f8;
+  --shadow: none;
+  --page: #fbf3f5;
+  --tint: #f6e1ea;
+  --tint-ink: #8a3560;
+}
+
+:root[data-theme="blossom-dark"] {
+  /* Blossom Dark: the same pink on a deep plum, for the evening. */
+  color-scheme: dark;
+  --bg: #1e1519;
+  --surface: #2a1e24;
+  --surface-elevated: #251a20;
+  --primary: #f0a6c2;
+  --primary-hover: #f6c2d6;
+  --on-primary: #2a1220;
+  --ink: #f6e9ee;
+  --muted: #c9adb9;
+  --border: #3e2c35;
+  --border-strong: #85687a;
+  --warning: #e0a874;
+  --warning-bg: #2e2118;
+  --danger: #ff8a7a;
+  --danger-bg: #3a1e1c;
+  --focus: #f6c2d6;
+  --ramp-0: #4d2f3d;
+  --ramp-1: #8f4f6b;
+  --ramp-2: #e08bac;
+  --ramp-3: #f8d6e3;
+  --gap: #1e1519;
+  --shadow: none;
+}
+
 *,
 *::before,
 *::after {
@@ -1709,6 +1765,7 @@ pre.template {
 :root[data-theme="nord"],
 :root[data-theme="dracula"],
 :root[data-theme="gruvbox"],
+:root[data-theme="blossom-dark"],
 :root[data-theme="oled"] {
   --brand-mark: #5fc4b4;
   --c-blue: #3987e5;
@@ -4234,6 +4291,20 @@ a.cite:hover {
 
 .focus-mode-controls {
   justify-content: center;
+}
+
+/* While the timer runs, the buttons and the hint fade after a few seconds; a move, tap or key brings them back. */
+.focus-mode-controls,
+.focus-mode-hint {
+  transition: opacity 400ms ease;
+}
+.focus-mode.calm .focus-mode-controls,
+.focus-mode.calm .focus-mode-hint {
+  opacity: 0;
+  pointer-events: none;
+}
+.focus-mode.calm {
+  cursor: none;
 }
 
 .focus-mode-stage[data-tone="dark"] .btn {
@@ -9057,4 +9128,31 @@ input.switch:focus-visible {
   border-radius: var(--radius-control);
   padding: 8px 12px;
   margin: 0;
+}
+
+/*
+ * Keys 1-9 choose an option (2026-11-30): the hint shows on the open question in One at a time, and in the list on the
+ * question that has the keyboard focus.
+ */
+.choice-keys {
+  display: none;
+  margin: 2px 0 0;
+}
+.sim-open .choice-keys,
+.quiz-q fieldset:focus-within .choice-keys {
+  display: block;
+}
+
+/* A photo's page (2026-11-30): the photo is a button that opens it large. */
+.image-open {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+  max-width: 100%;
+}
+.photo-steps .btn[aria-disabled="true"] {
+  opacity: 0.45;
+  pointer-events: none;
 }

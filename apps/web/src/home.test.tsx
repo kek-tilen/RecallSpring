@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PomodoroProvider } from "./components/Pomodoro";
-import { HomePage, greeting, todaySentence } from "./pages/Home";
+import { HomePage, examGreeting, greeting, todaySentence } from "./pages/Home";
 import type { Dashboard, PlanItem, TargetCapacity } from "./types";
 
 afterEach(() => {
@@ -105,6 +105,24 @@ describe("calm home (ADR-012, variant A)", () => {
     expect(greeting(2)).toBe("Good evening");
     expect(greeting(9, " Tina ")).toBe("Good morning, Tina");
     expect(greeting(9, "  ")).toBe("Good morning");
+  });
+
+  it("exam day: an encouraging line instead, the same all day, and the day before (2026-11-30)", () => {
+    const t = (days_left: number) => ({ target_id: `t${days_left}`, days_left }) as TargetCapacity;
+    const morning = new Date(2026, 11, 3, 8);
+    const noon = new Date(2026, 11, 3, 13);
+    const line = examGreeting([t(5), t(0)], morning, "Tina");
+    expect(line).toMatch(/, Tina$/);
+    expect(line).not.toMatch(/^Good morning/);
+    expect(examGreeting([t(0)], noon, "Tina")).toBe(line); // not random per refresh
+    expect(examGreeting([t(0)], new Date(2026, 11, 3, 20))).toMatch(/done|made it/);
+    expect(examGreeting([t(1)], morning)).toMatch(/tomorrow|Almost|One more day/);
+    expect(examGreeting([t(2)], morning)).toBeNull();
+    expect(examGreeting([t(-1)], morning)).toBeNull(); // passed
+    expect(examGreeting([], morning)).toBeNull();
+    // other days may pick another phrase, from the same few
+    const days = new Set(Array.from({ length: 20 }, (_, k) => examGreeting([t(0)], new Date(2026, 11, k + 1, 9))));
+    expect(days.size).toBeGreaterThan(1);
   });
 
   it("says one sentence about the nearest date and today's work", () => {

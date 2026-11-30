@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PomodoroProvider } from "./components/Pomodoro";
+import { CALM_AFTER_MS, PomodoroProvider } from "./components/Pomodoro";
 import { FocusPage } from "./pages/Focus";
 
 // Focus as drawn (UI direction, 2026-11-27).
@@ -96,5 +96,30 @@ describe("Focus as drawn (2026-11-27)", () => {
     skip.focus();
     fireEvent.click(skip, { detail: 0 });
     expect(document.activeElement).toBe(skip);
+  });
+
+  it("focus mode: while the clock runs the buttons fade until a move, tap or key; paused they stay (2026-11-30)", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      show();
+      fireEvent.click(screen.getByRole("button", { name: "Start" }), { detail: 1 });
+      const mode = screen.getByRole("dialog", { name: "Focus mode" });
+      expect(mode.classList.contains("calm")).toBe(false);
+      act(() => void vi.advanceTimersByTime(CALM_AFTER_MS + 10));
+      expect(mode.classList.contains("calm")).toBe(true);
+      fireEvent.pointerMove(mode);
+      expect(mode.classList.contains("calm")).toBe(false);
+      act(() => void vi.advanceTimersByTime(CALM_AFTER_MS + 10));
+      expect(mode.classList.contains("calm")).toBe(true);
+      fireEvent.keyDown(mode, { key: "Shift" });
+      expect(mode.classList.contains("calm")).toBe(false);
+      // paused: the buttons stay
+      fireEvent.keyDown(mode, { key: " " });
+      expect(within(mode).getByRole("button", { name: "Resume" })).toBeTruthy();
+      act(() => void vi.advanceTimersByTime(CALM_AFTER_MS * 3));
+      expect(mode.classList.contains("calm")).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

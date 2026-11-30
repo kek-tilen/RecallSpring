@@ -7,7 +7,8 @@ import type { QuizView } from "../types";
 import { CopyButton } from "./Copy";
 import { useAssistant } from "../assistant";
 import { MathText } from "./Markdown";
-import { OneSwitch, useArrowSteps } from "./OneSwitch";
+import { OneSwitch, useArrowSteps, useNumberKeys } from "./OneSwitch";
+import { useTouch } from "../media";
 import { Confirm, ErrorNote } from "./ui";
 
 type Answer = {
@@ -81,6 +82,8 @@ export function answerMark(item: Item, a: Answer | undefined): AnswerMark {
 }
 
 const isChoice = (item: Item) => item.type === "mcq" && Boolean(item.options);
+/** More options than this is rare; then the number keys are off and the arrows stay (2026-11-30). */
+const MAX_NUMBER_KEYS = 9;
 
 /** After a choice moves on, how long Mark as guess stays (mockup `simulation-answering-faster`, 2026-11-29). */
 export const GUESS_OFFER_MS = 6000;
@@ -256,6 +259,7 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
   // One at a time while answering: rows with how each question is answered, one open, Previous and Next.
   const [onlyEmpty, setOnlyEmpty] = useState(false);
   const oneOn = Boolean(one?.on) && !needsStart;
+  const touch = useTouch();
   const q = one?.q ?? null;
   const markOf = (item: Item) => answerMark(item, answers[item.question_id]);
   // With the filter, a question answered while it is open stays until you move on, so it does not vanish under your hand.
@@ -371,6 +375,16 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
 
   // On a computer, ← and → move between questions.
   useArrowSteps(oneOn, (d) => go(at < 0 ? (d > 0 ? shown[0] : undefined) : shown[at + d]));
+  // Keys 1-9 choose an option: of the question that has the focus, or the open one (only with at most 9 options).
+  useNumberKeys(!needsStart, (n, from) => {
+    const id = from?.closest<HTMLElement>("[data-question-id]")?.dataset.questionId ?? (oneOn ? openId : null);
+    const item = view.items.find((i) => i.question_id === id);
+    const o = item && isChoice(item) && item.options!.length <= MAX_NUMBER_KEYS ? item.options![n] : undefined;
+    if (!item || !o) return false;
+    answerAndMoveOn(item, { option: o.key, dont_know: false });
+    if (!oneOn) document.querySelector<HTMLInputElement>(`input[name="${item.question_id}"][value="${o.key}"]`)?.focus();
+    return true;
+  });
 
   if (needsStart) {
     return (
@@ -392,6 +406,7 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
 
   function question(item: Item, mark?: AnswerMark) {
     const a = answers[item.question_id] ?? {};
+    const numberKeys = !touch && isChoice(item) && item.options!.length <= MAX_NUMBER_KEYS;
     return (
       <div key={item.question_id} className="quiz-q" data-question-id={item.question_id}>
         <div className="row quiz-q-head" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
@@ -410,7 +425,7 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
         </div>
         {item.type === "mcq" && item.options ? (
           <fieldset aria-labelledby={`q-${item.question_id}`}>
-            {item.options.map((o) => (
+            {item.options.map((o, n) => (
               <label key={o.key} className="choice">
                 {movingOn?.qid === item.question_id && movingOn.option === o.key && (
                   <span className="move-on-line" aria-hidden="true" />
@@ -418,6 +433,8 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
                 <input
                   type="radio"
                   name={item.question_id}
+                  value={o.key}
+                  aria-keyshortcuts={numberKeys ? String(n + 1) : undefined}
                   checked={a.option === o.key && !a.dont_know}
                   onChange={() => answerAndMoveOn(item, { option: o.key, dont_know: false })}
                 />
@@ -426,6 +443,11 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
                 </span>
               </label>
             ))}
+            {numberKeys && (
+              <p className="tiny muted choice-keys" aria-hidden="true">
+                Keys 1-{item.options.length} choose
+              </p>
+            )}
           </fieldset>
         ) : (
           <label>

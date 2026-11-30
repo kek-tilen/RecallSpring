@@ -1,8 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
-import { Link, useParams, useSearchParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { API, get, request } from "../api";
 import { CourseDot, groupPath } from "../components/organise";
+import { useArrowSteps } from "../components/OneSwitch";
+import { PhotoViewer } from "../components/PhotoViewer";
 import { Async, Card, Empty, ErrorNote, Highlighted, PageHead } from "../components/ui";
 import { Upload } from "../components/Upload";
 import { CATEGORY_LABEL, COUNT_LABEL, SOURCE_KIND, bytes, dateLabel, dateTime, parseNoteLabel, plural } from "../format";
@@ -262,6 +264,84 @@ export function SourceRows({
         })}
       </ul>
     </>
+  );
+}
+
+/** Photos in file-name order, numbers as numbers (page2 before page10), so a scanned paper reads in order (2026-11-30). */
+export const byFileName = (a: Source, b: Source) =>
+  a.filename.localeCompare(b.filename, undefined, { numeric: true, sensitivity: "base" }) || a.uploaded_at.localeCompare(b.uploaded_at);
+
+/**
+ * A photo's page (2026-11-30): Previous and Next through the photos of the same folder, in file-name order, also with
+ * ← and →; a click on the photo opens it large, where the arrows go on through the same photos.
+ */
+function PhotoBody({ s }: { s: Source }) {
+  const navigate = useNavigate();
+  const sources = useSources(s.course_id, true);
+  const [big, setBig] = useState<number | null>(null);
+  const same = (x: Source) => x.kind === "image" && (x.folder_id ?? null) === (s.folder_id ?? null);
+  const shown = (x: Source) => x.id === s.id || (s.hidden ? true : !x.archived && !x.hidden);
+  const photos = (sources.data ?? []).filter((x) => same(x) && shown(x)).sort(byFileName);
+  const at = photos.findIndex((x) => x.id === s.id);
+  const prev = at > 0 ? photos[at - 1] : undefined;
+  const next = at >= 0 && at < photos.length - 1 ? photos[at + 1] : undefined;
+  useArrowSteps(photos.length > 1 && big === null, (d) => {
+    const to = d > 0 ? next : prev;
+    if (to) navigate(`/library/${to.id}`);
+  });
+  const viewer = photos.length > 0 ? photos : [s];
+  return (
+    <Card
+      title="Photo"
+      meta={photos.length > 1 && at >= 0 ? `${at + 1} of ${photos.length}${s.folder ? ` in ${s.folder}` : ""}` : undefined}
+    >
+      {photos.length > 1 && at >= 0 && (
+        <div className="row photo-steps" style={{ justifyContent: "space-between", marginBottom: 10 }}>
+          {prev ? (
+            <Link className="btn small" to={`/library/${prev.id}`} title={prev.filename}>
+              ‹ Previous
+            </Link>
+          ) : (
+            <span className="btn small" aria-disabled="true">‹ Previous</span>
+          )}
+          <span className="tiny muted">← and → move too</span>
+          {next ? (
+            <Link className="btn small" to={`/library/${next.id}`} title={next.filename}>
+              Next ›
+            </Link>
+          ) : (
+            <span className="btn small" aria-disabled="true">Next ›</span>
+          )}
+        </div>
+      )}
+      <button
+        type="button"
+        className="image-open"
+        title="Open large"
+        aria-label={`Open ${s.filename} large`}
+        onClick={() => setBig(Math.max(0, viewer.findIndex((x) => x.id === s.id)))}
+      >
+        <img className="image-full" src={`${API}/sources/${s.id}/file`} alt={s.filename} />
+      </button>
+      <p className="tiny muted" style={{ marginTop: 10 }}>
+        {s.byte_size > 4_500_000
+          ? "This photo is larger than 4.5 MB, so your assistant cannot look at it. Upload a smaller copy."
+          : "Your assistant can look at this photo when you ask in a chat of this course."}
+      </p>
+      {big !== null && (
+        <PhotoViewer
+          photos={viewer.map((x) => ({ src: `${API}/sources/${x.id}/file`, name: x.filename, download: `${API}/sources/${x.id}/file` }))}
+          index={big}
+          onIndex={setBig}
+          onClose={() => {
+            const to = viewer[big ?? 0];
+            setBig(null);
+            // Closing stays on the photo last looked at.
+            if (to && to.id !== s.id) navigate(`/library/${to.id}`);
+          }}
+        />
+      )}
+    </Card>
   );
 }
 
@@ -649,7 +729,7 @@ export function FolderBrowser({
   // No filter: this level only (folders show their own counts). A kind: every matching file below, with its folder.
   const shown = category === "all" ? here : inside.filter((s) => s.category === category);
   const files = shown.filter((s) => s.kind !== "image");
-  const images = shown.filter((s) => s.kind === "image");
+  const images = shown.filter((s) => s.kind === "image").sort(byFileName);
   const choices = all.filter((f) => !f.hidden && f.id !== folderId).sort((a, b) => a.path.localeCompare(b.path));
   const toggle = (id: string) =>
     setSelected((prev) => {
@@ -1124,16 +1204,7 @@ export function SourcePage() {
           if (s.folder_id && s.folder) crumbs.push({ to: `/library/course/${s.course_id}?folder=${s.folder_id}`, label: s.folder });
           let body: ReactNode;
           if (s.kind === "image") {
-            body = (
-              <Card title="Photo">
-                <img className="image-full" src={`${API}/sources/${s.id}/file`} alt={s.filename} />
-                <p className="tiny muted" style={{ marginTop: 10 }}>
-                  {s.byte_size > 4_500_000
-                    ? "This photo is larger than 4.5 MB, so your assistant cannot look at it. Upload a smaller copy."
-                    : "Your assistant can look at this photo when you ask in a chat of this course."}
-                </p>
-              </Card>
-            );
+            body = <PhotoBody s={s} />;
           } else if (sections.data) {
             body = (
               <Card title="Extracted text" meta={`${plural(sections.data.total, "section")}`}>

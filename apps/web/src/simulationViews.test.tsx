@@ -374,6 +374,37 @@ describe("Answering one at a time", () => {
     expect(screen.getByTestId("where").textContent).toBe("?q=6");
   });
 
+  it("keys 1-9 choose an option of the open question, never while writing", async () => {
+    localStorage.setItem("rs.simOneAtATime", "1");
+    showForm();
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("?q=5"));
+    expect(card(5).querySelector(".choice-keys")?.textContent).toBe("Keys 1-2 choose");
+    fireEvent.keyDown(document.body, { key: "3" }); // there is no third option
+    expect((screen.getByLabelText(/Port 52/) as HTMLInputElement).checked).toBe(false);
+    fireEvent.keyDown(document.body, { key: "2", ctrlKey: true });
+    expect((screen.getByLabelText(/Port 52/) as HTMLInputElement).checked).toBe(false);
+    fireEvent.keyDown(document.body, { key: "2" });
+    expect((screen.getByLabelText(/Port 52/) as HTMLInputElement).checked).toBe(true);
+    // the choice moves on like a click
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("?q=6"));
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "1" });
+    expect(screen.getByTestId("where").textContent).toBe("?q=6");
+  });
+
+  it("keys 1-9 in the whole form choose for the question that has the focus", async () => {
+    showForm();
+    const first = (await screen.findByLabelText(/Port 31/)) as HTMLInputElement;
+    first.focus();
+    fireEvent.keyDown(first, { key: "2" });
+    const second = screen.getByLabelText(/Port 32/) as HTMLInputElement;
+    expect(second.checked).toBe(true);
+    expect(document.activeElement).toBe(second);
+    // with nothing focused there is no question to choose for
+    second.blur();
+    fireEvent.keyDown(document.body, { key: "1" });
+    expect(second.checked).toBe(true);
+  });
+
   it("filter: only questions without an answer; Mark as guess at the top of the next one", async () => {
     localStorage.setItem("rs.simOneAtATime", "1");
     showForm();

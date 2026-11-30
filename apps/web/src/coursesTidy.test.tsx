@@ -1,9 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { TargetDialog } from "./components/TargetDialog";
-import { FolderBrowser, descendants } from "./pages/Library";
+import { FolderBrowser, SourcePage, descendants } from "./pages/Library";
 import type { Folder, Target } from "./types";
 
 beforeAll(() => {
@@ -241,5 +241,74 @@ describe("Photos: select all (owner 2026-11-25)", () => {
     expect([box("Lecture 1.pdf").checked, box("Lecture 2.pdf").checked, box("4.png").checked, all.checked]).toEqual([true, true, false, true]);
     fireEvent.click(all);
     expect([box("Lecture 1.pdf").checked, box("Lecture 2.pdf").checked]).toEqual([false, false]);
+  });
+});
+
+describe("A photo's page: previous and next in the folder (2026-11-30)", () => {
+  const img = (id: string, filename: string, folderId: string | null = "f1") => ({
+    ...src(id, filename, folderId, "past_exam", "Old kolokvij"),
+    kind: "image",
+    page_count: null,
+    parse_notes: [],
+    version: 1,
+    origin: "upload",
+  });
+  // uploaded in another order; page10 after page2; a photo of another folder and a PDF are not part of it
+  const SOURCES = [img("p10", "page10.jpg"), img("p1", "page1.jpg"), img("p2", "page2.jpg"), img("x", "other.jpg", "f2"), src("d", "a.pdf", "f1")];
+  function Where() {
+    return <span data-testid="at">{useLocation().pathname}</span>;
+  }
+  function show(id: string) {
+    serve((url) => {
+      const one = url.match(/\/sources\/(\w+)$/);
+      if (one) return SOURCES.find((x) => x.id === one[1]);
+      if (url.includes("/sources")) return SOURCES;
+      return [];
+    });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={[`/library/${id}`]}>
+          <Routes>
+            <Route
+              path="/library/:sourceId"
+              element={
+                <>
+                  <SourcePage />
+                  <Where />
+                </>
+              }
+            />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
+
+  it("moves in file-name order with the buttons and the arrow keys", async () => {
+    show("p2");
+    expect(await screen.findByText("2 of 3 in Old kolokvij")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "‹ Previous" }).getAttribute("href")).toBe("/library/p1");
+    fireEvent.keyDown(document.body, { key: "ArrowRight" });
+    await waitFor(() => expect(screen.getByTestId("at").textContent).toBe("/library/p10"));
+    expect(await screen.findByText("3 of 3 in Old kolokvij")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Next ›" })).toBeNull(); // the last one: no wrapping round
+    fireEvent.keyDown(document.body, { key: "ArrowRight" });
+    expect(screen.getByTestId("at").textContent).toBe("/library/p10");
+    fireEvent.keyDown(document.body, { key: "ArrowLeft", altKey: true }); // Alt+← is the browser's Back
+    expect(screen.getByTestId("at").textContent).toBe("/library/p10");
+  });
+
+  it("opens the photo large; the arrows go on there, and closing stays on the last one looked at", async () => {
+    show("p1");
+    fireEvent.click(await screen.findByRole("button", { name: "Open page1.jpg large" }));
+    const viewer = screen.getByRole("dialog", { name: "Photo viewer" });
+    expect(viewer.textContent).toContain("Photo 1 of 3");
+    fireEvent.keyDown(viewer, { key: "ArrowRight" });
+    expect(viewer.textContent).toContain("Photo 2 of 3");
+    // the page does not move underneath
+    expect(screen.getByTestId("at").textContent).toBe("/library/p1");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.getByTestId("at").textContent).toBe("/library/p2"));
   });
 });

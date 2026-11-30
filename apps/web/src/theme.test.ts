@@ -7,15 +7,17 @@ afterEach(() => {
 });
 
 describe("Themes", () => {
-  it("offers eight named themes, the RecallSpring pair first", () => {
+  it("offers ten named themes, the RecallSpring pair first", () => {
     expect(THEMES.map((t) => t.name)).toEqual([
       "RecallSpring White",
       "RecallSpring Dark",
       "Solarized Light",
       "Snow Storm",
+      "Blossom",
       "Nord",
       "Dracula",
       "Gruvbox Dark",
+      "Blossom Dark",
       "OLED Dark",
     ]);
   });
