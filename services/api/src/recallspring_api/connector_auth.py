@@ -3,7 +3,8 @@
 Connector tokens are bearer tokens accepted **only** by routes under ``/api/v1/connector`` (read + append).
 They never work on owner routes, which require the session cookie and CSRF token, so a connector cannot reach
 deletion, export, budget, consent or account actions by construction. Every request counts towards the
-owner's daily connector limit (1–100 % of the default).
+owner's daily connector limit (1-500 % of the default, or off after a warning; 2026-11-30). The limit guards against
+an assistant that loops; connector calls cost no money in RecallSpring itself.
 """
 
 from __future__ import annotations
@@ -33,8 +34,17 @@ def new_token() -> str:
     return TOKEN_PREFIX + secrets.token_urlsafe(32)
 
 
+def limit_percent(user: User) -> int:
+    """The learner's percentage, within what this server allows."""
+    return max(1, min(user.connector_limit_percent, get_settings().connector_max_percent))
+
+
+def limit_off(user: User) -> bool:
+    return bool(user.connector_limit_off) and get_settings().connector_limit_off_allowed
+
+
 def daily_limit(user: User) -> int:
-    return max(1, math.ceil(get_settings().connector_daily_requests_default * user.connector_limit_percent / 100))
+    return max(1, math.ceil(get_settings().connector_daily_requests_default * limit_percent(user) / 100))
 
 
 def local_day(user: User) -> date:
@@ -70,12 +80,20 @@ def _count_request(user: User, token_id: object) -> None:
             token.last_used_at = clock.now()
         db.commit()
     limit = daily_limit(user)
-    if count > limit:
+    if count > limit and not limit_off(user):
+        settings = get_settings()
+        can_raise = limit_percent(user) < settings.connector_max_percent or settings.connector_limit_off_allowed
         raise ApiError(
             429,
             "connector_daily_limit",
-            f"RecallSpring's daily connector limit is reached ({limit} requests at {user.connector_limit_percent} %). "
-            "Your notes and answers are saved; change the limit in RecallSpring settings or continue tomorrow.",
+            f"RecallSpring's daily connector limit is reached ({limit} requests at {limit_percent(user)} %). "
+            "Everything saved so far is kept. "
+            + (
+                "The learner can raise the limit or turn it off in RecallSpring: Settings > Assistants > Daily "
+                "request limit; otherwise continue tomorrow."
+                if can_raise
+                else "This server allows no more today; continue tomorrow."
+            ),
         )
 
 

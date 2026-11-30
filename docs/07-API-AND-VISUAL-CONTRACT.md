@@ -20,7 +20,7 @@ Prefix `/api/v1`. JSON UTF-8; bearer app session via secure HttpOnly cookie, CSR
 | POST | `/ai/providers/{provider}/disconnect` | Revoke/forget credentials as supported |
 | GET | `/ai/models` | Models actually available per provider (discovered, not hardcoded) |
 | GET/PUT | `/ai/routing` | Per-task model routing and course/session overrides |
-| GET/PUT | `/settings/connector` | Connector daily limit (1–100 % of default), usage today, tokens |
+| GET/PUT | `/settings/connector` | Connector daily limit (1–500 % of default, or `limit_off`; within `max_percent` / `limit_off_allowed` of the server), usage today, tokens |
 | POST | `/settings/connector/tokens` | Create a connector token (shown once; stored as a hash) for `client` `claude` (default label "Claude Desktop") `codex` ("Codex") or `antigravity` ("Antigravity", migration 0021); tokens list their `client` |
 | POST | `/settings/connector/tokens/{id}/revoke` | Revoke a connector token |
 | GET | `/connector/*` | Connector surface: **bearer connector token only**, read + append, see tool contract below |

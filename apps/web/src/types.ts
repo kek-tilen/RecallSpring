@@ -1179,6 +1179,11 @@ export interface ConnectorSettings {
   daily_default: number;
   daily_limit: number;
   used_today: number;
+  /** The learner turned the daily limit off (2026-11-30). */
+  limit_off?: boolean;
+  /** What this server allows: the highest percentage, and whether the limit may be turned off. */
+  max_percent?: number;
+  limit_off_allowed?: boolean;
   tokens: ConnectorToken[];
   /** The remote connector's address (…/mcp) when other computers can reach this RecallSpring, else null. */
   remote_url?: string | null;

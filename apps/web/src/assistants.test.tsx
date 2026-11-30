@@ -89,6 +89,30 @@ describe("Settings → Assistants", () => {
     expect(screen.getByText(/RecallSpring names Codex in its tips/)).toBeTruthy();
   });
 
+  it("lets the daily limit go up to what the server allows, or off after a warning (2026-11-30)", async () => {
+    const calls = api();
+    const s: AssistantsStatus = { items: items(["codex"]), in_use: "codex", chosen: "codex" };
+    wrap(<AssistantsPanel s={s} c={connector({ max_percent: 500, limit_off_allowed: true })} />);
+    fireEvent.click(screen.getByRole("button", { name: "Change the daily request limit" }));
+    const form = screen.getByRole("form", { name: "Daily request limit" });
+    expect(within(form).getByRole("slider").getAttribute("max")).toBe("500");
+    expect(within(form).queryByRole("note")).toBeNull();
+    fireEvent.click(within(form).getByRole("checkbox", { name: "No daily limit" }));
+    expect(within(form).getByRole("note").textContent).toContain("nothing stops an assistant that loops");
+    expect(within(form).getByRole("slider")).toHaveProperty("disabled", true);
+    fireEvent.click(within(form).getByRole("button", { name: "Turn the limit off" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.path === "/settings/connector")).toBe(true));
+    expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ limit_percent: 60, limit_off: true });
+  });
+
+  it("offers no switch where the server does not allow turning the limit off", () => {
+    const s: AssistantsStatus = { items: items(["codex"]), in_use: "codex", chosen: "codex" };
+    wrap(<AssistantsPanel s={s} c={connector()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Change the daily request limit" }));
+    expect(screen.queryByRole("checkbox", { name: "No daily limit" })).toBeNull();
+    expect(screen.getByRole("slider").getAttribute("max")).toBe("100");
+  });
+
   it("opens the setup steps in place; another computer needs an address", () => {
     api();
     const s: AssistantsStatus = { items: items([]), in_use: "claude", chosen: "claude" };

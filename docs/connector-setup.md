@@ -99,7 +99,7 @@ After updating RecallSpring, quit and restart Claude Desktop so it starts the ne
 
 ## Limits and privacy
 
-- Usage counts against your Claude plan's limits, which RecallSpring cannot see. RecallSpring's own daily connector limit (default 600 requests/day) can be scaled 1–100 % with `PUT /api/v1/settings/connector`.
+- Usage counts against your Claude plan's limits, which RecallSpring cannot see. RecallSpring's own daily connector limit (600 requests a day at 100 %) can be set from 1 to 500 %, or turned off after a warning, in Settings › Assistants › Daily request limit. A server can allow less with `RS_CONNECTOR_MAX_PERCENT` and `RS_CONNECTOR_LIMIT_OFF_ALLOWED=false`.
 - The chat transcript stays in your Claude account; RecallSpring stores the learning record.
 - Material you share with Claude is processed under your Claude plan's terms.
 

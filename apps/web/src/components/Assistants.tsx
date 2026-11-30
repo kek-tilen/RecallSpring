@@ -347,22 +347,32 @@ function LimitRow({ c }: { c: ConnectorSettings }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [percent, setPercent] = useState(c.limit_percent);
+  const [off, setOff] = useState(Boolean(c.limit_off));
   useEffect(() => setPercent(c.limit_percent), [c.limit_percent]);
+  useEffect(() => setOff(Boolean(c.limit_off)), [c.limit_off]);
+  const max = Math.max(c.max_percent ?? 100, c.limit_percent);
   const save = useMutation({
-    mutationFn: () => request<ConnectorSettings>("/settings/connector", { method: "PUT", json: { limit_percent: percent } }),
+    mutationFn: () =>
+      request<ConnectorSettings>("/settings/connector", {
+        method: "PUT",
+        json: c.limit_off_allowed ? { limit_percent: percent, limit_off: off } : { limit_percent: percent },
+      }),
     onSuccess: (v) => {
       qc.setQueryData(keys.connector, v);
       setOpen(false);
     },
   });
   const projected = Math.max(1, Math.round((c.daily_default * percent) / 100));
+  const changed = percent !== c.limit_percent || off !== Boolean(c.limit_off);
   return (
     <div className="stack" style={{ gap: 10 }}>
       <div className="settings-row">
         <span>
           <h3 className="settings-row-title">Daily request limit</h3>
           <span className="small muted">
-            {c.limit_percent} % · {c.daily_limit} requests a day for all assistants together · {c.used_today} used today
+            {c.limit_off
+              ? `Off · no daily limit for your assistants · ${c.used_today} used today`
+              : `${c.limit_percent} % · ${c.daily_limit} requests a day for all assistants together · ${c.used_today} used today`}
           </span>
         </span>
         <button type="button" className="btn small" aria-expanded={open} aria-label="Change the daily request limit" onClick={() => setOpen(!open)}>
@@ -380,13 +390,29 @@ function LimitRow({ c }: { c: ConnectorSettings }) {
         >
           <label className="field">
             {percent} % ({projected} requests a day)
-            <span className="hint">Caps how many connector calls your assistants make per day together, to protect your plans&apos; usage.</span>
-            <input type="range" min={1} max={100} value={percent} onChange={(e) => setPercent(Number(e.target.value))} />
+            <span className="hint">
+              Caps how many calls your assistants make to RecallSpring per day together, so an assistant that goes round in
+              circles stops. 100 % is {c.daily_default} a day; a long day of study with a large course can need more.
+            </span>
+            <input type="range" min={1} max={max} value={percent} disabled={off} onChange={(e) => setPercent(Number(e.target.value))} />
           </label>
+          {c.limit_off_allowed && (
+            <label className="row small" style={{ gap: 8 }}>
+              <input type="checkbox" checked={off} onChange={(e) => setOff(e.target.checked)} />
+              No daily limit
+            </label>
+          )}
+          {off && !c.limit_off && (
+            <p className="notice warn small" role="note">
+              Without a limit nothing stops an assistant that loops: it can make thousands of calls in an hour and fill this
+              RecallSpring with questions, notes or cheat-sheet lines you then have to clear up. Calls are still counted. Turn it
+              off only while you keep an eye on your assistant, and turn it on again afterwards.
+            </p>
+          )}
           {save.error && <ErrorNote error={save.error} />}
           <div>
-            <button type="submit" className="btn small primary" disabled={percent === c.limit_percent || save.isPending}>
-              Save limit
+            <button type="submit" className="btn small primary" disabled={!changed || save.isPending}>
+              {off && !c.limit_off ? "Turn the limit off" : "Save limit"}
             </button>
           </div>
         </form>

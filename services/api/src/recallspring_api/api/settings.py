@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from .. import backup, clock, cloud, cloud_folder
 from ..ai import siwc
 from ..config import get_settings
-from ..connector_auth import daily_limit, new_token, used_today
+from ..connector_auth import daily_limit, limit_off, limit_percent, new_token, used_today
 from ..db import get_db
 from ..deps import Ctx, WriteCtx, commit_with_response, csrf_ctx, current_ctx, replay_if_seen, write_ctx
 from ..errors import ApiError
@@ -45,9 +45,12 @@ def _settings_view(db: Session, user: User) -> dict[str, Any]:
         select(ConnectorToken).where(ConnectorToken.user_id == user.id).order_by(ConnectorToken.created_at)
     )
     return ConnectorSettingsOut(
-        limit_percent=user.connector_limit_percent,
+        limit_percent=limit_percent(user),
         daily_default=get_settings().connector_daily_requests_default,
         daily_limit=daily_limit(user),
+        limit_off=limit_off(user),
+        max_percent=get_settings().connector_max_percent,
+        limit_off_allowed=get_settings().connector_limit_off_allowed,
         used_today=used_today(db, user),
         tokens=[ConnectorTokenOut.model_validate(t, from_attributes=True) for t in tokens],
         remote_url=f"{remote}/mcp" if (remote := get_settings().remote_url) else None,
@@ -530,13 +533,29 @@ def update_connector_settings(
         return replay
     user = db.get(User, ctx.user.id, with_for_update=True)
     assert user is not None
-    old = user.connector_limit_percent
+    settings = get_settings()
+    if payload.limit_percent > settings.connector_max_percent:
+        raise ApiError(
+            422,
+            "limit_too_high",
+            f"This RecallSpring allows at most {settings.connector_max_percent} % of the daily request limit.",
+        )
+    if payload.limit_off and not settings.connector_limit_off_allowed:
+        raise ApiError(422, "limit_off_not_allowed", "This RecallSpring does not allow turning the daily limit off.")
+    old = {"percent": user.connector_limit_percent, "off": user.connector_limit_off}
     user.connector_limit_percent = payload.limit_percent
+    if payload.limit_off is not None:
+        user.connector_limit_off = payload.limit_off
     audit(
         db,
         actor_id=user.id,
         action="connector.limit_changed",
-        details={"from": old, "to": payload.limit_percent},
+        details={
+            "from": old["percent"],
+            "to": payload.limit_percent,
+            "off_from": old["off"],
+            "off_to": user.connector_limit_off,
+        },
         request_id=ctx.request_id,
     )
     db.flush()

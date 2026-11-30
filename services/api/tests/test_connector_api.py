@@ -97,6 +97,42 @@ def test_daily_limit_scales_with_owner_percentage(
     assert owner_api.get("/settings/connector").json()["used_today"] == 5
 
 
+def test_daily_limit_goes_up_to_500_percent_or_off_within_what_the_server_allows(
+    owner_api: Api, conn: ConnectorApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """2026-11-30: 600 a day at 100 % by default; the learner may raise it to 500 % or turn it off after a warning,
+    and a shared server may allow less."""
+    settings = get_settings()
+    monkeypatch.setattr(settings, "connector_daily_requests_default", 2)
+    put = lambda body: owner_api.client.put("/api/v1/settings/connector", json=body, headers=owner_api.headers())  # noqa: E731
+    view = put({"limit_percent": 500}).json()
+    assert (view["daily_limit"], view["max_percent"], view["limit_off"], view["limit_off_allowed"]) == (
+        10,
+        500,
+        False,
+        True,
+    )
+    assert put({"limit_percent": 501}).status_code == 422
+
+    assert put({"limit_percent": 50}).json()["daily_limit"] == 1
+    assert [conn.get("/courses").status_code for _ in range(2)] == [200, 429]
+    message = conn.get("/courses").json()["message"]
+    assert "raise the limit or turn it off" in message and "Everything saved so far is kept" in message
+    assert put({"limit_percent": 50, "limit_off": True}).json()["limit_off"] is True
+    assert all(conn.get("/courses").status_code == 200 for _ in range(3))
+    assert owner_api.get("/settings/connector").json()["used_today"] == 6  # still counted
+
+    # a server that allows less: no switching off, at most 100 %
+    monkeypatch.setattr(settings, "connector_limit_off_allowed", False)
+    monkeypatch.setattr(settings, "connector_max_percent", 100)
+    assert conn.get("/courses").status_code == 429
+    assert put({"limit_percent": 100, "limit_off": True}).json()["code"] == "limit_off_not_allowed"
+    assert put({"limit_percent": 200}).json()["code"] == "limit_too_high"
+    view = put({"limit_percent": 100, "limit_off": False}).json()
+    assert (view["daily_limit"], view["limit_off"], view["max_percent"]) == (2, False, 100)
+    assert "This server allows no more today" in conn.get("/courses").json()["message"]
+
+
 def test_outline_and_sections_mark_learner_material_as_untrusted(owner_api: Api, conn: ConnectorApi) -> None:
     ids = owner_api.course_with_question()
     outline = conn.get(f"/courses/{ids['course_id']}/outline").json()

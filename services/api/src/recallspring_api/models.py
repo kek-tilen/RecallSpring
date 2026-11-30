@@ -82,6 +82,8 @@ class User(Base):
     connector_limit_percent: Mapped[int] = mapped_column(
         SmallInteger, nullable=False, server_default="100", default=100
     )
+    # The learner turned the daily connector limit off, after a warning (migration 0051).
+    connector_limit_off: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false", default=False)
     # Study time per weekday, Monday first (owner decision 2026-11-19: 60 min weekdays, 90 min weekends).
     weekly_minutes: Mapped[list[int]] = mapped_column(
         JSONB,
@@ -119,7 +121,7 @@ class User(Base):
         CheckConstraint(
             "assistant IS NULL OR assistant IN ('claude','codex','chatgpt','antigravity','mix')", name="assistant"
         ),
-        CheckConstraint("connector_limit_percent BETWEEN 1 AND 100", name="connector_limit_percent"),
+        CheckConstraint("connector_limit_percent BETWEEN 1 AND 500", name="connector_limit_percent"),
         CheckConstraint("maintenance_percent BETWEEN 0 AND 50", name="maintenance_percent"),
         CheckConstraint("style_percent BETWEEN 0 AND 100", name="style_percent"),
         CheckConstraint("interest_percent BETWEEN 0 AND 50", name="interest_percent"),

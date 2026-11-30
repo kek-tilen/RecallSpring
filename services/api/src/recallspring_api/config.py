@@ -103,8 +103,12 @@ class Settings(BaseSettings):
     # Web app: the built single-page app (apps/web/dist) is served by the API when present.
     web_dist: Path = _REPO_ROOT / "apps" / "web" / "dist"
 
-    # Claude connector (Mode A): requests per learner-local day at 100 %; the owner scales it 1–100 %.
+    # Claude connector (Mode A): requests per learner-local day at 100 %; the learner scales it from 1 % up to
+    # connector_max_percent, or turns it off after a warning when connector_limit_off_allowed (2026-11-30). A shared
+    # server (Cloud) can allow less.
     connector_daily_requests_default: int = 600
+    connector_max_percent: int = Field(default=500, ge=1, le=500)
+    connector_limit_off_allowed: bool = True
     connector_note_chars: int = 8_000  # per note; keeps tool output (and Claude plan usage) small
     # Remote connector (2026-11-27): the address other computers use to reach this RecallSpring, such as
     # https://study.example.org, where the proxy sends /mcp to `recallspring-mcp --http` (services/mcp). Empty: the

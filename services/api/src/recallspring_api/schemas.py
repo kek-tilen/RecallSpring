@@ -838,13 +838,19 @@ class ConnectorTokenCreatedOut(ConnectorTokenOut):
 
 
 class ConnectorSettingsIn(BaseModel):
-    limit_percent: int = Field(ge=1, le=100)
+    limit_percent: int = Field(ge=1, le=500)
+    # Turn the daily limit off (or on again). Omitted: unchanged.
+    limit_off: bool | None = None
 
 
 class ConnectorSettingsOut(BaseModel):
     limit_percent: int
     daily_default: int
     daily_limit: int
+    limit_off: bool = False
+    # What this server allows (a shared server may allow less than 500 % and no switching off).
+    max_percent: int = 100
+    limit_off_allowed: bool = False
     used_today: int
     tokens: list[ConnectorTokenOut]
     # The remote connector's address (<remote_url>/mcp), or None when it works on this computer only.

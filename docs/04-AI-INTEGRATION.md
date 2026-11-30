@@ -53,7 +53,7 @@ The authoritative list lives in `docs/07-API-AND-VISUAL-CONTRACT.md` → Claude 
 
 ### Model choice and limits
 
-The learner picks the model in the Claude app (owner default: **Sonnet**, switching to **Opus** for demanding material). RecallSpring records the model name Claude reports, labelled `reported_by_assistant` (unverified). Plan usage limits are managed by the Claude app; RecallSpring cannot see them. RecallSpring's own **daily connector-request limit** (1–100 % of the default) can throttle tool calls.
+The learner picks the model in the Claude app (owner default: **Sonnet**, switching to **Opus** for demanding material). RecallSpring records the model name Claude reports, labelled `reported_by_assistant` (unverified). Plan usage limits are managed by the Claude app; RecallSpring cannot see them. RecallSpring's own **daily connector-request limit** (1–500 % of the default 600, or off after a warning; 2026-11-30) can throttle tool calls.
 
 ### Limitations to keep honest in the UI
 
