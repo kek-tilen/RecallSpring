@@ -40,9 +40,10 @@
   is locked in.
 - **Works without AI too.** The review schedule and your study plan are worked out by RecallSpring itself, with no
   model call. Without an assistant you still have your material, notes, reviews and self-assessment.
-- **Learn first, no flashcards to manage.** You study your own material and summarise it in your own words; the
-  questions come after. Spaced repetition runs by itself: reviews are scheduled from your graded answers and planned
-  around your exam dates.
+- **Learn first, not a flashcard app.** Understanding comes first: you study your own material and summarise it in
+  your own words; the questions come after. Spaced repetition runs by itself: reviews are scheduled from your graded
+  answers and planned around your exam dates. Facts are only for what has to be known by heart (ports, dates,
+  abbreviations), made by your assistant and scheduled for you, so there are no decks to manage.
 - **Your data stays yours.** It runs on your own computer. Export everything as plain files, keep a readable copy in
   your own Google Drive, Dropbox, OneDrive or a synced folder such as iCloud Drive, and back up encrypted.
 
@@ -51,7 +52,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/how-it-works-dark.svg" />
-    <img src="assets/diagrams/how-it-works-light.svg" alt="You study in your own assistant (Claude, Codex, Antigravity or ChatGPT), which talks to RecallSpring on your computer through the MCP connector; RecallSpring schedules your reviews, plans up to the exam and keeps every grade, next to your material, notes, answers and history" width="100%" />
+    <img src="assets/diagrams/how-it-works-light.svg" alt="You study in your own assistant (Claude, Codex, Antigravity or ChatGPT), which talks to RecallSpring on your computer through the MCP connector; RecallSpring schedules your reviews, plans up to the exam and keeps every grade, next to your material, notes, answers and history. Optionally, answers can also be graded in the app with your own key" width="100%" />
   </picture>
 </p>
 

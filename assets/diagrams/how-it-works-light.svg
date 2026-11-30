@@ -3,7 +3,8 @@
   <title id="title">How RecallSpring works</title>
   <desc id="desc">You study in your own assistant (Claude, Codex, Antigravity or ChatGPT). It talks to RecallSpring on
   your computer through the MCP connector. RecallSpring keeps your material, notes, answers and history, schedules
-  reviews and keeps every grade. You can also open RecallSpring yourself for the next step.</desc>
+  reviews and keeps every grade. You can also open RecallSpring yourself for the next step.
+  Optionally, answers can also be graded in the app with a key of your own.</desc>
   <defs>
     <marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M1 1 L9 5 L1 9 Z" fill="#0f766e"/>
@@ -40,6 +41,7 @@
   <rect x="305" y="182" width="124" height="36" rx="18" fill="#f4f8f7" stroke="#d3e2dd"/><text x="367" y="205" text-anchor="middle" class="t" font-size="14">Antigravity</text>
   <rect x="441" y="182" width="124" height="36" rx="18" fill="#f4f8f7" stroke="#d3e2dd"/><text x="503" y="205" text-anchor="middle" class="t" font-size="14">ChatGPT</text>
   <text x="435" y="252" text-anchor="middle" class="m" font-size="13">on the plan you already have</text>
+  <text x="435" y="300" text-anchor="middle" class="m" font-size="12.5" font-style="italic">optional: grading in the app with your own key</text>
 
   <!-- assistant <-> RecallSpring -->
   <path class="e" d="M584 179 H 728" marker-start="url(#a)" marker-end="url(#a)"/>
