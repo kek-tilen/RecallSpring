@@ -1241,6 +1241,49 @@ class FocusSessionIn(BaseModel):
     completed: bool = Field(description="False when the learner stopped the block early")
 
 
+MAX_PHASE_MS = 180 * 60_000
+
+
+class FocusTimerLengths(BaseModel):
+    """The lengths every device of the learner uses (minutes) and whether the next phase starts by itself."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    focus: int = Field(ge=1, le=180)
+    short: int = Field(ge=1, le=60)
+    long: int = Field(ge=1, le=90)
+    rounds: int = Field(ge=1, le=12)
+    auto_start: bool
+
+
+class FocusTimerState(BaseModel):
+    """The shared Focus timer. Times are the server's epoch milliseconds (each device converts with its own clock
+    offset); durations are milliseconds."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    phase: Literal["focus", "short", "long"]
+    round: int = Field(ge=1, le=12)
+    status: Literal["idle", "running", "paused"]
+    total_ms: int = Field(ge=0, le=MAX_PHASE_MS)
+    remaining_ms: int = Field(ge=0, le=MAX_PHASE_MS)
+    ends_at: int | None = Field(default=None, ge=0)
+    block_id: uuid.UUID | None = None
+    block_started_at: int | None = Field(default=None, ge=0)
+    focused_ms: int = Field(ge=0, le=14_400_000)
+    running_since: int | None = Field(default=None, ge=0)
+    paused_at: int | None = Field(default=None, ge=0)
+    course_id: uuid.UUID | None = None
+    lengths: FocusTimerLengths
+
+
+class FocusTimerIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    base_revision: int = Field(ge=0, description="The change number this device last saw (0: none yet)")
+    state: FocusTimerState
+
+
 # ---------------------------------------------------------------- cheat sheets (2026-11-28)
 
 

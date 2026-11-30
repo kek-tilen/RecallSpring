@@ -29,6 +29,21 @@ import {
   type Transition,
 } from "../pomodoro";
 import { keys } from "../queries";
+import {
+  changeText,
+  clockOffset,
+  describeChange,
+  fromWire,
+  isView,
+  readRev,
+  readSyncOn,
+  saveRev,
+  saveSyncOn,
+  sharedDiffers,
+  toWire,
+  type Action,
+  type TimerView,
+} from "../focusSync";
 
 // ---------------------------------------------------------------- shared timer state
 
@@ -47,6 +62,14 @@ interface PomodoroApi {
   setCourse: (courseId: string | null) => void;
   /** Focus on this course now, with only the timer over the window (the plan's Start focus). */
   startFocus: (courseId: string) => void;
+  /** The timer is shared with the learner's other devices (2026-11-30); off = this device keeps its own. */
+  syncOn: boolean;
+  setSyncOn: (on: boolean) => void;
+  /** In sync, but RecallSpring cannot be reached: the timer keeps running here. */
+  syncOffline: boolean;
+  /** What another device changed, shown for a few seconds. */
+  notice: string | null;
+  dismissNotice: () => void;
 }
 
 const Ctx = createContext<PomodoroApi | null>(null);
@@ -58,6 +81,17 @@ export function usePomodoro(): PomodoroApi {
 }
 
 const STALE_ALERT_MS = 60_000; // a phase that ended long ago (tab closed) is finished quietly
+const SYNC_EVERY_MS = 30_000; // while the tab is visible; a hidden tab asks nothing
+const NOTICE_MS = 8_000;
+
+/** A button this device pressed, and the timer just before it: if it is refused, the line says what the other
+ * device did since then. */
+interface Refused {
+  action: Action;
+  before: RunState;
+}
+
+const unreachable = (e: unknown) => e instanceof ApiError && (e.status === 0 || e.status >= 500);
 
 /** Holds the timer for the whole signed-in app, so it keeps running while the learner moves between pages. */
 export function PomodoroProvider({ children }: { children: ReactNode }) {
@@ -162,12 +196,166 @@ export function PomodoroProvider({ children }: { children: ReactNode }) {
     [commit, flush],
   );
 
+  // ------------------------------------------------ in sync across devices (2026-11-30, focusSync.ts)
+  // RecallSpring keeps the shared state and a change number; this device sends the number it last saw with every
+  // change and takes the saved state when it was refused (the first change wins). The seconds are counted here.
+  const [syncOn, setSyncOnState] = useState(readSyncOn);
+  const [syncOffline, setSyncOffline] = useState(false);
+  const [notice, setNotice] = useState<{ text: string; at: number } | null>(null);
+  const syncOnRef = useRef(syncOn);
+  syncOnRef.current = syncOn;
+  const offset = useRef(0); // server time minus this device's time
+  const pending = useRef(false); // a change made here that RecallSpring has not got yet
+  const busy = useRef(false);
+  const again = useRef(false);
+  const pushes = useRef(0); // a read that started before a change was sent is out of date
+  const pushRef = useRef<(refused?: Refused) => Promise<void>>(async () => undefined);
+
+  useEffect(() => {
+    if (!notice) return;
+    const id = window.setTimeout(() => setNotice(null), NOTICE_MS);
+    return () => window.clearTimeout(id);
+  }, [notice]);
+
+  const adopt = useCallback(
+    (view: TimerView, opts: { refused?: Refused; quiet?: boolean } = {}) => {
+      saveRev(view.revision);
+      if (!view.state) return;
+      const before = opts.refused?.before ?? runRef.current; // a refused button: compare with the state before it
+      const { run: next, shared } = fromWire(view.state, offset.current);
+      const s = settingsRef.current;
+      const settingsChanged = sharedDiffers(s, shared);
+      if (settingsChanged) {
+        const merged = { ...s, ...shared };
+        saveSettings(merged);
+        settingsRef.current = merged;
+        setSettingsState(merged);
+      }
+      commit(next);
+      if (opts.quiet) return;
+      const change = describeChange(before, next, Date.now()) ?? (settingsChanged ? "settings" : null);
+      const text = opts.refused
+        ? `${change ? changeText(change) : "The timer was changed on another device."} Press again if you still want to ${opts.refused.action}.`
+        : change && changeText(change);
+      if (text) {
+        setNotice({ text, at: Date.now() });
+        setAnnouncement(text);
+      }
+    },
+    [commit],
+  );
+
+  const push = useCallback(
+    async (refused?: Refused): Promise<void> => {
+      if (!syncOnRef.current) return;
+      const base = readRev();
+      if (base === null) return; // not joined yet: the next read joins with this device's timer
+      pending.current = true;
+      pushes.current += 1;
+      if (busy.current) {
+        again.current = true;
+        return;
+      }
+      busy.current = true;
+      try {
+        const sent = Date.now();
+        const state = toWire(runRef.current, settingsRef.current, offset.current);
+        const v = await request<unknown>("/focus-timer", { method: "PUT", json: { base_revision: base, state } });
+        if (isView(v)) {
+          offset.current = clockOffset(v.server_time, sent, Date.now());
+          saveRev(v.revision);
+        }
+        pending.current = false;
+        setSyncOffline(false);
+      } catch (e) {
+        const saved = e instanceof ApiError && e.status === 409 ? e.details?.timer : undefined;
+        if (isView(saved)) {
+          pending.current = false;
+          setSyncOffline(false);
+          if (saved.state) adopt(saved, { refused });
+          else {
+            saveRev(saved.revision);
+            again.current = true;
+          }
+        } else if (unreachable(e)) {
+          setSyncOffline(true); // kept: sent when RecallSpring can be reached again
+        } else {
+          pending.current = false; // refused (an older server, signed out): this device keeps its own timer
+        }
+      } finally {
+        busy.current = false;
+        if (again.current) {
+          again.current = false;
+          void pushRef.current();
+        }
+      }
+    },
+    [adopt],
+  );
+  pushRef.current = push;
+
+  const pull = useCallback(async (): Promise<void> => {
+    if (!syncOnRef.current || busy.current) return;
+    const startedAt = pushes.current;
+    const sent = Date.now();
+    let v: unknown;
+    try {
+      v = await request<unknown>("/focus-timer");
+    } catch (e) {
+      if (unreachable(e)) setSyncOffline(true);
+      return;
+    }
+    if (!isView(v) || !syncOnRef.current || busy.current || pushes.current !== startedAt) return;
+    offset.current = clockOffset(v.server_time, sent, Date.now());
+    setSyncOffline(false);
+    const rev = readRev();
+    const underWay = runRef.current.status !== "idle";
+    if (rev === null) {
+      // Joining: a block under way here is shared; otherwise this device takes the shared timer.
+      if (v.state && !underWay) adopt(v, { quiet: true });
+      else {
+        saveRev(v.revision);
+        void push();
+      }
+    } else if (pending.current) {
+      void push(); // a change made while offline; if another device changed the timer since, theirs is kept
+    } else if (v.revision !== rev) {
+      if (v.state) adopt(v);
+      else {
+        saveRev(0);
+        if (underWay) void push();
+      }
+    }
+  }, [adopt, push]);
+
+  useEffect(() => {
+    if (!syncOn) {
+      setSyncOffline(false);
+      return;
+    }
+    void pull();
+    const tick = () => {
+      if (document.visibilityState === "visible") void pull();
+    };
+    const id = window.setInterval(tick, SYNC_EVERY_MS);
+    document.addEventListener("visibilitychange", tick);
+    window.addEventListener("focus", tick);
+    window.addEventListener("online", tick);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", tick);
+      window.removeEventListener("focus", tick);
+      window.removeEventListener("online", tick);
+    };
+  }, [syncOn, pull]);
+
   const finish = useCallback(() => {
     const cur = runRef.current;
     const t = Date.now();
     if (cur.status !== "running" || cur.endsAt === null || t < cur.endsAt - 25) return;
     apply(advance(cur, settingsRef.current, t, true, newKey), t - cur.endsAt < STALE_ALERT_MS);
-  }, [apply]);
+    void push();
+  }, [apply, push]);
 
   // The phase ends on a single timer set for its end time (not a counted interval), so it fires on time even
   // when the browser slows down timers in a background tab.
@@ -230,25 +418,54 @@ export function PomodoroProvider({ children }: { children: ReactNode }) {
       focusMode,
       setFocusMode,
       setSettings: (next) => {
+        const before = runRef.current;
+        const shared = sharedDiffers(settingsRef.current, next);
         saveSettings(next);
+        settingsRef.current = next;
         setSettingsState(next);
         commit(withSettings(runRef.current, next));
+        if (shared) void push({ action: "change the timer settings", before });
       },
       toggle: () => {
         primeAudio();
         const cur = runRef.current;
         commit(cur.status === "running" ? pause(cur, Date.now()) : start(cur, Date.now(), newKey));
+        void push({ action: cur.status === "running" ? "pause" : cur.status === "paused" ? "resume" : "start", before: cur });
       },
-      skip: () => apply(advance(runRef.current, settingsRef.current, Date.now(), false, newKey), false),
-      reset: () => apply(resetRun(runRef.current, settingsRef.current, Date.now()), false),
-      setCourse: (courseId) => commit({ ...runRef.current, courseId }),
+      skip: () => {
+        const before = runRef.current;
+        apply(advance(runRef.current, settingsRef.current, Date.now(), false, newKey), false);
+        void push({ action: "skip", before });
+      },
+      reset: () => {
+        const before = runRef.current;
+        apply(resetRun(runRef.current, settingsRef.current, Date.now()), false);
+        void push({ action: "reset", before });
+      },
+      setCourse: (courseId) => {
+        const before = runRef.current;
+        commit({ ...runRef.current, courseId });
+        void push({ action: "change the course", before });
+      },
       startFocus: (courseId) => {
+        const before = runRef.current;
         primeAudio();
         commit(focusOn(runRef.current, settingsRef.current, Date.now(), courseId, newKey));
         setFocusMode(true);
+        void push({ action: "start focus", before });
       },
+      syncOn,
+      setSyncOn: (on) => {
+        saveSyncOn(on);
+        saveRev(null); // turned on again later: joins as a new device
+        pending.current = false;
+        setSyncOnState(on);
+      },
+      syncOffline: syncOn && syncOffline,
+      notice: notice?.text ?? null,
+      dismissNotice: () => setNotice(null),
     }),
-    [settings, run, now, left, unsaved, focusMode, commit, apply],
+    [settings, run, now, left, unsaved, focusMode, commit, apply, push, syncOn, syncOffline, notice],
   );
 
   return (

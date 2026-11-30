@@ -1,4 +1,5 @@
-"""Pomodoro focus time (docs/06 → Focus). The timer runs in the browser; finished blocks are saved here."""
+"""Pomodoro focus time (docs/06 → Focus). The timer runs in the browser; finished blocks are saved here, and the
+timer's state is shared between the learner's devices (/focus-timer)."""
 
 from __future__ import annotations
 
@@ -17,8 +18,8 @@ from ..db import get_db
 from ..deps import Ctx, WriteCtx, commit_with_response, csrf_ctx, current_ctx, replay_if_seen, write_ctx
 from ..errors import ApiError
 from ..models import Course, FocusSession
-from ..schemas import FocusSessionIn, FocusSessionPatch
-from ..services import focus
+from ..schemas import FocusSessionIn, FocusSessionPatch, FocusTimerIn
+from ..services import focus, focus_timer
 from ..services.events import learning_event
 from ..services.ownership import owned
 
@@ -100,6 +101,25 @@ def save_focus_session(
 def focus_summary(ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
     """Focus time today, over the last seven days (by day and by course) and the latest blocks."""
     return focus.summary(db, ctx.user, clock.now())
+
+
+@router.get("/focus-timer")
+def get_focus_timer(ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """The timer as the learner's devices share it: its state (null before any device saved one), the change
+    number and the server's time in epoch milliseconds, so a device with a wrong clock can still follow."""
+    return focus_timer.view(focus_timer.get(db, ctx.user), clock.now())
+
+
+@router.put("/focus-timer")
+def put_focus_timer(
+    payload: FocusTimerIn, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """Save the timer after a change on this device. ``base_revision`` must be the change number this device last
+    saw; otherwise 409 ``timer_changed`` returns the saved timer in ``details.timer`` (the first change wins)."""
+    now = clock.now()
+    timer = focus_timer.save(db, ctx.user, payload.base_revision, payload.state, now)
+    db.commit()
+    return focus_timer.view(timer, now)
 
 
 @router.delete("/focus-sessions/{session_id}")

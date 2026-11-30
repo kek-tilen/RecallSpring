@@ -92,6 +92,19 @@ function Timer() {
           Reset
         </button>
       </div>
+      {p.notice && (
+        <p className="notice small focus-sync-note">
+          <span>{p.notice}</span>
+          <button type="button" className="btn small ghost" aria-label="Dismiss" onClick={p.dismissNotice}>
+            ✕
+          </button>
+        </p>
+      )}
+      {p.syncOffline && (
+        <p className="notice warn small focus-sync-note">
+          Not in sync right now: RecallSpring cannot be reached. The timer keeps running here.
+        </p>
+      )}
       <label className="field focus-course-field">
         <span className="small">Course</span>
         <select value={run.courseId ?? ""} onChange={(e) => p.setCourse(e.target.value || null)} aria-describedby="focus-course-hint">
@@ -387,6 +400,23 @@ function TimerSettings() {
   return (
     <div className="focus-more-body">
       <div className="stack">
+        <label className="focus-sync-switch">
+          <input
+            type="checkbox"
+            role="switch"
+            checked={p.syncOn}
+            onChange={(e) => p.setSyncOn(e.target.checked)}
+            aria-describedby="focus-sync-hint"
+          />
+          <span>
+            <b>Keep the timer in sync across your devices</b>
+            <span className="tiny muted" id="focus-sync-hint">
+              The running block and the lengths below are the same on every device where you are signed in. Turn it
+              off to run a separate timer on this device only.
+            </span>
+          </span>
+        </label>
+        <h3 className="focus-settings-h">{p.syncOn ? "On all your devices" : "On this device"}</h3>
         <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: 10 }}>
           <NumberField label="Focus (min)" value={s.focus} limits={LIMITS.focus} onChange={(n) => set({ focus: n })} />
           <NumberField label="Short break (min)" value={s.short} limits={LIMITS.short} onChange={(n) => set({ short: n })} />
@@ -410,6 +440,7 @@ function TimerSettings() {
           <input type="checkbox" checked={s.autoStart} onChange={(e) => set({ autoStart: e.target.checked })} />
           Start the next phase automatically
         </label>
+        {p.syncOn && <h3 className="focus-settings-h">On this device</h3>}
         <div className="row small" style={{ gap: 8 }}>
           <label className="row" style={{ gap: 8 }}>
             <input type="checkbox" checked={s.sound} onChange={(e) => set({ sound: e.target.checked })} />
@@ -435,7 +466,8 @@ function TimerSettings() {
           </p>
         )}
         <p className="tiny muted" style={{ margin: 0 }}>
-          These settings are saved on this device.
+          The chime, notifications, keeping the screen on, the clock face and the background are kept per device, so
+          the phone can look different from the computer.
         </p>
       </div>
     </div>

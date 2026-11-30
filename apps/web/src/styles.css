@@ -7356,6 +7356,53 @@ button.exams-label {
   width: 100%;
 }
 
+/* the timer in sync across devices (2026-11-30): one short line under the buttons */
+.focus-sync-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  max-width: 34em;
+  margin: 0 auto;
+  padding: 6px 8px 6px 14px;
+  text-align: center;
+}
+
+.focus-sync-note:not(:has(button)) {
+  padding: 8px 14px;
+}
+
+.focus-sync-switch {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  background: var(--surface-muted, var(--surface));
+  border: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.focus-sync-switch input {
+  margin-top: 3px;
+  flex: none;
+}
+
+.focus-sync-switch > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.focus-settings-h {
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  margin: 6px 0 0;
+}
+
 .focus-week-head {
   display: flex;
   justify-content: space-between;

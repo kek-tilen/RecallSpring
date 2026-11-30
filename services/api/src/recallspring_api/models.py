@@ -1382,6 +1382,23 @@ class FocusSession(Base):
     )
 
 
+class FocusTimer(Base):
+    """The Focus timer as the learner's devices share it (2026-11-30): one row per learner. ``state`` is the running
+    or paused phase, its end time in the server's epoch milliseconds, the block's ID, the course and the shared
+    lengths; ``revision`` goes up by one with every change, and a device must send the one it last saw (first
+    change wins). Not learner material: not exported, not audited per button press. Finished blocks are saved
+    as ``FocusSession`` rows, as before."""
+
+    __tablename__ = "focus_timers"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), primary_key=True)
+    state: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (CheckConstraint("revision >= 1", name="revision"),)
+
+
 # --------------------------------------------------------------------------- cheat sheets
 
 

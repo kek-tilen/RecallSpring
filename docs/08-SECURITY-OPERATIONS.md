@@ -98,6 +98,8 @@ migration. It installs no system software and makes no scheduled tasks.
 
 **Observability:** structured request ids, metrics for error/latency/queue, sanitized logs; never log submitted source content, complete answers, prompt bodies or OAuth tokens by default. Provide audit records of deletion and grade overrides.
 
+**Implemented: Focus timer in sync (2026-11-30).** One row per learner in `focus_timers` (migration 0052): the timer's state and a change number, owner session + CSRF for changes, bounded fields (lengths, times within 8 days before / 1 day after the server's clock, course dropped unless it is the learner's). A browser reads it at most every 30 s while its tab is visible and on coming back to the front; nothing is sent per second. It is not learner material: not exported and not audited per button press (saved focus blocks stay audited as before). Downgrading 0052 drops the table; each browser then keeps its own timer, as before.
+
 **Supply chain:** dependency lockfiles, container base image pinning, vulnerability scans, CI tests, backup/restore tests, no secrets in build args, non-root containers, migrations with rollback plan.
 
 ## Backups
