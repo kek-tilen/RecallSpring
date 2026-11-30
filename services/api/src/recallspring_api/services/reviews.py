@@ -16,6 +16,7 @@ from ..learning.scheduler import (
     Evidence,
     ExamDate,
     KnownFromCheck,
+    RestAfter,
     ReviewSchedule,
     exam_target,
     local_day_start,
@@ -30,6 +31,7 @@ from ..models import (
     Quiz,
     ReviewDeferral,
     ReviewState,
+    StudyTarget,
     User,
 )
 from . import quiz_filters, shadow
@@ -92,22 +94,40 @@ def _evidence_for_concept(
 
 def exam_dates(db: Session, concept_ids: list[uuid.UUID], today: date) -> dict[uuid.UUID, list[ExamDate]]:
     """Upcoming exams (status upcoming, today or later) whose scope holds each concept (ADR-014 exam layer)."""
+    return exam_context(db, concept_ids, today)[0]
+
+
+def exam_context(
+    db: Session, concept_ids: list[uuid.UUID], today: date
+) -> tuple[dict[uuid.UUID, list[ExamDate]], dict[uuid.UUID, RestAfter | None]]:
+    """Per concept: the upcoming exams whose scope holds it, and whether it rests (v4): every target holding it is
+    passed and was learnt only for that exam (the latest such exam is named). Cancelled targets do not count."""
     from .targets import live_targets, scope_concepts  # targets reaches this module through the planner
 
     out: dict[uuid.UUID, list[ExamDate]] = {cid: [] for cid in concept_ids}
+    holders: dict[uuid.UUID, list[StudyTarget]] = {cid: [] for cid in concept_ids}
     if not concept_ids:
-        return out
+        return out, {}
     course_of = dict(db.execute(select(Concept.id, Concept.course_id).where(Concept.id.in_(concept_ids))).all())
     for course_id in sorted(set(course_of.values()), key=str):
         for target in live_targets(db, course_id):
-            if target.status != "upcoming" or target.due_date < today:
+            if target.status == "cancelled":
                 continue
             scope = scope_concepts(db, target)
+            mine = [cid for cid, course in course_of.items() if course == course_id and cid in scope]
+            for concept_id in mine:
+                holders[concept_id].append(target)
+            if target.status != "upcoming" or target.due_date < today:
+                continue
             exam = ExamDate(target.name, target.due_date, target.goal, exam_target(target.goal, target.exam_retention))
-            for concept_id, course in course_of.items():
-                if course == course_id and concept_id in scope:
-                    out[concept_id].append(exam)
-    return out
+            for concept_id in mine:
+                out[concept_id].append(exam)
+    rests: dict[uuid.UUID, RestAfter | None] = {}
+    for concept_id, targets in holders.items():
+        only_exam = bool(targets) and all(t.status == "passed" and t.goal == "exam_only" for t in targets)
+        last = max(targets, key=lambda t: t.due_date) if only_exam else None
+        rests[concept_id] = RestAfter(last.name, last.due_date) if last is not None else None
+    return out, rests
 
 
 def recompute(
@@ -116,12 +136,12 @@ def recompute(
     tz = ZoneInfo(user.timezone)
     results: dict[uuid.UUID, ReviewSchedule | None] = {}
     db.flush()
-    exams = exam_dates(db, concept_ids, now.astimezone(tz).date())
+    exams, rests = exam_context(db, concept_ids, now.astimezone(tz).date())
     shadow_exams = shadow.exams_for(db, concept_ids)
     for concept_id in concept_ids:
         details: shadow.Details = {}
         events = _evidence_for_concept(db, user.id, concept_id, details)
-        schedule_ = schedule(events, tz, exams[concept_id])
+        schedule_ = schedule(events, tz, exams[concept_id], rests[concept_id])
         row = db.get(ReviewState, (user.id, concept_id))
         if schedule_ is None:
             if row is not None:

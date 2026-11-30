@@ -176,7 +176,7 @@ def test_every_replay_rebuilds_the_shadow_from_certain_first_answers(
     assert [(r.grade, r.evaluator_kind) for r in rows] == [(3, "human"), (3, "ai")]
     with new_session() as db:  # the ladder is unchanged by any of this: it keeps its own state
         state = db.get(ReviewState, (rows[0].user_id, rows[0].concept_id))
-        assert state is not None and state.policy_version == "rs-interval-v3"
+        assert state is not None and state.policy_version == "rs-interval-v4"
 
 
 def test_the_shadow_never_stops_a_grade(

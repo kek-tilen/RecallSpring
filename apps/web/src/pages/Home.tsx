@@ -1,11 +1,13 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { request } from "../api";
 import { assistantWords, useAssistant, type AssistantWords } from "../assistant";
 import { EventList } from "./History";
 import { StudyIn } from "../components/StudyIn";
 import { Upload } from "../components/Upload";
 import { WaitingForGrade } from "../components/WaitingForGrade";
-import { Async, Card, Empty, StudyChip } from "../components/ui";
+import { Async, Card, Empty, ErrorNote, StudyChip } from "../components/ui";
 import { longToday, nextDays, plural, shortDay } from "../format";
 import { useCourses, useDashboard, useDueCount, useFocusSummary, useSession } from "../queries";
 import { CourseDot, cc } from "../components/organise";
@@ -154,7 +156,9 @@ export function todaySentence(d: Dashboard): string {
   const exam = next ? `${next.target} in ${next.course_title} is ${inDays(next.days_left)}.` : "";
   const work =
     d.plan.items.length === 0
-      ? "Nothing is planned for today, so you're free to explore."
+      ? d.plan.exam_today?.length
+        ? "Nothing else is planned today."
+        : "Nothing is planned for today, so you're free to explore."
       : `Today's plan is about ${d.plan.planned_minutes} minutes.`;
   return exam ? `${exam} ${work}` : work;
 }
@@ -239,6 +243,122 @@ function TodayPlan({ items }: { items: PlanItem[] }) {
   );
 }
 
+/** "On track", "Tight", "At risk", or "Today" on the exam day itself (nothing of it is planned then). */
+function Status({ t }: { t: TargetCapacity }) {
+  if (t.days_left === 0) return <span className="chip solid">Today</span>;
+  return <span className={CAPACITY[t.status].tone}>{CAPACITY[t.status].label}</span>;
+}
+
+const RESTING_SEEN = "rs.resting.seen.";
+
+function seen(targetId: string): boolean {
+  try {
+    return localStorage.getItem(RESTING_SEEN + targetId) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The next exams first (2026-11-30): an exam today (nothing of it is planned), how a past date went, material learnt
+ * only for a passed exam (its reviews rest), and reviews of passed material that wait while an exam is at risk.
+ * Suggestions only: everything stays in Review and on the course pages.
+ */
+function ExamNotices({ d }: { d: Dashboard }) {
+  const qc = useQueryClient();
+  const [dismissed, setDismissed] = useState<string[]>([]);
+  const change = useMutation({
+    mutationFn: ({ id, body }: { id: string; body: Record<string, string> }) =>
+      request(`/targets/${id}`, { method: "PATCH", json: body }),
+    onSuccess: () => void qc.invalidateQueries(),
+  });
+  const dismiss = (id: string) => {
+    try {
+      localStorage.setItem(RESTING_SEEN + id, "1");
+    } catch {
+      /* storage blocked: shown again next time */
+    }
+    setDismissed((ids) => [...ids, id]);
+  };
+  const today = d.plan.exam_today ?? [];
+  const ask = d.plan.ask_outcome ?? [];
+  const resting = (d.plan.resting ?? []).filter((r) => !dismissed.includes(r.target_id) && !seen(r.target_id));
+  const waiting = d.plan.maintenance_waiting;
+  if (!today.length && !ask.length && !resting.length && !waiting) return null;
+  return (
+    <section className="home-notices" aria-label="Exams">
+      {today.map((e) => (
+        <p key={e.target_id} className="notice small">
+          <strong>
+            {e.target} in {e.course_title} is today.
+          </strong>{" "}
+          Nothing of it is planned today.
+          {e.warm_up.length > 0 && (
+            <>
+              {" "}
+              If you want a short look before you go, the weakest:{" "}
+              {e.warm_up.map((w, i) => (
+                <span key={w.concept_id}>
+                  {i > 0 && ", "}
+                  <Link to={`/concepts/${w.concept_id}`}>{w.term}</Link>
+                </span>
+              ))}
+              .
+            </>
+          )}
+        </p>
+      ))}
+      {ask.map((a) => (
+        <div key={a.target_id} className="notice small">
+          How did <strong>{a.target}</strong> in {a.course_title} go?
+          <div className="home-notice-actions">
+            <button type="button" className="btn small" disabled={change.isPending} onClick={() => change.mutate({ id: a.target_id, body: { status: "passed" } })}>
+              Passed
+            </button>
+            <button type="button" className="btn small" disabled={change.isPending} onClick={() => change.mutate({ id: a.target_id, body: { status: "failed" } })}>
+              Not passed
+            </button>
+            <Link to={`/courses/${a.course_id}?tab=targets`} className="btn small">
+              The date moved
+            </Link>
+          </div>
+        </div>
+      ))}
+      {resting.map((r) => (
+        <div key={r.target_id} className="notice small">
+          <strong>
+            {r.course_title} · {r.target} passed.
+          </strong>{" "}
+          You learnt it only for this exam, so the reviews of its {plural(r.concepts, "concept")} stop here. Your notes, answers and
+          grades stay.
+          <div className="home-notice-actions">
+            <button
+              type="button"
+              className="btn small"
+              disabled={change.isPending}
+              onClick={() => change.mutate({ id: r.target_id, body: { goal: "long_term" } }, { onSuccess: () => dismiss(r.target_id) })}
+            >
+              Keep it in memory instead
+            </button>
+            <button type="button" className="btn small" onClick={() => dismiss(r.target_id)}>
+              OK
+            </button>
+          </div>
+        </div>
+      ))}
+      {waiting && (
+        <p className="home-quiet small">
+          {waiting.status === "at_risk"
+            ? `Reviews of passed exams wait while an exam is at risk (${waiting.count} due).`
+            : `Fewer reviews of passed exams while an exam is tight (${waiting.count} wait).`}{" "}
+          They stay in <Link to="/review">Review</Link> whenever you want them.
+        </p>
+      )}
+      {change.error && <ErrorNote error={change.error} />}
+    </section>
+  );
+}
+
 const WEEKDAY = new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: "UTC" });
 
 /**
@@ -304,7 +424,7 @@ function WeekPanel({ d, focus }: { d: Dashboard; focus: FocusSummary | undefined
                     <span className="muted small home-exam-course">{t.course_title}</span>
                   </Link>
                 </span>
-                <span className={CAPACITY[t.status].tone}>{CAPACITY[t.status].label}</span>
+                <Status t={t} />
               </li>
             ))}
           </ul>
@@ -448,7 +568,7 @@ function ExamsCard({ targets }: { targets: TargetCapacity[] }) {
                 <Link to={`/courses/${t.course_id}?tab=targets`} style={{ fontWeight: 600 }}>
                   {t.course_title}
                 </Link>
-                <span className={CAPACITY[t.status].tone}>{CAPACITY[t.status].label}</span>
+                <Status t={t} />
               </div>
               <div className="small muted">
                 {t.target} · {when(t)} · {plural(t.concepts_in_scope, "concept")}
@@ -553,6 +673,7 @@ export function HomePage() {
                   {started && next && <NextStep item={next} a={a} />}
                   {started && <WaitingForGrade />}
                   {started && <TodayPlan items={d.plan.items.slice(0, 5)} />}
+                  {started && <ExamNotices d={d} />}
                 </header>
                 {started && <WeekPanel d={d} focus={focus.data} />}
               </div>

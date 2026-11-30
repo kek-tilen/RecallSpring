@@ -1,4 +1,4 @@
-"""Deterministic review scheduler, policy ``rs-interval-v3`` (docs/05-LEARNING-ENGINE.md, ADR-003, ADR-014).
+"""Deterministic review scheduler, policy ``rs-interval-v4`` (docs/05-LEARNING-ENGINE.md, ADR-003, ADR-014).
 
 Pure functions only: no database, no clock, no model calls. The review state of a concept is always the
 result of replaying its evidence (effective assessments of attempts) and explicit deferrals in order, so
@@ -32,6 +32,13 @@ Rules
   - Relearning: a concept whose last certain grade is 2 or lower, answered at most 7 days before an exam, is due
     again the next day (never on the exam day itself, never later than the ladder's date).
   - A deferral after the last answer wins over both: it is the learner's explicit choice.
+* v4 (2026-11-30, ADR-014 amendment):
+  - The exam day stays free: a review that would fall on the day of an upcoming exam whose scope holds the concept
+    moves to the day before (``exam_eve``) when that is after the last review, otherwise to the day after the exam
+    (``after_exam``: the answer the day before was the last review before it, also when it was early).
+  - Resting: when every target that holds the concept is passed and was learnt only for that exam (goal
+    ``exam_only``) and no other target holds it, its reviews rest (``resting``, due far in the future) until the
+    learner keeps it in memory (goal long term) or a later target covers it again. A deferral does not change that.
 """
 
 from __future__ import annotations
@@ -43,7 +50,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-POLICY_VERSION = "rs-interval-v3"
+POLICY_VERSION = "rs-interval-v4"
 INTERVALS: tuple[int, ...] = (1, 3, 7, 14, 30, 60, 120)
 MAX_STEP = len(INTERVALS) - 1
 CHECK_KNOWN_STEP = 3  # the next success moves on to 30 days
@@ -54,7 +61,9 @@ BEFORE_EXAM = {"regular": 0.90, "extra_review": 0.95, "intense": 0.97}
 RELEARN_DAYS = 7  # weak concepts answered this close to an exam come back the next day
 EARLY_TAIL_DAYS = 3  # a review brought forward to E-1 may be offered from E-3 when E-1 is full (planner)
 FSRS6_W20 = 0.1542  # FSRS-6 default decay; R(t, S) = (1 + F * t / S) ** -w20, R(S, S) = 0.90
-OVERLAY_CODES = ("exam_cap", "relearn")
+OVERLAY_CODES = ("exam_cap", "relearn", "exam_eve", "after_exam")
+# Resting reviews (v4) are never due; the date only keeps them out of every "due" query.
+REST_DUE_AT = datetime(2999, 12, 31, tzinfo=UTC)
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 Status = Literal["final", "provisional", "ungraded"]
@@ -147,6 +156,14 @@ class ExamDate:
     day: date  # the exam's local date
     goal: str  # exam_only | long_term
     target: float  # recall target for the exam morning, T
+
+
+@dataclass(frozen=True)
+class RestAfter:
+    """A passed exam the concept was learnt only for (goal exam_only), with no other target holding it (v4)."""
+
+    name: str
+    day: date
 
 
 def exam_target(goal: str, retention: float | None) -> float:
@@ -428,14 +445,71 @@ def apply_exam_layer(
                 exam,
                 tz,
             )
-    return state
+    return _exam_day_free(state, ahead, last_day, policy_day, tz)
+
+
+def _exam_day_free(
+    state: ReviewSchedule, ahead: list[ExamDate], last_day: date, policy_day: date, tz: ZoneInfo
+) -> ReviewSchedule:
+    """v4: no review on the day of an exam that holds the concept: the day before when that is still ahead of the
+    last review, otherwise the day after the exam."""
+    exam = next((e for e in ahead if e.day == policy_day), None)
+    if exam is None:
+        return state
+    eve = exam.day - timedelta(days=1)
+    if eve > last_day:
+        return _moved(
+            state,
+            eve,
+            "exam_eve",
+            f"Last review before {exam.name} on {day_label(exam.day)}: the day before, so the exam day stays free.",
+            exam,
+            tz,
+        )
+    after = exam.day + timedelta(days=1)
+    return _moved(
+        state,
+        after,
+        "after_exam",
+        f"Reviewed the day before {exam.name}; the exam day stays free, so the next review is on {day_label(after)}.",
+        exam,
+        tz,
+    )
+
+
+def rest(state: ReviewSchedule | None, after: RestAfter | None) -> ReviewSchedule | None:
+    """v4: reviews of material learnt only for a passed exam rest (not due) until the learner keeps it in memory."""
+    if state is None or after is None:
+        return state
+    return replace(
+        state,
+        due_at=REST_DUE_AT,
+        reason=DueReason(
+            "resting",
+            f"Learnt only for {after.name} on {day_label(after.day)}, which you passed: not reviewed unless you keep "
+            "it in memory.",
+            None,
+            state.reason.grade,
+            state.reason.attempt_id,
+            state.reason.evidence_code or state.reason.code,
+            policy_due_at=state.due_at,
+            exam=after.name,
+            exam_date=after.day,
+        ),
+    )
 
 
 def schedule(
-    events: Iterable[Evidence | KnownFromCheck | Deferral], tz: ZoneInfo, exams: Iterable[ExamDate] = ()
+    events: Iterable[Evidence | KnownFromCheck | Deferral],
+    tz: ZoneInfo,
+    exams: Iterable[ExamDate] = (),
+    rest_after: RestAfter | None = None,
 ) -> ReviewSchedule | None:
-    """The ladder's replay with the v3 exam layer on top."""
+    """The ladder's replay with the exam layer on top; resting (v4) when the concept was learnt only for a passed
+    exam and no other target holds it."""
     state, answered = _replay(events, tz)
+    if rest_after is not None:
+        return rest(state, rest_after)
     return apply_exam_layer(state, exams, tz, answered)
 
 

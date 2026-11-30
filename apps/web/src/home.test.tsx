@@ -210,3 +210,49 @@ describe("Today (UI direction, 2026-11-27)", () => {
     expect(await screen.findByText(/Which assistant do you study with/)).toBeTruthy();
   });
 });
+
+describe("the next exams first (2026-11-30)", () => {
+  it("names today's exam, asks how a past one went, offers to keep resting material and says what waits", async () => {
+    const d = dashboard({
+      targets: [{ ...TARGET, days_left: 0, status: "at_risk" }],
+      exam_today: [{ target_id: "t1", target: "1st midterm", course_id: "k1", course_title: "Computer Architecture", warm_up: [{ concept_id: "c9", term: "Cache lines" }] }],
+      ask_outcome: [{ target_id: "t0", target: "Quiz 1", course_id: "k2", course_title: "Statistics", due_date: "2026-11-20" }],
+      resting: [{ target_id: "t5", target: "1st midterm", course_id: "k3", course_title: "Networks", concepts: 21 }],
+      maintenance_waiting: { count: 16, status: "at_risk" },
+    });
+    renderHome(d);
+    const notices = await screen.findByRole("region", { name: "Exams" });
+    expect(notices.textContent).toContain("1st midterm in Computer Architecture is today. Nothing of it is planned today.");
+    expect(within(notices).getByRole("link", { name: "Cache lines" }).getAttribute("href")).toBe("/concepts/c9");
+    expect(notices.textContent).toContain("How did Quiz 1 in Statistics go?");
+    expect(within(notices).getByRole("link", { name: "The date moved" }).getAttribute("href")).toBe("/courses/k2?tab=targets");
+    expect(notices.textContent).toContain("the reviews of its 21 concepts stop here");
+    expect(notices.textContent).toContain("Reviews of passed exams wait while an exam is at risk (16 due). They stay in Review whenever you want them.");
+    expect(within(notices).queryByRole("button", { name: /Add 2/ })).toBeNull(); // no call to action (2026-11-30)
+    expect(screen.getAllByText("Today").length).toBeGreaterThan(0); // the exam day's chip instead of At risk
+
+    const calls = vi.mocked(fetch).mock.calls;
+    fireEvent.click(within(notices).getByRole("button", { name: "Passed" }));
+    await waitFor(() => expect(calls.some(([u, o]) => String(u).includes("/targets/t0") && (o as RequestInit)?.method === "PATCH")).toBe(true));
+    const passed = calls.find(([u]) => String(u).includes("/targets/t0"))!;
+    expect(JSON.parse(String((passed[1] as RequestInit).body))).toEqual({ status: "passed" });
+
+    fireEvent.click(within(notices).getByRole("button", { name: "Keep it in memory instead" }));
+    await waitFor(() => expect(calls.some(([u]) => String(u).includes("/targets/t5"))).toBe(true));
+    const kept = calls.find(([u]) => String(u).includes("/targets/t5"))!;
+    expect(JSON.parse(String((kept[1] as RequestInit).body))).toEqual({ goal: "long_term" });
+  });
+
+  it("OK hides the resting notice on this device", async () => {
+    renderHome(dashboard({ resting: [{ target_id: "t5", target: "1st midterm", course_id: "k3", course_title: "Networks", concepts: 2 }] }));
+    const notices = await screen.findByRole("region", { name: "Exams" });
+    fireEvent.click(within(notices).getByRole("button", { name: "OK" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Exams" })).toBeNull());
+    expect(localStorage.getItem("rs.resting.seen.t5")).toBe("1");
+  });
+
+  it("on the exam day with nothing else planned, says so", () => {
+    const d = dashboard({ items: [], targets: [{ ...TARGET, days_left: 0 }], exam_today: [{ target_id: "t1", target: "1st midterm", course_id: "k1", course_title: "Computer Architecture", warm_up: [] }] });
+    expect(todaySentence(d)).toBe("1st midterm in Computer Architecture is today. Nothing else is planned today.");
+  });
+});

@@ -5144,6 +5144,21 @@ details.c2c-version > summary {
 .home-quiet {
   color: var(--muted);
 }
+/* 2026-11-30: exam today, how a past date went, resting material, waiting reviews. */
+.home-notices {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+}
+.home-notices p {
+  margin: 0;
+}
+.home-notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
 .home-next {
   display: grid;
   gap: 8px;

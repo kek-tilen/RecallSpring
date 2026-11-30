@@ -31,6 +31,17 @@ Without interests and without a focus the plan is the same as ``plan-v1``.
   ``left_out`` (shown in "Why this plan"), never dropped silently.
 - Two and three days before an exam, when the day before it would not fit, reviews brought forward to that day are
   offered a day or two earlier, the most stable first, only when the earlier review does not bring them back.
+
+2026-11-30 (ADR-014 amendment), the next exams first:
+
+- Maintenance (reviews of passed targets' material) has at most two places of its own and never takes the places of
+  the active targets' work. While an exam is at risk it waits; while one is tight it gets half its share and one
+  place. ``maintenance_waiting`` says how many wait; they stay in Review.
+- The exam day is for the exam: nothing of that exam is planned; ``exam_today`` names it with up to three of its
+  weakest concepts for an optional look before it. The day after, ``ask_outcome`` asks how it went (passed, not
+  passed or moved) for every target whose date is past and still marked upcoming.
+- Material learnt only for a passed exam rests (scheduler v4); ``resting`` names such targets for two weeks after
+  they were marked passed, so the learner can keep the material in memory instead.
 """
 
 from __future__ import annotations
@@ -65,6 +76,8 @@ MAX_INTEREST_ITEMS = 3
 # Reviews of passed targets' material: their own few places, within the maintenance share of the day; they never
 # take the places of the active targets' work (2026-11-30).
 MAX_MAINTENANCE_ITEMS = 2
+RESTING_NOTICE_DAYS = 14  # how long Today offers "Keep it in memory instead" after an exam-only target passed
+WEAKEST_FIRST = {"emerging": 0, "developing": 1, "reliable": 2}
 BASE_MINUTES = {"Review due": 4, "Maintain": 3, "Relearn": 10, "Strengthen": 6, "Learn next": 12, "Practice": 6}
 # ADR-014: how deep a review goes, and its estimate before the learner's own pace is known (services/pace.py).
 DEPTH_MINUTES = pace.DEFAULT_MINUTES
@@ -142,12 +155,23 @@ class _CourseScope:
         passed = [t for t in targets if t.status == "passed"]
         self.passed_names = [t.name for t in passed]
         self.passed_scope: set[uuid.UUID] = set()
+        self.passed_concepts: dict[uuid.UUID, set[uuid.UUID]] = {}
         for t in passed:
-            self.passed_scope |= scope_concepts(db, t)
+            self.passed_concepts[t.id] = scope_concepts(db, t)
+            self.passed_scope |= self.passed_concepts[t.id]
         if self.active_scope is not None:
             self.passed_scope -= self.active_scope
         self.weights: dict[str, float] = concept_weights(latest_profile(db, self.active.id) if self.active else None)
         self.days_left = (self.active.due_date - today).days if self.active else None
+        # The exam day is for the exam (2026-11-30): nothing of it is planned.
+        self.exam_today = self.days_left == 0
+        # Dates that are past and still marked upcoming: Today asks how they went.
+        self.unanswered = [t for t in targets if t.status == "upcoming" and t.due_date < today]
+        self.resting_targets = [
+            t
+            for t in passed
+            if t.goal == "exam_only" and t.updated_at.date() >= today - timedelta(days=RESTING_NOTICE_DAYS)
+        ]
 
 
 def today_plan(
@@ -193,6 +217,7 @@ def today_plan(
     checks = check_first.results(db, user.id, [c.id for c in concepts if status_map[c.id] == "not_studied"])
     main: list[dict[str, Any]] = []
     maintenance: list[tuple[datetime, dict[str, Any]]] = []
+    warm_up: dict[uuid.UUID, list[tuple[tuple[int, int, str], Concept]]] = {}
     for concept in concepts:
         sc = scopes[concept.course_id]
         state = states.get(concept.id)
@@ -221,6 +246,12 @@ def today_plan(
                 main.append(_scored(0.5, 1.0, "Review due", concept, courses, why, band, diff, None))
             continue
 
+        if sc.exam_today and courses[concept.course_id].kind == "course":
+            if state is not None and band in WEAKEST_FIRST:
+                grade = state.due_reason.get("grade")
+                key = (WEAKEST_FIRST[band], grade if isinstance(grade, int) else 9, concept.term)
+                warm_up.setdefault(concept.course_id, []).append((key, concept))
+            continue
         context = f" Counts for {target_name} in {sc.days_left} days." if target_name else ""
         if courses[concept.course_id].kind == "interest":
             context = " Personal interest: no deadline, at your own pace."
@@ -325,7 +356,9 @@ def today_plan(
         if sc.active is not None
     ]
     # Exams that are not on track (only university courses count; a focused course is the learner's choice).
-    behind = [c for c in capacities if c["status"] != "ok" and courses[c["course_id"]].kind == "course"]
+    behind = [
+        c for c in capacities if c["status"] != "ok" and courses[c["course_id"]].kind == "course" and c["days_left"] > 0
+    ]
     concept_by_id = {c.id: c for c in concepts}
     planned_concepts = {i["concept_id"] for i in main}
     for sc in scopes.values():
@@ -334,7 +367,7 @@ def today_plan(
                 db, user, courses, sc, states, concept_by_id, now, tz, course_count, interest_share, minutes_of
             )
             main.extend(i for i in early if i["concept_id"] not in planned_concepts)
-    pressed = {(c["course_id"], c["target"]): c["status"] for c in capacities if c["status"] != "ok"}
+    pressed = {(c["course_id"], c["target"]): c["status"] for c in behind}
     for item in main:
         status = pressed.get((item["course_id"], item["target"]))
         if status and item.get("depth") == "standard" and item["band"] == "reliable":
@@ -343,12 +376,16 @@ def today_plan(
 
     ranked = sorted(main, key=lambda i: (-round(i["_score"], 6), i.get("_order", ()), i["term"]))
     plan = _Fill(available)
-    maintenance_budget = round(available * user.maintenance_percent / 100)
-    for _, item in sorted(maintenance, key=lambda m: m[0])[:MAX_MAINTENANCE_ITEMS]:
+    # While an exam is at risk maintenance waits; while one is tight it gets half its share and one place.
+    pressure = "at_risk" if any(c["status"] == "at_risk" for c in behind) else ("tight" if behind else None)
+    maintenance_budget = round(available * user.maintenance_percent / 100 / (2 if pressure == "tight" else 1))
+    places = {"at_risk": 0, "tight": 1}.get(pressure or "", MAX_MAINTENANCE_ITEMS)
+    for _, item in sorted(maintenance, key=lambda m: m[0])[:places]:
         if plan.maint_used and plan.maint_used + item["estimated_minutes"] > maintenance_budget:
             break
         plan.add(item)
         plan.maint_used += item["estimated_minutes"]
+    waiting = len(maintenance) - len(plan.items)
 
     def kind_of(item: dict[str, Any]) -> str:
         return "course" if not overview else courses[item["course_id"]].kind
@@ -411,7 +448,64 @@ def today_plan(
         "left_out": left_out,
         # Minutes per review depth, from the learner's timed answers once there are enough (ADR-014 §3).
         "estimates": estimates,
+        "maintenance_waiting": {"count": waiting, "status": pressure} if pressure and waiting > 0 else None,
+        "exam_today": [
+            {
+                "target_id": sc.active.id,
+                "target": sc.active.name,
+                "course_id": cid,
+                "course_title": courses[cid].title,
+                "warm_up": [
+                    {"concept_id": c.id, "term": c.term}
+                    for _, c in sorted(warm_up.get(cid, []), key=lambda w: w[0])[:3]
+                ],
+            }
+            for cid, sc in scopes.items()
+            if sc.exam_today and sc.active is not None and courses[cid].kind == "course"
+        ],
+        "ask_outcome": [
+            {
+                "target_id": t.id,
+                "target": t.name,
+                "course_id": cid,
+                "course_title": courses[cid].title,
+                "due_date": t.due_date.isoformat(),
+            }
+            for cid, sc in scopes.items()
+            for t in sc.unanswered
+            if courses[cid].status == "active"
+        ],
+        "resting": _resting(scopes, courses, states),
     }
+
+
+def _resting(
+    scopes: dict[uuid.UUID, _CourseScope], courses: dict[Any, Course], states: dict[uuid.UUID, ReviewState]
+) -> list[dict[str, Any]]:
+    """Exam-only targets passed in the last two weeks whose material now rests (scheduler v4)."""
+    out: list[dict[str, Any]] = []
+    for cid, sc in scopes.items():
+        for t in sc.resting_targets:
+            scope = sc.passed_concepts.get(t.id, set())
+            count = sum(
+                1
+                for s in states.values()
+                if s.concept_id in scope
+                and s.due_reason.get("code") == "resting"
+                and s.due_reason.get("exam") == t.name
+                and s.due_reason.get("exam_date") == t.due_date.isoformat()
+            )
+            if count:
+                out.append(
+                    {
+                        "target_id": t.id,
+                        "target": t.name,
+                        "course_id": cid,
+                        "course_title": courses[cid].title,
+                        "concepts": count,
+                    }
+                )
+    return out
 
 
 def _weak(state: ReviewState) -> bool:
@@ -677,7 +771,9 @@ def _capacity(
     )
     if focus_end is not None and focus is not None and days_list and days_list[0] <= focus_end:
         message += f" Days of your focus on {focus.title} (until {focus_end.isoformat()}) are not counted."
-    if not sc.active_scope:
+    if sc.days_left == 0:
+        message = f"{sc.active.name} is today. Nothing of it is planned today."
+    elif not sc.active_scope:
         message = f"No concepts are in the scope of {sc.active.name} yet: import the material and create concepts."
     elif status == "at_risk":
         message += f" Not enough time: about {round((remaining - usable) / max(1, days))} more min/day would be needed."

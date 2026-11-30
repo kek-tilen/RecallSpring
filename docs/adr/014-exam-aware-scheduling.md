@@ -323,6 +323,29 @@ and with the owner's approval for the owner's instance.
 - Grades without their confidence and rationale could not be replayed into a new policy. They are already stored,
   and that stays a hard requirement.
 
+## Amendment (2026-11-30): the next exams first
+
+Found in use: a dozen due reviews of a kolokvij passed that morning filled the plan's six places, so three exams two
+to four days away (all at risk) got nothing, and reviews of that kolokvij had fallen due at midnight of its own day.
+
+- **Maintenance has its own places.** Reviews of passed targets' material get at most two places, within the
+  maintenance share; the active targets always get their six. While an exam is at risk maintenance waits, while one
+  is tight it gets half its share and one place. Today says in one quiet line how many wait; they stay in Review
+  (no "add them anyway" button: Review already offers them, and a number on a button would read as advice).
+- **The exam day stays free (`rs-interval-v4`).** A review that would fall on the day of an upcoming exam holding the
+  concept moves to the day before (`exam_eve`) when that is after the last review, otherwise to the day after the
+  exam (`after_exam`). This is the only case in which the layer moves a review later, by one day; the answer the day
+  before counts as the last review before the exam, also when it was early. On the exam day the plan has nothing of
+  that exam and names up to three of its weakest concepts for an optional look.
+- **"Only for this exam" ends with the exam.** When every target holding a concept is passed and was learnt only for
+  that exam, its reviews rest (`resting`, never due; the ladder's date is kept beside it). Today offers "Keep it in
+  memory instead" for two weeks after the target is marked passed (the goal becomes long term and the reviews come
+  back); a later target that covers the concept brings it back too. A failed target keeps everything for the retake.
+- **How did it go?** The day after a date that is still marked upcoming, Today asks: passed, not passed, or the date
+  moved.
+
+`recallspring recompute-reviews` applies v4 to existing review states once after the update.
+
 ## Key sources
 
 - FSRS: [The Algorithm](https://github.com/open-spaced-repetition/awesome-fsrs/wiki/The-Algorithm),

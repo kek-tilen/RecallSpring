@@ -1,4 +1,4 @@
-"""Exam layer of rs-interval-v3 (ADR-014): reviews brought forward before an exam, weak concepts the next day,
+"""Exam layer of rs-interval-v4 (ADR-014): reviews brought forward before an exam, weak concepts the next day,
 never a longer interval, and dates that follow the study target."""
 
 from __future__ import annotations
@@ -14,9 +14,11 @@ from sqlalchemy import select
 from recallspring_api import cli
 from recallspring_api.db import new_session
 from recallspring_api.learning.scheduler import (
+    REST_DUE_AT,
     Deferral,
     Evidence,
     ExamDate,
+    RestAfter,
     apply_exam_layer,
     before_exam_choice,
     exam_fraction,
@@ -66,7 +68,7 @@ def test_a_review_that_would_fall_after_the_exam_moves_to_the_day_before_it() ->
     assert capped.reason.message == "Last review before 1. kolokvij on 29 Nov; brought forward from 30 Nov."
     reason = capped.reason.as_dict()
     assert (reason["code"], reason["exam_date"], reason["exam_target"]) == ("exam_cap", "2026-11-29", 0.95)
-    assert reason["policy_version"] == "rs-interval-v3"
+    assert reason["policy_version"] == "rs-interval-v4"
 
     long_term = schedule(events, TZ, [exam(10, "long_term")])
     assert long_term == ladder  # 6 days is less than one interval of 7: recall stays above 0.90
@@ -97,8 +99,10 @@ def test_a_weak_concept_close_to_the_exam_comes_back_the_next_day() -> None:
 
     far = schedule(events, TZ, [exam(13)])  # 8 days before: not yet
     assert far is not None and far.reason.code != "relearn"
-    eve = schedule([*events, ev(9, 2)], TZ, [exam(10)])  # on the day before: never on the exam day itself
-    assert eve is not None and eve.reason.code == "partial" and local_day(eve.due_at) < DAY0 + timedelta(days=11)
+    # Partial on the day before: the ladder says the exam day itself, which stays free (v4): the day after.
+    eve = schedule([*events, ev(9, 2)], TZ, [exam(10)])
+    assert eve is not None and eve.reason.code == "after_exam" and eve.reason.evidence_code == "partial"
+    assert local_day(eve.due_at) == DAY0 + timedelta(days=11)
 
 
 def test_uncertain_evidence_does_not_make_a_concept_weak() -> None:
@@ -114,7 +118,8 @@ def test_a_deferral_after_the_last_answer_wins() -> None:
     assert local_day(state.due_at) == DAY0 + timedelta(days=14)
 
 
-def test_the_layer_never_lengthens_an_interval() -> None:
+def test_the_layer_never_lengthens_an_interval_beyond_the_exam_day() -> None:
+    """Only the exam day itself may move a review one day later (v4: the day after the exam)."""
     rng = random.Random(14)
     for _ in range(300):
         day, events = 0, []
@@ -129,13 +134,48 @@ def test_the_layer_never_lengthens_an_interval() -> None:
         ladder = replay(events, TZ)
         layered = schedule(events, TZ, exams)
         assert ladder is not None and layered is not None
-        assert apply_exam_layer(ladder, exams, TZ).due_at <= ladder.due_at  # also without the earlier state
-        assert layered.due_at <= ladder.due_at
+        one_day = timedelta(days=1)
+        alone = apply_exam_layer(ladder, exams, TZ)  # also without the earlier state
+        assert alone is not None
+        for state in (alone, layered):
+            assert state.due_at <= ladder.due_at or (
+                state.reason.code == "after_exam" and state.due_at - ladder.due_at <= one_day + timedelta(hours=1)
+            )
         assert (layered.step, layered.consecutive_successes, layered.lapse_count) == (
             ladder.step,
             ladder.consecutive_successes,
             ladder.lapse_count,
         )
+
+
+def test_the_exam_day_stays_free() -> None:
+    """v4 (2026-11-30): a review never falls on the day of an exam that holds the concept."""
+    events = [ev(0, 3), ev(1, 3), ev(4, 3), ev(9, 1)]  # Fragile the day before the exam: the ladder says the exam day
+    assert local_day(replay(events, TZ).due_at) == DAY0 + timedelta(days=10)  # type: ignore[union-attr]
+    after = schedule(events, TZ, [exam(10)])
+    assert after is not None and after.reason.code == "after_exam" and after.reason.evidence_code == "lapse"
+    assert local_day(after.due_at) == DAY0 + timedelta(days=11)
+    assert after.reason.message == (
+        "Reviewed the day before 1. kolokvij; the exam day stays free, so the next review is on 30 Nov."
+    )
+
+    # The ladder lands on the exam day with a free day before it (long term, not capped): the day before instead.
+    events = [ev(0, 3), ev(1, 3)]  # step 1: the ladder's next review is day 4, the exam is on day 4
+    eve = schedule(events, TZ, [exam(4, "long_term")])
+    assert eve is not None and eve.reason.code == "exam_eve" and local_day(eve.due_at) == DAY0 + timedelta(days=3)
+    assert eve.step == 1 and eve.reason.policy_due_at == replay(events, TZ).due_at  # type: ignore[union-attr]
+
+
+def test_material_learnt_only_for_a_passed_exam_rests() -> None:
+    """v4: resting reviews are never due and keep the ladder's date beside them; nothing else changes."""
+    events = [ev(0, 3), ev(1, 2)]
+    ladder = replay(events, TZ)
+    state = schedule(events, TZ, [], RestAfter("1. kolokvij", DAY0 + timedelta(days=3)))
+    assert ladder is not None and state is not None
+    assert state.due_at == REST_DUE_AT and state.reason.code == "resting" and state.reason.evidence_code == "partial"
+    assert state.reason.policy_due_at == ladder.due_at and (state.step, state.lapse_count) == (ladder.step, 0)
+    assert "which you passed" in state.reason.message
+    assert schedule([], TZ, [], RestAfter("1. kolokvij", DAY0)) is None
 
 
 def test_the_learners_choice_sets_the_exam_target() -> None:
@@ -436,11 +476,11 @@ def test_recompute_reviews_replays_states_of_an_older_policy(
 
     assert cli.main(["recompute-reviews"]) == 0
     out = capsys.readouterr().out
-    assert "Replayed 2 review state(s) with rs-interval-v3; 1 got a new date or reason." in out
+    assert "Replayed 2 review state(s) with rs-interval-v4; 1 got a new date or reason." in out
     assert "1 had no evidence left under the current rules" in out and "answers and grades are kept" in out
     assert _reason(owner_api, ids["concept_id"])["code"] == "exam_cap"
     with new_session() as db:
         event = db.scalars(select(AuditEvent).where(AuditEvent.action == "reviews.recomputed")).one()
-        assert event.details["policy_version"] == "rs-interval-v3"
+        assert event.details["policy_version"] == "rs-interval-v4"
         assert (event.details["changed"], event.details["removed"]) == (1, 1)
         assert db.get(ReviewState, (row.user_id, uuid.UUID(other["id"]))) is None

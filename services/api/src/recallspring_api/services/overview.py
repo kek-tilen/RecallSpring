@@ -64,6 +64,7 @@ def _review(state: ReviewState | None, now: datetime) -> dict[str, Any] | None:
     return {
         "due_at": state.due_at.isoformat(),
         "is_due": state.due_at <= now,
+        "resting": state.due_reason.get("code") == "resting",
         "step": state.step,
         "reason": state.due_reason.get("message"),
         "evidence_count": state.evidence_count,

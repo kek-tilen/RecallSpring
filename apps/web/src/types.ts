@@ -91,6 +91,8 @@ export interface CourseSummary extends CourseInfo {
 export interface ReviewInfo {
   due_at: string;
   is_due: boolean;
+  /** Learnt only for a passed exam: not reviewed unless kept in memory (2026-11-30). */
+  resting?: boolean;
   step: number;
   reason: string | null;
   evidence_count: number;
@@ -611,6 +613,14 @@ export interface Plan {
   focus: { course_id: string; course_title: string; kind: CourseKind; until: string; message: string } | null;
   /** ADR-014: work for the days before an exam that did not fit today; it stays due. */
   left_out?: { concept_id: string; term: string; course_id: string; target: string | null; category: string }[];
+  /** 2026-11-30: reviews of passed material that wait while an exam is at risk or tight; they stay in Review. */
+  maintenance_waiting?: { count: number; status: "at_risk" | "tight" } | null;
+  /** An exam today: nothing of it is planned; up to three of its weakest concepts for an optional look. */
+  exam_today?: { target_id: string; target: string; course_id: string; course_title: string; warm_up: { concept_id: string; term: string }[] }[];
+  /** Dates that are past and still marked upcoming: how did it go? */
+  ask_outcome?: { target_id: string; target: string; course_id: string; course_title: string; due_date: string }[];
+  /** Exam-only targets passed in the last two weeks whose material now rests. */
+  resting?: { target_id: string; target: string; course_id: string; course_title: string; concepts: number }[];
 }
 
 export interface AttentionItem {

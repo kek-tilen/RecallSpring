@@ -161,6 +161,70 @@ def test_maintenance_never_takes_the_places_of_the_next_exam(
     assert [i["category"] for i in items].count("Maintain") == 2 and items[-1]["category"] == "Maintain"
 
 
+def test_maintenance_waits_while_an_exam_is_at_risk(owner_api: Api, conn: ConnectorApi, frozen: FrozenClock) -> None:
+    """2026-11-30: while an exam is at risk, reviews of passed material wait (they stay in Review)."""
+    passed, ids = course_with_concepts(owner_api, conn, ["Old A", "Old B", "Old C"])
+    k1 = target(conn, passed, "1. kolokvij", "2026-11-18", [])
+    conn.post(f"/targets/{k1['id']}/update", {"status": "passed"})
+    for concept in ids.values():
+        owner_api.answer(question_for(owner_api, passed, concept), kind="dont_know", text="")
+    nxt, _ = course_with_concepts(owner_api, conn, [f"New {n:02}" for n in range(20)], title="Statistics")
+    target(conn, nxt, "1. kolokvij", "2026-11-22", [])
+    frozen.advance(days=1)
+
+    plan = conn.get("/plan").json()
+    assert [c["status"] for c in plan["targets"]] == ["at_risk"]
+    assert "Maintain" not in [i["category"] for i in plan["items"]]
+    assert plan["maintenance_waiting"] == {"count": 3, "status": "at_risk"}
+    assert len(owner_api.get("/reviews/due").json()["items"]) == 3  # still in Review
+
+
+def test_material_learnt_only_for_a_passed_exam_rests_until_kept(
+    owner_api: Api, conn: ConnectorApi, frozen: FrozenClock
+) -> None:
+    """2026-11-30: goal "only for this exam": once passed, its reviews rest; "Keep it in memory" brings them back."""
+    course, ids = course_with_concepts(owner_api, conn, ["Firewalls", "Nmap"])
+    k1 = target(conn, course, "1. kolokvij", "2026-11-18", [], goal="exam_only")
+    for concept in ids.values():
+        owner_api.answer(question_for(owner_api, course, concept), kind="dont_know", text="")
+    assert conn.post(f"/targets/{k1['id']}/update", {"status": "passed"}).status_code == 200
+    frozen.advance(days=1)
+
+    plan = conn.get("/plan").json()
+    assert plan["items"] == [] and plan["maintenance_waiting"] is None
+    assert [(r["target"], r["concepts"]) for r in plan["resting"]] == [("1. kolokvij", 2)]
+    assert owner_api.get("/reviews/due").json()["items"] == []
+    concept = owner_api.get(f"/concepts/{ids['Nmap']}/detail").json()
+    assert concept["review"]["resting"] is True and concept["review"]["is_due"] is False
+
+    assert owner_api.patch(f"/targets/{k1['id']}", {"goal": "long_term"}).status_code == 200
+    plan = conn.get("/plan").json()
+    assert plan["resting"] == [] and [i["category"] for i in plan["items"]] == ["Maintain", "Maintain"]
+
+
+def test_the_exam_day_is_for_the_exam_and_the_day_after_asks_how_it_went(
+    owner_api: Api, conn: ConnectorApi, frozen: FrozenClock
+) -> None:
+    """2026-11-30: nothing of today's exam is planned (an optional look at its weakest concepts instead); the day
+    after, Today asks whether it was passed."""
+    course, ids = course_with_concepts(owner_api, conn, ["Weak", "Strong", "New"], known=False)
+    for term in ("Weak", "Strong"):
+        owner_api.answer(question_for(owner_api, course, ids[term]), kind="dont_know", text="")
+    target(conn, course, "1. kolokvij", "2026-11-20", [])
+    frozen.advance(days=1)  # the exam is today
+
+    plan = conn.get("/plan").json()
+    assert plan["items"] == [] and plan["maintenance_waiting"] is None
+    (today,) = plan["exam_today"]
+    assert today["target"] == "1. kolokvij" and sorted(w["term"] for w in today["warm_up"]) == ["Strong", "Weak"]
+    assert plan["targets"][0]["message"] == "1. kolokvij is today. Nothing of it is planned today."
+    assert plan["ask_outcome"] == []
+
+    frozen.advance(days=1)
+    plan = conn.get("/plan").json()
+    assert plan["exam_today"] == [] and [a["target"] for a in plan["ask_outcome"]] == ["1. kolokvij"]
+
+
 def test_capacity_check_warns_when_time_is_short(owner_api: Api, conn: ConnectorApi, frozen: FrozenClock) -> None:
     course, ids = course_with_concepts(owner_api, conn, [f"Concept {i}" for i in range(10)])
     target(conn, course, "1. kolokvij", "2026-11-21", [])  # whole course, Thursday + Friday left

@@ -251,7 +251,7 @@ function ConceptTr({ c }: { c: ConceptRow }) {
       <td>
         {c.review ? (
           <span className={c.review.is_due ? "chip warn" : undefined} title={c.review.reason ?? undefined}>
-            {c.review.is_due ? "Due" : dateLabel(c.review.due_at)}
+            {c.review.is_due ? "Due" : c.review.resting ? "Resting" : dateLabel(c.review.due_at)}
           </span>
         ) : (
           <span className="muted small">Not scheduled</span>

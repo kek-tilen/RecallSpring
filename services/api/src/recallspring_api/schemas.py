@@ -798,6 +798,48 @@ class PlanEstimateOut(BaseModel):
     source: Literal["default", "your_pace"]
 
 
+class PlanWaitingOut(BaseModel):
+    """Reviews of passed material that wait while an exam is at risk or tight (2026-11-30); they stay in Review."""
+
+    count: int
+    status: Literal["at_risk", "tight"]
+
+
+class PlanWarmUpOut(BaseModel):
+    concept_id: uuid.UUID
+    term: str
+
+
+class PlanExamTodayOut(BaseModel):
+    """An exam today: nothing of it is planned; up to three of its weakest concepts for an optional look."""
+
+    target_id: uuid.UUID
+    target: str
+    course_id: uuid.UUID
+    course_title: str
+    warm_up: list[PlanWarmUpOut]
+
+
+class PlanAskOutcomeOut(BaseModel):
+    """A target whose date is past and still marked upcoming: ask how it went."""
+
+    target_id: uuid.UUID
+    target: str
+    course_id: uuid.UUID
+    course_title: str
+    due_date: date
+
+
+class PlanRestingOut(BaseModel):
+    """An exam-only target passed in the last two weeks whose material now rests (scheduler v4)."""
+
+    target_id: uuid.UUID
+    target: str
+    course_id: uuid.UUID
+    course_title: str
+    concepts: int
+
+
 class PlanOut(BaseModel):
     policy_version: str
     generated_at: datetime
@@ -813,6 +855,11 @@ class PlanOut(BaseModel):
     left_out: list[PlanLeftOutOut] = Field(default_factory=list)
     # ADR-014 §3: minutes per review depth, from the learner's timed answers once there are enough.
     estimates: dict[str, PlanEstimateOut] = Field(default_factory=dict)
+    # 2026-11-30: the next exams first.
+    maintenance_waiting: PlanWaitingOut | None = None
+    exam_today: list[PlanExamTodayOut] = Field(default_factory=list)
+    ask_outcome: list[PlanAskOutcomeOut] = Field(default_factory=list)
+    resting: list[PlanRestingOut] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------- connector settings (owner session)

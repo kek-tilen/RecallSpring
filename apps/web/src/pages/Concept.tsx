@@ -50,7 +50,9 @@ export function ConceptPage() {
                         <p className="small" style={{ marginTop: 0 }}>
                           {due
                             ? "Due for review. Your assistant asks one new question from memory at your practice level and grades it; RecallSpring then sets the next date."
-                            : c.review
+                            : c.review?.resting
+                              ? "Not reviewed: you learnt it only for an exam you passed. Keep it in memory from the course's exams if you want reviews again. You can still practise."
+                              : c.review
                               ? `Next review ${dateLabel(c.review.due_at)} (${relativeDay(c.review.due_at)}). You can practise before then: a new question from memory, graded.`
                               : "A new question from memory at your practice level, graded; the first graded answer schedules reviews."}
                         </p>
@@ -133,7 +135,13 @@ export function ConceptPage() {
                       <dl className="kv">
                         <dt>Next</dt>
                         <dd>
-                          {c.review.is_due ? <span className="chip warn">Due now</span> : `${dateLabel(c.review.due_at)} (${relativeDay(c.review.due_at)})`}
+                          {c.review.is_due ? (
+                            <span className="chip warn">Due now</span>
+                          ) : c.review.resting ? (
+                            "Resting"
+                          ) : (
+                            `${dateLabel(c.review.due_at)} (${relativeDay(c.review.due_at)})`
+                          )}
                         </dd>
                         <dt>Why</dt>
                         <dd className="small">{c.review.reason ?? "—"}</dd>
