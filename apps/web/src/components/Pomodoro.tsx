@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation } from "react-router";
 import { ApiError, newKey, request } from "../api";
@@ -431,6 +431,18 @@ export function FocusStage({ settings, className, children }: { settings: Pomodo
 
 const FOCUSABLE = 'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
 
+/**
+ * After a button was clicked with the mouse or a tap, give the focus back (2026-11-30): otherwise Space, which
+ * starts or pauses, pressed that button again (Skip, Reset). A button reached with Tab keeps Space as usual.
+ */
+export function releaseAfterPointer(e: ReactMouseEvent, to?: HTMLElement | null): void {
+  if (e.detail === 0) return; // Enter or Space on a focused button
+  const button = (e.target as HTMLElement).closest("button");
+  if (!button) return;
+  if (to) to.focus({ preventScroll: true });
+  else button.blur();
+}
+
 function FocusMode({ onClose }: { onClose: () => void }) {
   const p = usePomodoro();
   const box = useRef<HTMLDivElement>(null);
@@ -479,7 +491,16 @@ function FocusMode({ onClose }: { onClose: () => void }) {
 
   const { run, settings, left } = p;
   return createPortal(
-    <div ref={box} className="focus-mode" role="dialog" aria-modal="true" aria-label="Focus mode" onKeyDown={onKey}>
+    <div
+      ref={box}
+      className="focus-mode"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Focus mode"
+      tabIndex={-1}
+      onKeyDown={onKey}
+      onClick={(e) => releaseAfterPointer(e, box.current)}
+    >
       <FocusStage settings={settings} className="focus-mode-stage">
           <div className="focus-mode-phase">
             {PHASE_LABEL[run.phase]}

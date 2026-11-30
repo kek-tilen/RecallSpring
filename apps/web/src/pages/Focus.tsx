@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ChangeEvent } from "react";
 import { request } from "../api";
 import { Link } from "react-router";
-import { BACKGROUNDS, ClockFace, FocusStage, RoundDots, TimerText, useBackgroundImage, usePomodoro } from "../components/Pomodoro";
+import { BACKGROUNDS, ClockFace, FocusStage, RoundDots, TimerText, releaseAfterPointer, useBackgroundImage, usePomodoro } from "../components/Pomodoro";
 import { Async, Confirm, ErrorNote, PageHead } from "../components/ui";
 import { CourseDot } from "../components/organise";
 import { IMAGE_CHANGED, chime, imageProblem, loadImage, removeImage, saveImage } from "../focusMedia";
@@ -41,9 +41,9 @@ function Timer() {
   const course = options.find((c) => c.id === run.courseId);
   const length = run.phase === "focus" ? settings.focus : run.phase === "short" ? settings.short : settings.long;
 
-  /** Start and Resume put the timer over the whole window; Pause stays here. */
+  /** Start puts the timer over the whole window; Pause and Resume stay here (2026-11-30). */
   function startOrPause() {
-    const starting = p.run.status !== "running";
+    const starting = p.run.status === "idle";
     p.toggle();
     if (starting) p.setFocusMode(true);
   }
@@ -78,7 +78,7 @@ function Timer() {
         <TimerText ms={left} phase={run.phase} paused={run.status === "paused"} />
         <RoundDots run={run} rounds={settings.rounds} />
       </FocusStage>
-      <div className="row" style={{ justifyContent: "center" }}>
+      <div className="row" style={{ justifyContent: "center" }} onClick={releaseAfterPointer}>
         <button type="button" className="btn primary timer-main" onClick={startOrPause}>
           {label}
         </button>

@@ -75,4 +75,26 @@ describe("Focus as drawn (2026-11-27)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
     await vi.waitFor(() => expect(request).toHaveBeenCalledWith("screen"));
   });
+
+  it("opens focus mode on Start only, and a clicked button does not take Space (2026-11-30)", () => {
+    show();
+    const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }), { detail: 1 });
+    click("Start");
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Focus mode" })).getByRole("button", { name: "Exit focus mode" }));
+    click("Pause");
+    click("Resume");
+    expect(screen.queryByRole("dialog", { name: "Focus mode" })).toBeNull();
+    click("Focus mode");
+    const mode = screen.getByRole("dialog", { name: "Focus mode" });
+    fireEvent.click(within(mode).getByRole("button", { name: "Skip" }), { detail: 1 });
+    expect(document.activeElement).toBe(mode); // Space now starts or pauses, not Skip again
+    fireEvent.click(within(mode).getByRole("button", { name: "Exit focus mode" }));
+    click("Skip");
+    expect(document.activeElement).not.toBe(screen.getByRole("button", { name: "Skip" }));
+    // a button reached with the keyboard keeps working as usual
+    const skip = screen.getByRole("button", { name: "Skip" });
+    skip.focus();
+    fireEvent.click(skip, { detail: 0 });
+    expect(document.activeElement).toBe(skip);
+  });
 });
