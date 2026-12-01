@@ -43,7 +43,8 @@
 - **Learn first, not a flashcard app.** Understanding comes first: you study your own material and summarise it in
   your own words; the questions come after. Spaced repetition runs by itself: reviews are scheduled from your graded
   answers and planned around your exam dates. Facts are only for what has to be known by heart (ports, dates,
-  abbreviations), made by your assistant and scheduled for you, so there are no decks to manage.
+  abbreviations), made by your assistant and scheduled for you. You skip the bookkeeping (decks, intervals, what is
+  due today), not the learning.
 - **Your data stays yours.** It runs on your own computer. Export everything as plain files, keep a readable copy in
   your own Google Drive, Dropbox, OneDrive or a synced folder such as iCloud Drive, and back up encrypted.
 
