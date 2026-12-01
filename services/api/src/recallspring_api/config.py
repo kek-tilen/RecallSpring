@@ -74,6 +74,10 @@ class Settings(BaseSettings):
     office_renderer: Literal["auto", "off"] = "auto"
     office_renderer_path: Path | None = None
     office_render_timeout_seconds: int = 120
+    # Optional audio tool (ingest/waveform.py): ffmpeg draws an audio file's waveform and reads its exact length.
+    audio_tool: Literal["auto", "off"] = "auto"
+    audio_tool_path: Path | None = None
+    audio_waveform_timeout_seconds: int = 180
     job_lease_seconds: int = 300
     job_max_attempts: int = 3
 

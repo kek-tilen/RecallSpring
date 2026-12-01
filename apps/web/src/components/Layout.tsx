@@ -14,6 +14,8 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
 import { useAssistants, useDueCount, useSession } from "../queries";
+import { AudioProvider } from "./AudioEngine";
+import { MiniPlayer } from "./AudioPlayer";
 import { BrandMark } from "./BrandMark";
 import { FocusPill, PomodoroProvider } from "./Pomodoro";
 
@@ -150,6 +152,7 @@ export function Layout() {
 
   return (
     <PomodoroProvider>
+      <AudioProvider>
       <div className={hidden ? "shell rail-hidden" : "shell"}>
         {hidden && <FocusPill floating />}
         {hidden && (
@@ -224,6 +227,7 @@ export function Layout() {
         <main className="main" id="main">
           <Outlet />
         </main>
+        <MiniPlayer />
         <nav aria-label="Main" className="tabbar">
           {TABS.map((a) => {
             const active = isActive(path, a);
@@ -251,6 +255,7 @@ export function Layout() {
           })}
         </nav>
       </div>
+      </AudioProvider>
     </PomodoroProvider>
   );
 }

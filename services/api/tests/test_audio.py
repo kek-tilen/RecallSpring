@@ -7,9 +7,11 @@ import itertools
 import uuid
 from typing import Any
 
+import pytest
 from sqlalchemy import select
 
 from recallspring_api.db import new_session
+from recallspring_api.ingest import waveform
 from recallspring_api.ingest.jobs import run_pending
 from recallspring_api.models import Job, LearningEvent
 from recallspring_api.services.audio import timed_lines
@@ -185,3 +187,64 @@ def test_connector_lists_audio_with_length_and_transcript(owner_api: Api, conn: 
     assert rows["lecture.mp3"]["transcript_source_id"] == vtt["id"]
     assert "duration_seconds" not in rows["lecture.vtt"]
     assert "duration_seconds" not in conn.get(f"/sources/{vtt['id']}").json()
+
+
+# ---------------------------------------------------------------- waveform (step 2)
+
+
+def _tone_wav(seconds: int, rate: int = 8000) -> bytes:
+    import io
+    import math
+    import wave
+
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        frames = bytearray()
+        for i in range(seconds * rate):
+            loud = 0.9 if (i // rate) % 2 == 0 else 0.1  # loud and quiet seconds in turn
+            value = int(32767 * loud * math.sin(2 * math.pi * 440 * i / rate))
+            frames += value.to_bytes(2, "little", signed=True)
+        w.writeframes(bytes(frames))
+    return buf.getvalue()
+
+
+def test_peaks_from_slices_scale_and_length() -> None:
+    from recallspring_api.ingest.waveform import peaks_from_slices
+
+    peaks = peaks_from_slices([100] * 100 + [25] * 100, bars=8)
+    assert len(peaks) == 8 and max(peaks) == 100 and min(peaks) == 50  # square root: a quarter as loud is half as tall
+    assert peaks_from_slices([], bars=8) == []
+    assert len(peaks_from_slices([5, 9], bars=400)) == 400  # short files repeat slices instead of failing
+
+
+@pytest.mark.skipif(not waveform.available(), reason="ffmpeg is not installed")
+def test_waveform_and_exact_length_from_ffmpeg(owner_api: Api) -> None:
+    s = upload(owner_api, course(owner_api), "tone.wav", _tone_wav(6))
+    assert owner_api.get(f"/sources/{s['id']}/waveform").json()["state"] == "preparing"
+    run_pending()
+    view = owner_api.get(f"/sources/{s['id']}/waveform").json()
+    assert view["state"] == "ready" and len(view["peaks"]) == 400 and view["duration"] == 6.0
+    assert view["peaks"][10] > 80 and view["peaks"][80] < 50  # first second loud, second quiet
+    assert owner_api.get(f"/sources/{s['id']}").json()["duration_seconds"] == 6.0
+
+
+@pytest.mark.skipif(not waveform.available(), reason="ffmpeg is not installed")
+def test_undecodable_audio_falls_back_to_an_even_bar(owner_api: Api) -> None:
+    s = upload(owner_api, course(owner_api), "broken.mp3", MP3)
+    run_pending()
+    assert owner_api.get(f"/sources/{s['id']}/waveform").json() == {
+        "state": "unavailable",
+        "peaks": [],
+        "duration": None,
+    }
+
+
+def test_waveform_unavailable_without_ffmpeg(owner_api: Api, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(waveform, "find_ffmpeg", lambda: None)
+    s = upload(owner_api, course(owner_api), "lecture.mp3", MP3 + b"nf")
+    assert owner_api.get(f"/sources/{s['id']}/waveform").json()["state"] == "unavailable"
+    with new_session() as db:
+        assert db.scalar(select(Job).where(Job.type == "audio_waveform")) is None

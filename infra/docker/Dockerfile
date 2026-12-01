@@ -3,7 +3,7 @@
 # and the PostgreSQL 16 client tools for backups. The same image runs as api, worker, mcp and the one-shot database
 # step; compose.yml says which. Build from the repository root:
 #   docker build -f infra/docker/Dockerfile -t recallspring:local .
-#   docker build -f infra/docker/Dockerfile --build-arg FULL=1 -t recallspring:local-full .   (with LibreOffice)
+#   docker build -f infra/docker/Dockerfile --build-arg FULL=1 -t recallspring:local-full .   (with LibreOffice and ffmpeg)
 # Base images are pinned by digest; Python packages are installed from the hashed lock files only.
 
 ARG PYTHON_IMAGE=python:3.12.16-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
@@ -40,7 +40,8 @@ ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1 DEBIAN_FRONTEND=nonintera
 
 # pg_dump/pg_restore 16 for backups, from the PostgreSQL project's apt repository (Debian bookworm only has 15, which
 # cannot dump a 16 server). The repository key is checked by its published fingerprint before it is trusted.
-# FULL=1 adds LibreOffice (headless) so whole Word, PowerPoint and OpenDocument pages can be shown.
+# FULL=1 adds LibreOffice (headless) so whole Word, PowerPoint and OpenDocument pages can be shown, and ffmpeg for
+# the audio player's waveform and exact length (ingest/waveform.py).
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends ca-certificates curl gnupg; \
@@ -51,7 +52,7 @@ RUN set -eux; \
       > /etc/apt/sources.list.d/pgdg.list; \
     apt-get update; \
     apt-get install -y --no-install-recommends postgresql-client-16; \
-    if [ "$FULL" = "1" ]; then apt-get install -y --no-install-recommends libreoffice-nogui fonts-dejavu-core; fi; \
+    if [ "$FULL" = "1" ]; then apt-get install -y --no-install-recommends libreoffice-nogui fonts-dejavu-core ffmpeg; fi; \
     apt-get purge -y curl gnupg; \
     apt-get autoremove -y; \
     rm -rf /var/lib/apt/lists/* /tmp/pgdg.asc

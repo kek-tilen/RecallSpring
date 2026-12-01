@@ -12,7 +12,7 @@ from .. import clock
 from ..db import get_db
 from ..deps import Ctx, WriteCtx, commit_with_response, current_ctx, replay_if_seen, write_ctx
 from ..errors import ApiError
-from ..ingest import jobs, pages
+from ..ingest import jobs, pages, waveform
 from ..ingest.storage import (
     PACKAGE_KINDS,
     TEXT_KINDS,
@@ -358,6 +358,23 @@ def stream_audio(source_id: uuid.UUID, ctx: Ctx = Depends(current_ctx), db: Sess
     )
 
 
+@router.get("/sources/{source_id}/waveform")
+def audio_waveform(
+    source_id: uuid.UUID, ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """The heights the player draws as its bar (``ready``), ``preparing`` while the worker decodes, or
+    ``unavailable`` (no ffmpeg here, or not decodable): then the bar is even. An audio file uploaded before ffmpeg
+    was installed is queued here once."""
+    source = owned(db, Source, source_id, ctx.user.id)
+    if source.kind != "audio":
+        raise ApiError(409, "not_audio", "This file is not audio.")
+    view = waveform.view(source.sha256)
+    if view["state"] == "preparing" and not _queued(db, source, jobs.AUDIO_WAVEFORM):
+        jobs.enqueue(db, user_id=ctx.user.id, type=jobs.AUDIO_WAVEFORM, payload={"source_id": str(source.id)})
+        db.commit()
+    return view
+
+
 @router.get("/sources/{source_id}/playback")
 def get_playback(
     source_id: uuid.UUID, ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db)
@@ -415,12 +432,12 @@ PAGE_ERRORS = {
 }
 
 
-def _render_queued(db: Session, source: Source) -> bool:
+def _queued(db: Session, source: Source, job_type: str = jobs.RENDER_PAGES) -> bool:
     return (
         db.scalar(
             select(Job.id)
             .where(
-                Job.type == jobs.RENDER_PAGES,
+                Job.type == job_type,
                 Job.state.in_(("queued", "running")),
                 Job.payload["source_id"].astext == str(source.id),
             )
@@ -436,7 +453,7 @@ def page_info(source_id: uuid.UUID, ctx: Ctx = Depends(current_ctx), db: Session
     An Office file uploaded before pages existed (or before LibreOffice was installed) is queued here once."""
     source = owned(db, Source, source_id, ctx.user.id)
     info = pages.info(source.kind, source.sha256, source.page_count, source.parse_state)
-    if info.state == "preparing" and source.kind != "pdf" and not _render_queued(db, source):
+    if info.state == "preparing" and source.kind != "pdf" and not _queued(db, source):
         jobs.enqueue(db, user_id=ctx.user.id, type=jobs.RENDER_PAGES, payload={"source_id": str(source.id)})
         db.commit()
     return info.as_dict()

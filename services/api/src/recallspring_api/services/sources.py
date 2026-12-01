@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from .. import clock
 from ..config import get_settings
 from ..errors import ApiError
-from ..ingest import jobs, renderer
+from ..ingest import jobs, renderer, waveform
 from ..ingest.storage import ALLOWED_EXTENSIONS, TEXT_KINDS, UNPARSED_KINDS, commit_blob, storage_key
 from ..models import ConceptSource, Source, SourceSection, User
 from ..schemas import SectionOut, SourceOut
@@ -308,6 +308,8 @@ def create_source(
     db.flush()
     if kind not in UNPARSED_KINDS:
         jobs.enqueue(db, user_id=user.id, type=jobs.EXTRACT_SOURCE, payload={"source_id": str(source.id), "version": 1})
+    if kind == "audio" and waveform.available():  # the player's waveform and the exact length (waveform.py)
+        jobs.enqueue(db, user_id=user.id, type=jobs.AUDIO_WAVEFORM, payload={"source_id": str(source.id)})
     if kind in renderer.RENDERABLE and renderer.available():  # pages for the web app, after the text (pages.py)
         jobs.enqueue(db, user_id=user.id, type=jobs.RENDER_PAGES, payload={"source_id": str(source.id)})
     learning_event(

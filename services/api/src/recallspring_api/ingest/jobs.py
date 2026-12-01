@@ -28,13 +28,14 @@ from ..services import exports
 from ..services.events import learning_event
 from ..services.exports import MAKE_EXPORT
 from . import extract as extractor
-from . import pages
+from . import pages, waveform
 from .storage import blob_path
 
 log = logging.getLogger("recallspring.worker")
 
 EXTRACT_SOURCE = "extract_source"
 RENDER_PAGES = "render_pages"  # Office and OpenDocument files: LibreOffice makes the PDF the web app shows (pages.py)
+AUDIO_WAVEFORM = "audio_waveform"  # audio: ffmpeg draws the waveform and reads the exact length (waveform.py)
 
 
 class JobFailure(Exception):
@@ -164,6 +165,24 @@ def _start_render(db: Session, job: Job) -> tuple[str, str, Path] | None:
     return source.kind, source.sha256, blob_path(source.storage_key)
 
 
+def _start_waveform(db: Session, job: Job) -> tuple[uuid.UUID, str, Path, str] | None:
+    source = db.get(Source, uuid.UUID(job.payload["source_id"]))
+    if source is None or source.deleted_at is not None or source.kind != "audio":
+        return None
+    return source.id, source.sha256, blob_path(source.storage_key), source.mime_type
+
+
+def _finish_waveform(source_id: uuid.UUID, result: dict[str, Any]) -> None:
+    duration = result.get("duration")
+    if not isinstance(duration, int | float) or not 0 < duration <= waveform.MAX_SECONDS:
+        return
+    with new_session() as db:
+        source = db.get(Source, source_id, with_for_update=True)
+        if source is not None and (source.duration_seconds is None or abs(source.duration_seconds - duration) > 0.5):
+            source.duration_seconds = float(duration)
+            db.commit()
+
+
 # ---------------------------------------------------------------- worker loop
 
 
@@ -178,12 +197,15 @@ def run_once() -> bool:
         export_id = job.payload.get("export_id") if job.type == MAKE_EXPORT else None
         work = _start_extract(db, job) if job.type == EXTRACT_SOURCE else None
         render = _start_render(db, job) if job.type == RENDER_PAGES else None
+        audio = _start_waveform(db, job) if job.type == AUDIO_WAVEFORM else None
         db.commit()
 
     if export_id is not None:  # an export reports its own outcome on its row (services/exports.py)
         exports.build(uuid.UUID(export_id))
     if render is not None:  # the outcome is kept next to the pages (pages.py), so it never fails the job
         pages.prepare(*render)
+    if audio is not None:  # likewise kept with the waveform (waveform.py); the exact length goes on the source
+        _finish_waveform(audio[0], waveform.prepare(*audio[1:]))
 
     error: str | None = None
     result: extractor.Result | None = None

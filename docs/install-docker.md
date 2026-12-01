@@ -52,7 +52,7 @@ Options (PowerShell uses the same names, e.g. `-Dir`, `-Full`, `-SyncFolder`):
 | Option | What it does |
 | --- | --- |
 | `--dir <folder>` | install somewhere else than `~/RecallSpring` |
-| `--full` | the image with LibreOffice, so Word, PowerPoint and OpenDocument pages are shown as they look (about 1 GB instead of 500 MB) |
+| `--full` | the image with LibreOffice, so Word, PowerPoint and OpenDocument pages are shown as they look, and ffmpeg for the audio player's waveform (about 1 GB instead of 500 MB) |
 | `--backups <folder>` | put the nightly backups in this folder (default: `backups` in the install folder) |
 | `--sync-folder <folder>` | a folder your sync app (iCloud Drive, OneDrive, Dropbox, ...) uploads; see section 6 |
 | `--port <n>`, `--mcp-port <n>` | other ports than 4318 (web app) and 4319 (assistant connector) |
