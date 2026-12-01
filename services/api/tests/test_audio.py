@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import itertools
 import uuid
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -229,6 +230,70 @@ def test_waveform_and_exact_length_from_ffmpeg(owner_api: Api) -> None:
     assert view["state"] == "ready" and len(view["peaks"]) == 400 and view["duration"] == 6.0
     assert view["peaks"][10] > 80 and view["peaks"][80] < 50  # first second loud, second quiet
     assert owner_api.get(f"/sources/{s['id']}").json()["duration_seconds"] == 6.0
+    assert view["chapters"] == []  # a WAV has none
+
+
+def test_chapters_from_ffmetadata_are_cleaned() -> None:
+    from recallspring_api.ingest.waveform import parse_chapters
+
+    text = (
+        ";FFMETADATA1\ntitle=Whole file\n[STREAM]\nlanguage=und\n"
+        "[CHAPTER]\nTIMEBASE=1/44100\nSTART=88200\nEND=220500\ntitle=Second \\= main\n"
+        "[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=2000\ntitle=Intro\\; part\x07 one\n"
+        "[CHAPTER]\nTIMEBASE=1/1000\nSTART=5000\nEND=5200\ntitle=Too short\n"
+        "[CHAPTER]\nTIMEBASE=1/0\nSTART=1\nEND=2\ntitle=Broken\n"
+        "[CHAPTER]\nTIMEBASE=1/1000\nSTART=6000\nEND=99000\n"
+    )
+    assert parse_chapters(text, duration=9.0) == [
+        {"start": 0.0, "end": 2.0, "title": "Intro; part one"},
+        {"start": 2.0, "end": 5.0, "title": "Second = main"},
+        {"start": 6.0, "end": 9.0, "title": "Chapter 3"},
+    ]
+    one = "[CHAPTER]\nTIMEBASE=1/1\nSTART=0\nEND=60\ntitle=All\n"
+    assert parse_chapters(one) == []  # one chapter over everything is no chapters
+
+
+@pytest.mark.skipif(not waveform.available(), reason="ffmpeg is not installed")
+def test_chapters_stored_in_an_m4a_reach_the_player(owner_api: Api, tmp_path: Path) -> None:
+    import subprocess
+
+    meta = tmp_path / "chapters.txt"
+    meta.write_text(
+        ";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=2000\ntitle=Intro\n"
+        "[CHAPTER]\nTIMEBASE=1/1000\nSTART=2000\nEND=4000\ntitle=Main part\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "talk.m4a"
+    tool = waveform.find_ffmpeg()
+    assert tool is not None
+    subprocess.run(  # noqa: S603 - test fixture made by the local ffmpeg
+        [
+            tool,
+            "-y",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=4",
+            "-i",
+            str(meta),
+            "-map_metadata",
+            "1",
+            "-map_chapters",
+            "1",
+            "-c:a",
+            "aac",
+            str(out),
+        ],
+        check=True,
+    )
+    s = upload(owner_api, course(owner_api), "talk.m4a", out.read_bytes())
+    run_pending()
+    view = owner_api.get(f"/sources/{s['id']}/waveform").json()
+    assert view["state"] == "ready"
+    assert [c["title"] for c in view["chapters"]] == ["Intro", "Main part"]
+    assert view["chapters"][0]["start"] == 0.0 and 1.9 < view["chapters"][1]["start"] < 2.1
 
 
 @pytest.mark.skipif(not waveform.available(), reason="ffmpeg is not installed")
@@ -239,6 +304,7 @@ def test_undecodable_audio_falls_back_to_an_even_bar(owner_api: Api) -> None:
         "state": "unavailable",
         "peaks": [],
         "duration": None,
+        "chapters": [],
     }
 
 

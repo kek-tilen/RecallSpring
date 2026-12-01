@@ -44,6 +44,9 @@ export interface AudioControls extends AudioState {
   skip: (by: number) => void;
   cycleSpeed: () => void;
   stop: () => void;
+  /** The phone's full-screen player is open. */
+  expanded: boolean;
+  expand: (open: boolean) => void;
 }
 
 export function nextSpeed(speed: number): number {
@@ -89,6 +92,7 @@ export function AudioProvider({ children }: { children: ReactNode }) {
   } | null>(null);
   const lastSaved = useRef(0);
   const ready = useRef(false);
+  const [expanded, expand] = useState(false);
 
   const save = useCallback(
     (keepalive = false) => {
@@ -189,6 +193,8 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     const a = () => el.current;
     return {
       ...state,
+      expanded,
+      expand,
       load,
       play: () =>
         void a()
@@ -233,6 +239,7 @@ export function AudioProvider({ children }: { children: ReactNode }) {
         const x = a();
         save(true);
         x?.pause();
+        expand(false);
         track.current = null;
         ready.current = false;
         if (x) {
@@ -249,7 +256,7 @@ export function AudioProvider({ children }: { children: ReactNode }) {
         });
       },
     };
-  }, [state, load, save]);
+  }, [state, expanded, load, save]);
 
   // Save when the page goes away, and the lock screen / headphone controls (Media Session).
   useEffect(() => {
