@@ -657,14 +657,22 @@ class Source(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # origin "web" (ADR-013 §5): the pages the content was read from, [{url, title, read_on}]
     web_links: Mapped[list[Any]] = _json_list()
+    # Audio (2026-12-01): the length as the learner's browser read it (no decoding on the server), and the
+    # subtitles or text file the learner chose as its transcript.
+    duration_seconds: Mapped[float | None] = mapped_column(Float)
+    transcript_source_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("sources.id"))
 
     __table_args__ = (
         Index("ix_sources_user_sha256", "user_id", "sha256"),
         CheckConstraint(
             "kind IN ('pdf','markdown','text','image','docx','pptx','xlsx',"
-            "'odt','odp','ods','csv','subtitles','notebook','code','latex')",
+            "'odt','odp','ods','csv','subtitles','notebook','code','latex','audio')",
             name="kind",
         ),
+        CheckConstraint(
+            "duration_seconds IS NULL OR (duration_seconds > 0 AND duration_seconds <= 86400)", name="duration"
+        ),
+        CheckConstraint("transcript_source_id IS NULL OR transcript_source_id <> id", name="not_own_transcript"),
         CheckConstraint("origin IN ('upload','paste','import','web')", name="origin"),
         CheckConstraint("category IN ('material','notes','exercises','past_paper','chat','other')", name="category"),
         CheckConstraint(
@@ -1398,6 +1406,24 @@ class FocusTimer(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     __table_args__ = (CheckConstraint("revision >= 1", name="revision"),)
+
+
+class AudioPosition(Base):
+    """Where the learner stopped in an audio file and the speed they listen at (2026-12-01), shared by their
+    devices: the last write wins. Listening never changes grades, mastery or review dates."""
+
+    __tablename__ = "audio_positions"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), primary_key=True)
+    source_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("sources.id"), primary_key=True)
+    position_seconds: Mapped[float] = mapped_column(Float, nullable=False)
+    speed: Mapped[float] = mapped_column(Float, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("position_seconds >= 0 AND position_seconds <= 86400", name="position"),
+        CheckConstraint("speed >= 0.5 AND speed <= 3", name="speed"),
+    )
 
 
 # --------------------------------------------------------------------------- cheat sheets

@@ -28,6 +28,8 @@ from ..ingest.storage import (
 )
 from ..models import Course, Job, Source, SourceSection
 from ..schemas import (
+    AudioPlaybackIn,
+    AudioTranscriptIn,
     MaterialCategory,
     SearchHitOut,
     SearchOut,
@@ -40,6 +42,7 @@ from ..schemas import (
     SourceTextIn,
     WebSourceIn,
 )
+from ..services import audio as audio_svc
 from ..services import folders as folder_svc
 from ..services import sources as svc
 from ..services.events import audit, learning_event
@@ -329,6 +332,77 @@ def download_original(
         content_disposition_type="attachment",
         headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"},
     )
+
+
+@router.get("/sources/{source_id}/audio")
+def stream_audio(source_id: uuid.UUID, ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db)) -> FileResponse:
+    """The audio file for the browser's player: inline, with byte ranges (seeking, phones) and its stored type,
+    never sniffed. Only audio is served this way; every other file stays an attachment (``/file``)."""
+    source = owned(db, Source, source_id, ctx.user.id)
+    if source.kind != "audio":
+        raise ApiError(409, "not_audio", "This file is not audio.")
+    path, mime, name = blob_path(source.storage_key), source.mime_type, source.filename
+    db.close()  # a long stream holds no database connection
+    if not path.is_file():
+        raise ApiError(410, "original_missing", "The original file is no longer available.")
+    return FileResponse(
+        path,
+        media_type=mime,
+        filename=name,
+        content_disposition_type="inline",
+        headers={
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-cache",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+        },
+    )
+
+
+@router.get("/sources/{source_id}/playback")
+def get_playback(
+    source_id: uuid.UUID, ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """Where the learner stopped and the speed they listen at (the same on all their devices)."""
+    return audio_svc.playback(db, ctx.user, owned(db, Source, source_id, ctx.user.id))
+
+
+@router.put("/sources/{source_id}/playback")
+def save_playback(
+    source_id: uuid.UUID, payload: AudioPlaybackIn, ctx: WriteCtx = Depends(write_ctx), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """Saved every few seconds while playing and on pause: not audited, not learning evidence."""
+    source = owned(db, Source, source_id, ctx.user.id, for_update=True)
+    view = audio_svc.save_playback(
+        db,
+        ctx.user,
+        source,
+        position=payload.position_seconds,
+        speed=payload.speed,
+        duration=payload.duration_seconds,
+        now=clock.now(),
+    )
+    db.commit()
+    return view
+
+
+@router.get("/sources/{source_id}/transcript")
+def get_transcript(
+    source_id: uuid.UUID, ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """The linked transcript as timed cues (followed while playing) or as paragraphs."""
+    return audio_svc.transcript_view(db, owned(db, Source, source_id, ctx.user.id))
+
+
+@router.put("/sources/{source_id}/transcript", response_model=SourceOut)
+def link_transcript(
+    source_id: uuid.UUID, payload: AudioTranscriptIn, ctx: WriteCtx = Depends(write_ctx), db: Session = Depends(get_db)
+) -> JSONResponse:
+    """Link a subtitles or text file of the learner's as this audio's transcript (null unlinks)."""
+    if replay := replay_if_seen(db, ctx, payload):
+        return replay
+    source = owned(db, Source, source_id, ctx.user.id, for_update=True)
+    audio_svc.link_transcript(db, ctx.user, source, payload.transcript_source_id, ctx.request_id)
+    return commit_with_response(db, ctx, payload, 200, svc.source_view(db, source))
 
 
 PAGE_ERRORS = {

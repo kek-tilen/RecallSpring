@@ -297,6 +297,7 @@ def outline(course_id: uuid.UUID, ctx: Ctx = Depends(connector_ctx), db: Session
                 "section_count",
                 "page_count",
             )
+            or (s.kind == "audio" and k in ("duration_seconds", "transcript_source_id"))
         }
         for s in db.scalars(
             select(Source)
@@ -817,8 +818,19 @@ def source_status(
     """Extraction status plus the list of citable sections (IDs and labels only, no text)."""
     source = owned(db, Source, source_id, ctx.user.id)
     sections, total = source_svc.current_sections(db, source, 0, 200)
+    view = source_svc.source_view(db, source)
+    if source.kind == "audio":
+        view["how_to_read"] = (
+            "Audio: no text is extracted. Read the transcript's sections (get_source_status of transcript_source_id) "
+            "and cite them by time."
+            if view["transcript_source_id"]
+            else "Audio without a transcript: you cannot know what it says. Ask the learner for its subtitles or "
+            "transcript (import_file), then they choose it on the file's page in RecallSpring."
+        )
+    else:
+        view = {k: v for k, v in view.items() if k not in ("duration_seconds", "transcript_source_id")}
     return {
-        **source_svc.source_view(db, source),
+        **view,
         "sections": [
             {
                 "id": str(s.id),

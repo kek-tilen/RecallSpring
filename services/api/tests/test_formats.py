@@ -342,4 +342,4 @@ def test_connector_import_allowlist_and_web_extensions_match_the_server(owner_ap
     groups = owner_api.get("/sources/limits").json()["extensions"]
     assert ".py" in groups["text"] and ".srt" in groups["text"] and ".csv" in groups["text"]
     assert ".odp" in groups["document"] and ".ipynb" in groups["document"] and ".jpg" in groups["image"]
-    assert sorted(groups["document"] + groups["text"] + groups["image"]) == sorted(ALLOWED_EXTENSIONS)
+    assert sorted(groups["document"] + groups["text"] + groups["image"] + groups["audio"]) == sorted(ALLOWED_EXTENSIONS)

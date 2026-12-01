@@ -1,0 +1,187 @@
+"""Audio as material (2026-12-01): upload with magic checks, inline streaming with byte ranges, playback position
+and speed shared by devices, and a transcript the learner links (subtitles or timed text)."""
+
+from __future__ import annotations
+
+import itertools
+import uuid
+from typing import Any
+
+from sqlalchemy import select
+
+from recallspring_api.db import new_session
+from recallspring_api.ingest.jobs import run_pending
+from recallspring_api.models import Job, LearningEvent
+from recallspring_api.services.audio import timed_lines
+
+from .conftest import Api
+
+_COURSES = itertools.count(1)
+
+MP3 = b"ID3\x04\x00\x00\x00\x00\x00\x00" + bytes(range(256)) * 40
+WAV = b"RIFF\x24\x00\x00\x00WAVEfmt " + b"\x00" * 2000
+M4A = b"\x00\x00\x00\x20ftypM4A \x00\x00\x02\x00" + b"\x00" * 2000
+OGG = b"OggS\x00\x02" + b"\x00" * 2000
+
+VTT = (
+    b"WEBVTT\n\n"
+    b"00:00:00.000 --> 00:00:04.000\n<v Lecturer>Welcome to the lecture.\n\n"
+    b"00:00:04.000 --> 00:00:09.500\nToday: normal forms.\n"
+)
+TIMED_TXT = b"[0:00] Host: Hello and welcome.\nWe start with keys.\n[1:05] Guest: A key identifies a row.\n"
+
+
+def course(api: Api) -> str:
+    return api.post("/courses", {"title": f"Audio course {next(_COURSES)}"}).json()["id"]
+
+
+def upload(api: Api, course_id: str, filename: str, content: bytes) -> dict[str, Any]:
+    r = api.upload(course_id, filename, content)
+    assert r.status_code == 201, r.json()
+    return r.json()
+
+
+def test_audio_upload_is_ready_without_extraction(owner_api: Api) -> None:
+    cid = course(owner_api)
+    for name, content, mime in (
+        ("lecture.mp3", MP3, "audio/mpeg"),
+        ("lecture.wav", WAV, "audio/wav"),
+        ("overview.m4a", M4A, "audio/mp4"),
+        ("talk.opus", OGG, "audio/ogg"),
+    ):
+        s = upload(owner_api, cid, name, content)
+        assert (s["kind"], s["mime_type"], s["parse_state"]) == ("audio", mime, "ready")
+        assert s["parse_notes"] == ["audio"] and s["parse_message"] is None
+        assert s["duration_seconds"] is None and s["transcript_source_id"] is None
+    with new_session() as db:
+        assert db.scalar(select(Job).where(Job.type == "extract_source")) is None
+    limits = owner_api.get("/sources/limits").json()
+    assert ".mp3" in limits["extensions"]["audio"] and ".m4a" in limits["extensions"]["audio"]
+
+
+def test_audio_content_must_match_extension(owner_api: Api) -> None:
+    cid = course(owner_api)
+    for name, content in (("fake.mp3", b"hello, not audio"), ("fake.m4a", MP3), ("fake.wav", OGG)):
+        r = owner_api.upload(cid, name, content)
+        assert r.status_code == 415 and r.json()["code"] == "content_does_not_match_type"
+
+
+def test_stream_is_inline_with_ranges_and_only_for_audio(owner_api: Api) -> None:
+    cid = course(owner_api)
+    s = upload(owner_api, cid, "lecture.mp3", MP3)
+    full = owner_api.get(f"/sources/{s['id']}/audio")
+    assert full.status_code == 200 and full.content == MP3
+    assert full.headers["content-type"] == "audio/mpeg"
+    assert full.headers["content-disposition"].startswith("inline")
+    assert full.headers["x-content-type-options"] == "nosniff"
+    assert full.headers["accept-ranges"] == "bytes"
+    part = owner_api.client.get(f"/api/v1/sources/{s['id']}/audio", headers={"Range": "bytes=10-19"})
+    assert part.status_code == 206 and part.content == MP3[10:20]
+    assert part.headers["content-range"] == f"bytes 10-19/{len(MP3)}"
+    text = owner_api.paste(cid, "# Notes\n\nPlain text.").json()
+    r = owner_api.get(f"/sources/{text['id']}/audio")
+    assert r.status_code == 409 and r.json()["code"] == "not_audio"
+
+
+def test_playback_position_speed_and_length(owner_api: Api) -> None:
+    s = upload(owner_api, course(owner_api), "lecture.mp3", MP3)
+    start = owner_api.get(f"/sources/{s['id']}/playback").json()
+    assert start["position_seconds"] == 0 and start["speed"] == 1 and start["updated_at"] is None
+    saved = owner_api.put(
+        f"/sources/{s['id']}/playback", {"position_seconds": 61.234, "speed": 1.5, "duration_seconds": 2723.4}
+    )
+    assert saved.status_code == 200, saved.json()
+    view = owner_api.get(f"/sources/{s['id']}/playback").json()
+    assert (view["position_seconds"], view["speed"], view["duration_seconds"]) == (61.23, 1.5, 2723.4)
+    assert owner_api.get(f"/sources/{s['id']}").json()["duration_seconds"] == 2723.4
+    # A position past the end is kept at the end; an unknown speed is refused.
+    owner_api.put(f"/sources/{s['id']}/playback", {"position_seconds": 9999, "speed": 1})
+    assert owner_api.get(f"/sources/{s['id']}/playback").json()["position_seconds"] == 2723.4
+    bad = owner_api.put(f"/sources/{s['id']}/playback", {"position_seconds": 1, "speed": 7})
+    assert bad.status_code == 422
+    # Listening is not learning evidence: nothing is logged per save.
+    with new_session() as db:
+        events = db.scalars(select(LearningEvent.event_type).where(LearningEvent.entity_id == uuid.UUID(s["id"]))).all()
+    assert list(events) == ["source.added"]
+
+
+def test_link_subtitles_transcript_as_timed_cues(owner_api: Api) -> None:
+    cid = course(owner_api)
+    audio = upload(owner_api, cid, "lecture.mp3", MP3)
+    vtt = upload(owner_api, cid, "lecture.vtt", VTT)
+    run_pending()
+    empty = owner_api.get(f"/sources/{audio['id']}/transcript").json()
+    assert empty["source_id"] is None and empty["cues"] == []
+    linked = owner_api.put(f"/sources/{audio['id']}/transcript", {"transcript_source_id": vtt["id"]})
+    assert linked.status_code == 200 and linked.json()["transcript_source_id"] == vtt["id"]
+    t = owner_api.get(f"/sources/{audio['id']}/transcript").json()
+    assert t["timed"] is True and t["filename"] == "lecture.vtt"
+    assert t["cues"] == [
+        {"start": 0.0, "end": 4.0, "speaker": "Lecturer", "text": "Welcome to the lecture."},
+        {"start": 4.0, "end": 9.5, "speaker": None, "text": "Today: normal forms."},
+    ]
+    with new_session() as db:
+        events = db.scalars(
+            select(LearningEvent.event_type).where(LearningEvent.entity_id == uuid.UUID(audio["id"]))
+        ).all()
+    assert "source.transcript_linked" in events
+    # Unlinking, and a deleted transcript is no longer shown.
+    owner_api.put(f"/sources/{audio['id']}/transcript", {"transcript_source_id": None})
+    assert owner_api.get(f"/sources/{audio['id']}").json()["transcript_source_id"] is None
+
+
+def test_timed_text_transcript_and_untimed_paragraphs(owner_api: Api) -> None:
+    cid = course(owner_api)
+    audio = upload(owner_api, cid, "podcast.m4a", M4A)
+    owner_api.put(f"/sources/{audio['id']}/playback", {"position_seconds": 0, "speed": 1, "duration_seconds": 120})
+    txt = upload(owner_api, cid, "podcast.txt", TIMED_TXT)
+    owner_api.put(f"/sources/{audio['id']}/transcript", {"transcript_source_id": txt["id"]})
+    t = owner_api.get(f"/sources/{audio['id']}/transcript").json()
+    assert t["timed"] is True
+    assert t["cues"] == [
+        {"start": 0.0, "end": 65.0, "speaker": "Host", "text": "Hello and welcome. We start with keys."},
+        {"start": 65.0, "end": 120.0, "speaker": "Guest", "text": "A key identifies a row."},
+    ]
+    plain = upload(owner_api, cid, "notes.txt", b"First paragraph.\n\nSecond paragraph.\n")
+    owner_api.put(f"/sources/{audio['id']}/transcript", {"transcript_source_id": plain["id"]})
+    t = owner_api.get(f"/sources/{audio['id']}/transcript").json()
+    assert t["timed"] is False and t["paragraphs"] == ["First paragraph.", "Second paragraph."]
+
+
+def test_transcript_must_be_text_and_the_learners_own(owner_api: Api, client: Any) -> None:
+    cid = course(owner_api)
+    audio = upload(owner_api, cid, "lecture.mp3", MP3)
+    other_audio = upload(owner_api, cid, "second.mp3", MP3 + b"x")
+    r = owner_api.put(f"/sources/{audio['id']}/transcript", {"transcript_source_id": other_audio["id"]})
+    assert r.status_code == 422 and r.json()["code"] == "not_a_transcript"
+    r = owner_api.put(f"/sources/{audio['id']}/transcript", {"transcript_source_id": audio["id"]})
+    assert r.status_code == 422
+    missing = "00000000-0000-4000-8000-000000000000"
+    r = owner_api.put(f"/sources/{audio['id']}/transcript", {"transcript_source_id": missing})
+    assert r.status_code == 404
+
+
+def test_timed_lines_parser() -> None:
+    assert timed_lines("(00:12) one\n1:02:03 - two\nno time here\n") == [
+        (12.0, None, "one"),
+        (3723.0, None, "two no time here"),
+    ]
+    assert timed_lines("Just text\nwithout times") == []
+
+
+def test_connector_lists_audio_with_length_and_transcript(owner_api: Api, conn: Any) -> None:
+    cid = course(owner_api)
+    audio = upload(owner_api, cid, "lecture.mp3", MP3)
+    vtt = upload(owner_api, cid, "lecture.vtt", VTT)
+    run_pending()
+    status = conn.get(f"/sources/{audio['id']}").json()
+    assert status["transcript_source_id"] is None and "without a transcript" in status["how_to_read"]
+    owner_api.put(f"/sources/{audio['id']}/playback", {"position_seconds": 0, "speed": 1, "duration_seconds": 600})
+    owner_api.put(f"/sources/{audio['id']}/transcript", {"transcript_source_id": vtt["id"]})
+    status = conn.get(f"/sources/{audio['id']}").json()
+    assert status["transcript_source_id"] == vtt["id"] and "cite them by time" in status["how_to_read"]
+    rows = {s["filename"]: s for s in conn.get(f"/courses/{cid}/outline").json()["sources"]}
+    assert rows["lecture.mp3"]["duration_seconds"] == 600
+    assert rows["lecture.mp3"]["transcript_source_id"] == vtt["id"]
+    assert "duration_seconds" not in rows["lecture.vtt"]
+    assert "duration_seconds" not in conn.get(f"/sources/{vtt['id']}").json()

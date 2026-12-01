@@ -8,7 +8,8 @@ import { PhotoViewer } from "../components/PhotoViewer";
 import { SourceViews } from "../components/SourceViews";
 import { Async, Card, Empty, ErrorNote, Highlighted, PageHead } from "../components/ui";
 import { Upload } from "../components/Upload";
-import { CATEGORY_LABEL, COUNT_LABEL, SOURCE_KIND, bytes, dateLabel, dateTime, parseNoteLabel, plural } from "../format";
+import { CATEGORY_LABEL, COUNT_LABEL, SOURCE_KIND, bytes, dateLabel, dateTime, lengthLabel, parseNoteLabel, plural } from "../format";
+import { AudioBody } from "../components/AudioPlayer";
 import { LIBRARY_KEYS, useCourses, useFolders, useGroups, useSources } from "../queries";
 import type { Course, Folder, Group, MaterialCategory, SearchHit, Source } from "../types";
 import type { ConceptRow } from "../types";
@@ -179,8 +180,14 @@ export function SourceTable({
               <td className="small nowrap">{CATEGORY_LABEL[s.category] ?? s.category}</td>
               {titles && <td className="small">{titles[s.course_id] ?? ""}</td>}
               {showFolder && <td className="small">{s.folder ?? "Top level"}</td>}
-              <td>{s.kind === "image" ? <span className="small muted">Photo</span> : <StateChip state={s.parse_state} />}</td>
-              <td>{s.page_count ?? "—"}</td>
+              <td>
+                {s.kind === "image" || s.kind === "audio" ? (
+                  <span className="small muted">{s.kind === "image" ? "Photo" : "Audio"}</span>
+                ) : (
+                  <StateChip state={s.parse_state} />
+                )}
+              </td>
+              <td>{s.kind === "audio" ? (s.duration_seconds ? lengthLabel(s.duration_seconds) : "—") : (s.page_count ?? "—")}</td>
               <td className="small nowrap">{bytes(s.byte_size)}</td>
               <td className="small nowrap">{dateLabel(s.uploaded_at)}</td>
             </tr>
@@ -1140,6 +1147,12 @@ function Details({ s }: { s: Source }) {
         <dd>{SOURCE_KIND[s.kind] ?? s.kind.toUpperCase()}</dd>
         <dt>Size</dt>
         <dd>{bytes(s.byte_size)}</dd>
+        {s.kind === "audio" && (
+          <>
+            <dt>Length</dt>
+            <dd>{s.duration_seconds ? lengthLabel(s.duration_seconds) : "Shown after the first play"}</dd>
+          </>
+        )}
         {COUNT_LABEL[s.kind] && (
           <>
             <dt>{COUNT_LABEL[s.kind]}</dt>
@@ -1195,11 +1208,12 @@ export function SourcePage() {
             { to: `/library/course/${s.course_id}`, label: titles[s.course_id] ?? "Course" },
           ];
           if (s.folder_id && s.folder) crumbs.push({ to: `/library/course/${s.course_id}?folder=${s.folder_id}`, label: s.folder });
-          const body: ReactNode = s.kind === "image" ? <PhotoBody s={s} /> : <SourceViews s={s} />;
+          const body: ReactNode =
+            s.kind === "image" ? <PhotoBody s={s} /> : s.kind === "audio" ? <AudioBody s={s} /> : <SourceViews s={s} />;
           return (
             <>
               <PageHead title={s.filename} crumbs={crumbs}>
-                {s.kind !== "image" && <StateChip state={s.parse_state} />}
+                {s.kind !== "image" && s.kind !== "audio" && <StateChip state={s.parse_state} />}
                 <CategorySelect source={s} />
                 <FolderSelect source={s} />
                 <button

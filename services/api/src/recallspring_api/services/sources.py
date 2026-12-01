@@ -14,7 +14,7 @@ from .. import clock
 from ..config import get_settings
 from ..errors import ApiError
 from ..ingest import jobs, renderer
-from ..ingest.storage import ALLOWED_EXTENSIONS, TEXT_KINDS, commit_blob, storage_key
+from ..ingest.storage import ALLOWED_EXTENSIONS, TEXT_KINDS, UNPARSED_KINDS, commit_blob, storage_key
 from ..models import ConceptSource, Source, SourceSection, User
 from ..schemas import SectionOut, SourceOut
 from .events import learning_event
@@ -68,7 +68,8 @@ KIND_PARSE_MESSAGES = {
 SUPPORTED_FILES = (
     "PDF, Word (.docx), PowerPoint (.pptx), Excel (.xlsx), OpenDocument (.odt, .odp, .ods), Markdown (.md), "
     "plain text (.txt), CSV/TSV, subtitles (.srt, .vtt), Jupyter notebooks (.ipynb), LaTeX (.tex), source code "
-    "(.py, .java, .c, .js, .sql and more) and images (.png, .jpg, .webp)"
+    "(.py, .java, .c, .js, .sql and more), images (.png, .jpg, .webp) and audio (.mp3, .m4a, .wav, .ogg, .opus, "
+    ".flac)"
 )
 
 UPLOAD_ERRORS = {
@@ -124,13 +125,13 @@ def upload_limits(db: Session, user: User) -> dict[str, Any]:
         "page_renderer_available": renderer.available(),
         "extensions": {
             group: sorted(ext for ext, (kind, _) in ALLOWED_EXTENSIONS.items() if _group(kind) == group)
-            for group in ("document", "text", "image")
+            for group in ("document", "text", "image", "audio")
         },
     }
 
 
 def _group(kind: str) -> str:
-    return "text" if kind in TEXT_KINDS else "image" if kind == "image" else "document"
+    return "text" if kind in TEXT_KINDS else kind if kind in UNPARSED_KINDS else "document"
 
 
 def _check_space(db: Session, user: User, size: int) -> None:
@@ -156,7 +157,7 @@ def _check_space(db: Session, user: User, size: int) -> None:
 
 
 def parse_message(source: Source) -> str | None:
-    if source.kind == "image":
+    if source.kind in UNPARSED_KINDS:
         return None
     if source.parse_state == "failed":
         code = source.parse_error or ""
@@ -220,7 +221,18 @@ def source_view(db: Session, source: Source, folders: Tree | None = None) -> dic
         uploaded_at=source.uploaded_at,
         parsed_at=source.parsed_at,
         web_links=source.web_links or [],
+        duration_seconds=source.duration_seconds,
+        transcript_source_id=_transcript_id(db, source),
     ).model_dump(mode="json")
+
+
+def _transcript_id(db: Session, source: Source) -> uuid.UUID | None:
+    if source.kind != "audio" or source.transcript_source_id is None:
+        return None
+    from .audio import linked_transcript
+
+    t = linked_transcript(db, source)
+    return t.id if t is not None else None
 
 
 def section_view(section: SourceSection) -> dict[str, Any]:
@@ -286,14 +298,15 @@ def create_source(
         duplicate_of_id=existing.id if existing else None,
         parse_state="pending",
     )
-    if kind == "image":
-        # No text extraction (no OCR): the image is kept as is and Claude looks at it on request (view_image).
+    if kind in UNPARSED_KINDS:
+        # No text extraction: an image is kept as is and Claude looks at it on request (view_image, no OCR); audio
+        # is played in the browser, and its words come only from a transcript the learner adds (no speech-to-text).
         source.parse_state = "ready"
         source.parsed_at = clock.now()
-        source.parse_notes = ["image"]
+        source.parse_notes = [kind]
     db.add(source)
     db.flush()
-    if kind != "image":
+    if kind not in UNPARSED_KINDS:
         jobs.enqueue(db, user_id=user.id, type=jobs.EXTRACT_SOURCE, payload={"source_id": str(source.id), "version": 1})
     if kind in renderer.RENDERABLE and renderer.available():  # pages for the web app, after the text (pages.py)
         jobs.enqueue(db, user_id=user.id, type=jobs.RENDER_PAGES, payload={"source_id": str(source.id)})

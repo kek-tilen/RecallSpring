@@ -9524,3 +9524,65 @@ input.switch:focus-visible {
   padding: 4px 8px;
   text-align: right;
 }
+
+/* ------------------------------------------------------------------ audio as material (2026-12-01) */
+
+.audio-el {
+  display: block;
+  width: 100%;
+  margin-bottom: 10px;
+}
+
+.audio-tools {
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.audio-speed {
+  min-width: 4.5em;
+  font-variant-numeric: tabular-nums;
+}
+
+.transcript {
+  max-height: 420px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overscroll-behavior: contain;
+}
+
+.transcript li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: var(--radius-control);
+  line-height: 1.5;
+}
+
+.transcript li[aria-current="true"] {
+  background: var(--surface);
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+
+.transcript-time {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 0.85em;
+  font-variant-numeric: tabular-nums;
+  color: var(--primary);
+  cursor: pointer;
+}
+
+.transcript.plain p {
+  margin: 0 0 10px;
+}
+
+.transcript-pick select {
+  max-width: min(14rem, 52vw);
+  text-overflow: ellipsis;
+}

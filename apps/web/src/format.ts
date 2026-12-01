@@ -71,6 +71,23 @@ export function bytes(n: number): string {
   return `${(n / 1024 ** 3).toFixed(n % 1024 ** 3 === 0 ? 0 : 1)} GB`;
 }
 
+/** A time in a recording: 4:05, 1:02:03. */
+export function mediaTime(seconds: number): string {
+  const t = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
+  const h = Math.floor(t / 3600);
+  const m = Math.floor((t % 3600) / 60);
+  const s = String(t % 60).padStart(2, "0");
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
+}
+
+/** A recording's length in words: "42 min", "1 h 05 min", "40 s". */
+export function lengthLabel(seconds: number): string {
+  const t = Math.round(seconds);
+  if (t < 60) return `${t} s`;
+  const m = Math.round(t / 60);
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`;
+}
+
 export function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
@@ -192,6 +209,7 @@ export const SOURCE_KIND: Record<string, string> = {
   code: "Code",
   latex: "LaTeX",
   image: "Photo",
+  audio: "Audio",
 };
 
 /** What the page count means for each kind (Word and text files have no fixed pages). */
@@ -228,6 +246,8 @@ export function parseNoteLabel(note: string): string {
       return "Only the beginning was extracted because the file is very large.";
     case "image":
       return "Photo: no text is extracted. Your assistant can look at it on request.";
+    case "audio":
+      return "Audio: nothing is transcribed. Your assistant reads the transcript you link to it.";
     case "decoded_as":
       return "Read as Windows-1250 (Central European) text because the file is not UTF-8. If letters look wrong, save it as UTF-8 and upload it again.";
     case "includes_not_resolved": {

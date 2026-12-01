@@ -221,11 +221,14 @@ asks for, then continue. If nothing was saved yet, say so and wait.
 
 Building the library (only when the learner asks): create_course; import_file for a PDF, Word (.docx),
 PowerPoint (.pptx), Excel (.xlsx), OpenDocument (.odt/.odp/.ods), Markdown or text, CSV/TSV, subtitles (.srt/.vtt),
-Jupyter notebook (.ipynb), LaTeX (.tex) or source code file, or a photo (.png/.jpg/.webp) on this computer (it goes
+Jupyter notebook (.ipynb), LaTeX (.tex) or source code file, a photo (.png/.jpg/.webp) or audio
+(.mp3/.m4a/.wav/.ogg/.opus/.flac) on this computer (it goes
 straight to RecallSpring, not through the chat; up to 100 MB for documents, 10 MB for text) with a category
 (material, notes, exercises, past_paper); add_text_source only for short pasted text; then read the sections and
 create_concepts linked to the section IDs that support them. Images have no extracted text: look at one with
 view_image only when it helps (e.g. the learner's handwritten notes or solved exercises in the outline).
+Audio has no text either: the learner plays it in RecallSpring. Read its transcript (transcript_source_id, a
+subtitles or text file of the course) and cite it by time; without one, never say what the recording contains.
 Slides are cited as "slide N" (speaker notes included), documents, notebooks and LaTeX by heading,
 spreadsheets and CSV by rows, code by lines, subtitles of recorded lectures by time ("05:00–10:00").
 Seeing what text can't carry: view_page shows a PDF page as an image (scanned pages: pages_without_text or a failed
@@ -1096,13 +1099,14 @@ IMPORT_EXTENSIONS = {
     *(".pdf", ".md", ".markdown", ".txt", ".png", ".jpg", ".jpeg", ".webp"),
     *(".docx", ".pptx", ".ppsx", ".xlsx", ".odt", ".odp", ".ods"),
     *(".csv", ".tsv", ".srt", ".vtt", ".ipynb", ".tex"),
+    *(".mp3", ".m4a", ".wav", ".ogg", ".opus", ".oga", ".flac", ".weba"),
     *CODE_EXTENSIONS,
 }
 OLD_OFFICE = {".doc", ".ppt", ".pps", ".xls", ".docm", ".pptm", ".xlsm", ".rtf"}
 SUPPORTED = (
     "PDF, Word (.docx), PowerPoint (.pptx), Excel (.xlsx), OpenDocument (.odt, .odp, .ods), Markdown (.md), text "
-    "(.txt), CSV/TSV, subtitles (.srt, .vtt), notebooks (.ipynb), LaTeX (.tex), source code and photos "
-    "(.png, .jpg, .webp)"
+    "(.txt), CSV/TSV, subtitles (.srt, .vtt), notebooks (.ipynb), LaTeX (.tex), source code, photos "
+    "(.png, .jpg, .webp) and audio (.mp3, .m4a, .wav, .ogg, .opus, .flac)"
 )
 IMAGE_FORMATS = {"image/png": "png", "image/jpeg": "jpeg", "image/gif": "gif", "image/webp": "webp"}
 MAX_IMPORT_BYTES = 100 * 1024 * 1024  # RecallSpring applies its own, smaller limits to text files and photos
@@ -1187,8 +1191,9 @@ async def import_file(
     folder: str | None = None,
 ) -> str:
     """Import a PDF, Word (.docx), PowerPoint (.pptx), Excel (.xlsx), OpenDocument (.odt/.odp/.ods), Markdown or
-    text, CSV/TSV, subtitles (.srt/.vtt), notebook (.ipynb), LaTeX (.tex) or source code file, or a photo
-    (.png/.jpg/.webp), from this computer into a course, then wait for text extraction (images have none; pictures
+    text, CSV/TSV, subtitles (.srt/.vtt), notebook (.ipynb), LaTeX (.tex) or source code file, a photo
+    (.png/.jpg/.webp) or audio (.mp3/.m4a/.wav/.ogg; import its subtitles or transcript too), from this computer
+    into a course, then wait for text extraction (images and audio have none; pictures
     inside files are marked [picture N] and can be viewed with view_page). category: material (lecture slides,
     script, recorded-lecture subtitles), notes (the learner's own
     notes), exercises (solved tasks), past_paper (old kolokvij/exam). The file is sent directly to RecallSpring and

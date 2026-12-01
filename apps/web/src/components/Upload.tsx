@@ -8,7 +8,8 @@ import { ErrorNote } from "./ui";
 
 // Until the server's list has loaded (it also lists code files); the server checks every file again.
 const FALLBACK_ACCEPT =
-  ".pdf,.docx,.pptx,.ppsx,.xlsx,.odt,.odp,.ods,.md,.markdown,.txt,.csv,.tsv,.srt,.vtt,.ipynb,.tex,.png,.jpg,.jpeg,.webp";
+  ".pdf,.docx,.pptx,.ppsx,.xlsx,.odt,.odp,.ods,.md,.markdown,.txt,.csv,.tsv,.srt,.vtt,.ipynb,.tex,.png,.jpg,.jpeg,.webp," +
+  ".mp3,.m4a,.wav,.ogg,.opus,.oga,.flac,.weba";
 const MB = 1024 * 1024;
 const MAX_FOLDER_FILES = 500;
 const SKIPPED_DIRS = new Set(["__macosx", ".git", "node_modules", "__pycache__", ".ipynb_checkpoints"]);
@@ -125,7 +126,8 @@ export function Upload({
   const limits = useUploadLimits();
   const chosen = fixedCourse ?? (courseId || courses.data?.[0]?.id || "");
   const groups = limits.data?.extensions;
-  const accept = (groups ? [...groups.document, ...groups.text, ...groups.image].join(",") : FALLBACK_ACCEPT) + ",.zip";
+  const accept =
+    (groups ? [...groups.document, ...groups.text, ...groups.image, ...(groups.audio ?? [])].join(",") : FALLBACK_ACCEPT) + ",.zip";
   const allowed = new Set(accept.split(","));
 
   /** Documents may be large (pictures, scans); text files need far less. Photos are shrunk before upload. */

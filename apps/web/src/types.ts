@@ -279,6 +279,31 @@ export interface Source {
   uploaded_at: string;
   parsed_at: string | null;
   web_links?: WebLink[]; // origin "web" only
+  duration_seconds?: number | null; // audio: the length a browser read
+  transcript_source_id?: string | null; // audio: the linked subtitles or text file
+}
+
+export interface AudioPlayback {
+  position_seconds: number;
+  speed: number;
+  updated_at: string | null;
+  duration_seconds: number | null;
+}
+
+export interface TranscriptCue {
+  start: number;
+  end: number;
+  speaker: string | null;
+  text: string;
+}
+
+export interface AudioTranscript {
+  source_id: string | null;
+  filename: string | null;
+  timed: boolean;
+  cues: TranscriptCue[];
+  paragraphs: string[];
+  notes: string[];
 }
 
 export interface Folder {
@@ -525,7 +550,7 @@ export interface UploadLimits {
   library_bytes: number;
   library_used_bytes: number;
   page_renderer_available: boolean;
-  extensions: { document: string[]; text: string[]; image: string[] };
+  extensions: { document: string[]; text: string[]; image: string[]; audio?: string[] };
 }
 
 export interface DeletedTarget {

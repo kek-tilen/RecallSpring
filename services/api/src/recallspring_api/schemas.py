@@ -171,6 +171,20 @@ class SourcePatch(BaseModel):
     category: MaterialCategory
 
 
+class AudioPlaybackIn(BaseModel):
+    """Where the learner is in an audio file, the speed, and the length their browser read (optional)."""
+
+    position_seconds: float = Field(ge=0, le=86_400)
+    speed: Literal[0.75, 1.0, 1.25, 1.5, 1.75, 2.0] = 1.0
+    duration_seconds: float | None = Field(default=None, gt=0, le=86_400)
+
+
+class AudioTranscriptIn(BaseModel):
+    """A subtitles or text file of the learner's as the audio's transcript; null unlinks it."""
+
+    transcript_source_id: uuid.UUID | None = None
+
+
 class FolderIn(BaseModel):
     course_id: uuid.UUID
     parent_id: uuid.UUID | None = None
@@ -636,6 +650,8 @@ class SourceOut(BaseModel):
     uploaded_at: datetime
     parsed_at: datetime | None
     web_links: list[dict[str, Any]] = Field(default_factory=list)
+    duration_seconds: float | None = None
+    transcript_source_id: uuid.UUID | None = None
 
 
 class SectionOut(BaseModel):

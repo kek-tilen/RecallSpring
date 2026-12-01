@@ -32,6 +32,16 @@ ALLOWED_EXTENSIONS = {
     ".jpg": ("image", "image/jpeg"),
     ".jpeg": ("image", "image/jpeg"),
     ".webp": ("image", "image/webp"),
+    # Recorded lectures, podcasts and audio overviews (2026-12-01). Kept as they are and played in the browser;
+    # nothing is decoded or transcribed on the server. A transcript comes as its own subtitles or text file.
+    ".mp3": ("audio", "audio/mpeg"),
+    ".m4a": ("audio", "audio/mp4"),
+    ".wav": ("audio", "audio/wav"),
+    ".ogg": ("audio", "audio/ogg"),
+    ".opus": ("audio", "audio/ogg"),
+    ".oga": ("audio", "audio/ogg"),
+    ".flac": ("audio", "audio/flac"),
+    ".weba": ("audio", "audio/webm"),
     # Office Open XML. Only the text is read (office.py); macros, embedded objects and links are never run.
     ".docx": ("docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
     ".pptx": ("pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
@@ -74,6 +84,22 @@ def upload_limit(filename: str) -> int:
         return settings.max_image_upload_bytes
     return settings.max_upload_bytes
 
+
+def _mp3(h: bytes) -> bool:
+    # An ID3v2 tag, or straight into an MPEG audio frame (11 sync bits set).
+    return h.startswith(b"ID3") or (len(h) > 1 and h[0] == 0xFF and h[1] & 0xE0 == 0xE0)
+
+
+AUDIO_MAGIC = {
+    "audio/mpeg": _mp3,
+    "audio/mp4": lambda h: h[4:8] == b"ftyp",
+    "audio/wav": lambda h: h[:4] == b"RIFF" and h[8:12] == b"WAVE",
+    "audio/ogg": lambda h: h.startswith(b"OggS"),
+    "audio/flac": lambda h: h.startswith(b"fLaC"),
+    "audio/webm": lambda h: h.startswith(b"\x1a\x45\xdf\xa3"),  # EBML header
+}
+# Kinds kept as they are, with no text extracted: ready as soon as they are stored.
+UNPARSED_KINDS = {"image", "audio"}
 
 IMAGE_MAGIC = {
     "image/png": lambda h: h.startswith(b"\x89PNG\r\n\x1a\n"),
@@ -175,6 +201,8 @@ def sniff(head: bytes, filename: str) -> tuple[str, str]:
     if kind != "pdf" and is_pdf:
         raise StorageError("content_does_not_match_type")
     if kind == "image" and not IMAGE_MAGIC[mime](head):
+        raise StorageError("content_does_not_match_type")
+    if kind == "audio" and not AUDIO_MAGIC[mime](head):
         raise StorageError("content_does_not_match_type")
     if kind == "notebook" and not head.lstrip(b"\xef\xbb\xbf \t\r\n").startswith(b"{"):
         raise StorageError("content_does_not_match_type")
