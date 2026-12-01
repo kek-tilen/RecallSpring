@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import uuid
 from pathlib import Path
@@ -11,6 +12,22 @@ import httpx
 from mcp.server.mcpserver.exceptions import ToolError
 
 DEFAULT_API_URL = "http://127.0.0.1:4318"
+
+# At most this many calls to the API at once from this process (2026-12-01): an assistant may run 20 tool calls in
+# parallel (e.g. reading every section of a chapter); the rest wait their turn instead of arriving together.
+API_CONCURRENCY = max(1, min(int(os.environ.get("RS_MCP_API_CONCURRENCY", "4") or 4), 32))
+_slots: dict[asyncio.AbstractEventLoop, asyncio.Semaphore] = {}
+
+
+def _api_slot() -> asyncio.Semaphore:
+    """One limit per event loop, shared by every client (the remote server makes a client per token)."""
+    loop = asyncio.get_running_loop()
+    slot = _slots.get(loop)
+    if slot is None:
+        for old in [lp for lp in _slots if lp.is_closed()]:
+            del _slots[old]
+        slot = _slots[loop] = asyncio.Semaphore(API_CONCURRENCY)
+    return slot
 
 
 def default_token_file() -> Path:
@@ -55,7 +72,8 @@ class RecallSpringClient:
     async def get_bytes(self, path: str) -> tuple[bytes, str]:
         """Raw response body and its content type (images)."""
         try:
-            response = await self._http.request("GET", path)
+            async with _api_slot():
+                response = await self._http.request("GET", path)
         except httpx.TransportError as exc:
             raise ConnectorError(
                 f"RecallSpring is not reachable at {self.api_url}. Start the RecallSpring API and try again."
@@ -76,7 +94,8 @@ class RecallSpringClient:
 
     async def _send(self, method: str, path: str, **kwargs: Any) -> Any:
         try:
-            response = await self._http.request(method, path, **kwargs)
+            async with _api_slot():
+                response = await self._http.request(method, path, **kwargs)
         except httpx.TransportError as exc:
             raise ConnectorError(
                 f"RecallSpring is not reachable at {self.api_url}. Start the RecallSpring API and try again."
@@ -89,7 +108,8 @@ class RecallSpringClient:
         """The status of ``GET /hello`` (the remote connector's token check): 200 accepted, 401 invalid or revoked,
         429 daily limit, 0 when the API is not reachable."""
         try:
-            response = await self._http.get("/hello")
+            async with _api_slot():
+                response = await self._http.get("/hello")
         except httpx.TransportError:
             return 0
         return response.status_code

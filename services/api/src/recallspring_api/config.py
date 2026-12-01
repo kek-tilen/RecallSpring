@@ -26,6 +26,11 @@ class Settings(BaseSettings):
         default="postgresql+psycopg://recallspring@127.0.0.1:55432/recallspring",
         description="SQLAlchemy URL. The password belongs in the environment, never in code.",
     )
+    # Connections per process (2026-12-01). Pool + overflow must cover the 40 worker threads that run the routes:
+    # with fewer, a burst of parallel requests (an assistant reading many sections at once) left requests holding a
+    # connection while waiting for a thread, and the others waiting for a connection, until the 30 s pool timeout.
+    db_pool_size: int = Field(default=10, ge=1, le=50)
+    db_max_overflow: int = Field(default=30, ge=0, le=100)
 
     # Sessions and cookies
     cookie_secure: bool = True
