@@ -185,6 +185,28 @@ class AudioTranscriptIn(BaseModel):
     transcript_source_id: uuid.UUID | None = None
 
 
+class AudioChapterIn(BaseModel):
+    """One chapter: where it starts (seconds) and its title (plain text; cleaned and cut to 120 characters)."""
+
+    start: float = Field(ge=0, le=86_400)
+    title: str = Field(default="", max_length=300)
+
+
+class AudioChaptersIn(BaseModel):
+    """The learner's own chapters for an audio file (2026-12-02): an accepted suggestion
+    (``accept_suggestion``), possibly edited, or chapters they edited or added."""
+
+    chapters: list[AudioChapterIn] = Field(min_length=2, max_length=200)
+    accept_suggestion: bool = False
+
+
+class ConnectorAudioChaptersIn(BaseModel):
+    """Chapters an assistant read from the recording's timed transcript; saved as a suggestion only."""
+
+    chapters: list[AudioChapterIn] = Field(min_length=2, max_length=200)
+    model_name: str | None = Field(default=None, max_length=120)
+
+
 class FolderIn(BaseModel):
     course_id: uuid.UUID
     parent_id: uuid.UUID | None = None

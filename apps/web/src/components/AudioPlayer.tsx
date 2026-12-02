@@ -22,11 +22,14 @@ import { get, request } from "../api";
 import { mediaTime } from "../format";
 import { useCourses, useSources } from "../queries";
 import type {
+  AudioChapter,
   AudioPlayback,
   AudioTranscript,
+  AudioWaveform,
   Source,
   TranscriptCue,
 } from "../types";
+import { ChaptersCard, CheckWhatStuck } from "./AudioChapters";
 import {
   AudioProvider,
   useAudio,
@@ -41,19 +44,9 @@ const TRANSCRIPT_KINDS = new Set(["subtitles", "text", "markdown"]);
 const PHONE = "(max-width: 860px)";
 const PANEL_KEY = "rs-audio-panel";
 
-/** A chapter stored in the audio file (read by the server with ffmpeg). */
-export interface Chapter {
-  start: number;
-  end: number;
-  title: string;
-}
-
-interface Waveform {
-  state: "ready" | "preparing" | "unavailable";
-  peaks: number[];
-  duration: number | null;
-  chapters?: Chapter[];
-}
+/** A chapter: from the file, the transcript's headings, the learner's own, or an assistant's suggestion. */
+export type Chapter = AudioChapter;
+type Waveform = AudioWaveform;
 
 /** The cue being spoken at `time`: the last one that has started (cues are in time order). */
 export function cueAt(cues: TranscriptCue[], time: number): number {
@@ -233,7 +226,9 @@ function AudioPage({ s }: { s: Source }) {
     enabled: !current,
   });
   const wave = useWaveform(s.id);
-  const chapters = wave.data?.chapters ?? [];
+  // A suggestion waiting for the learner is previewed on the waveform until it is accepted or dismissed.
+  const chapters = wave.data?.suggested ?? wave.data?.chapters ?? [];
+  const transcript = useTranscript(s);
 
   // Open the recording in the app's player unless another one is playing right now.
   useEffect(() => {
@@ -352,15 +347,26 @@ function AudioPage({ s }: { s: Source }) {
         Your place and speed are kept for all your devices. Listening does not
         change grades or review dates.
       </p>
-      {chapters.length > 0 && (
-        <Card id="audio-chapters" title="Chapters" meta="from the file">
+      <ChaptersCard
+        s={s}
+        wave={wave.data}
+        time={time}
+        timedTranscript={!!transcript.data?.timed}
+        list={
           <ChapterList
             chapters={chapters}
             time={time}
             onSeek={(t) => seek(t, true)}
           />
-        </Card>
-      )}
+        }
+      />
+      <CheckWhatStuck
+        s={s}
+        time={time}
+        duration={duration}
+        chapters={chapters}
+        current={current}
+      />
       <TranscriptCard
         s={s}
         time={time}
@@ -1192,6 +1198,7 @@ function TranscriptCard({
     onSuccess: (updated) => {
       qc.setQueryData(["source", s.id], updated);
       void qc.invalidateQueries({ queryKey: ["transcript", s.id] });
+      void qc.invalidateQueries({ queryKey: ["waveform", s.id] });
     },
   });
   const [follow, setFollow] = useState(true);

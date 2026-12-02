@@ -1418,11 +1418,44 @@ class AudioPosition(Base):
     source_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("sources.id"), primary_key=True)
     position_seconds: Mapped[float] = mapped_column(Float, nullable=False)
     speed: Mapped[float] = mapped_column(Float, nullable=False)
+    # The furthest point reached on any device (migration 0055), for "Check what stuck" (what you heard).
+    furthest_seconds: Mapped[float] = mapped_column(Float, nullable=False, server_default="0", default=0.0)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     __table_args__ = (
         CheckConstraint("position_seconds >= 0 AND position_seconds <= 86400", name="position"),
+        CheckConstraint("furthest_seconds >= 0 AND furthest_seconds <= 86400", name="furthest"),
         CheckConstraint("speed >= 0.5 AND speed <= 3", name="speed"),
+    )
+
+
+class AudioChapterSet(Base):
+    """A whole list of chapters ``[{start, title}]`` for one audio file (migration 0055, 2026-12-02): the learner's
+    own (``learner``) or an assistant's suggestion (``suggested``, shown as suggested until accepted). Never changed
+    in place: a new set replaces the old one, which is soft-deleted. At most one live set of each origin per file."""
+
+    __tablename__ = "audio_chapter_sets"
+
+    id: Mapped[uuid.UUID] = _pk()
+    user_id: Mapped[uuid.UUID] = _owner()
+    source_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sources.id"), nullable=False, index=True)
+    origin: Mapped[str] = mapped_column(String(12), nullable=False)
+    chapters: Mapped[list[Any]] = mapped_column(JSONB, nullable=False)
+    model_name: Mapped[str | None] = mapped_column(String(120))
+    accepted_from: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    created_at: Mapped[datetime] = _created()
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        CheckConstraint("origin IN ('learner','suggested')", name="origin"),
+        CheckConstraint("jsonb_typeof(chapters) = 'array'", name="chapters"),
+        Index(
+            "uq_audio_chapter_sets_live",
+            "source_id",
+            "origin",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
     )
 
 

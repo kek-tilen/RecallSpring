@@ -283,8 +283,38 @@ export interface Source {
   transcript_source_id?: string | null; // audio: the linked subtitles or text file
 }
 
+/** A chapter of an audio file: from the file, the transcript's headings, the learner, or an assistant's suggestion. */
+export interface AudioChapter {
+  start: number;
+  end: number;
+  title: string;
+}
+
+/** GET /sources/{id}/waveform: the bar's heights and the chapters in force (2026-12-02: with where they come from
+ *  and an assistant's suggestion waiting for the learner). */
+export interface AudioWaveform {
+  state: "ready" | "preparing" | "unavailable";
+  peaks: number[];
+  duration: number | null;
+  chapters?: AudioChapter[];
+  chapters_origin?: "yours" | "file" | "transcript" | null;
+  own_chapters?: "file" | "transcript" | null;
+  suggested?: AudioChapter[] | null;
+  suggested_by?: string | null;
+}
+
+/** A concept of the course whose evidence is in the recording's transcript, with the part it covers (seconds). */
+export interface TranscriptConcept {
+  id: string;
+  term: string;
+  start: number | null;
+  end: number | null;
+}
+
 export interface AudioPlayback {
   position_seconds: number;
+  /** the furthest point reached on any device (2026-12-02) */
+  furthest_seconds?: number;
   speed: number;
   updated_at: string | null;
   duration_seconds: number | null;
@@ -304,6 +334,7 @@ export interface AudioTranscript {
   cues: TranscriptCue[];
   paragraphs: string[];
   notes: string[];
+  concepts?: TranscriptConcept[];
 }
 
 export interface Folder {

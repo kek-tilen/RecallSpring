@@ -229,6 +229,7 @@ create_concepts linked to the section IDs that support them. Images have no extr
 view_image only when it helps (e.g. the learner's handwritten notes or solved exercises in the outline).
 Audio has no text either: the learner plays it in RecallSpring. Read its transcript (transcript_source_id, a
 subtitles or text file of the course) and cite it by time; without one, never say what the recording contains.
+Chapters only when the learner asks: suggest_audio_chapters from the timed transcript; the learner accepts them.
 Slides are cited as "slide N" (speaker notes included), documents, notebooks and LaTeX by heading,
 spreadsheets and CSV by rows, code by lines, subtitles of recorded lectures by time ("05:00–10:00").
 Seeing what text can't carry: view_page shows a PDF page as an image (scanned pages: pages_without_text or a failed
@@ -942,6 +943,23 @@ async def create_facts(course_id: str, facts: list[FactDraft], model_name: str |
     model_name: the model you are running as, if known."""
     payload = {"course_id": course_id, "facts": [f.model_dump() for f in facts], "model_name": model_name}
     return as_json(await get_client().post("/facts", payload))
+
+
+class AudioChapter(BaseModel):
+    start: float = Field(ge=0, le=86_400, description="Where the chapter starts, in seconds from the beginning")
+    title: str = Field(min_length=1, max_length=120, description="A short title in the recording's language")
+
+
+@mcp.tool(annotations=APPEND)
+async def suggest_audio_chapters(source_id: str, chapters: list[AudioChapter], model_name: str | None = None) -> str:
+    """Propose chapters for an audio file of the course, only when the learner asks: read its timed transcript
+    (transcript_source_id) and give each chapter its start time and a short title, 2 to 200 chapters, the first at 0.
+    You cannot listen: never guess from anything but the transcript. RecallSpring moves each start to the beginning
+    of its transcript line and shows them as suggested on the recording's page; only the learner accepts, edits or
+    dismisses them, so tell them to look there. A new suggestion replaces your earlier one.
+    model_name: the model you are running as, if known."""
+    payload = {"chapters": [c.model_dump() for c in chapters], "model_name": model_name}
+    return as_json(await get_client().post(f"/sources/{source_id}/chapters/suggestion", payload))
 
 
 @mcp.tool(annotations=READ)

@@ -53,6 +53,7 @@ from ..schemas import (
     CheatSheetWriteIn,
     ConnectorAssessmentIn,
     ConnectorAttemptIn,
+    ConnectorAudioChaptersIn,
     ConnectorConceptsIn,
     ConnectorFactsIn,
     ConnectorPaceIn,
@@ -101,6 +102,7 @@ from ..services import (
     week,
 )
 from ..services import attempts as attempt_svc
+from ..services import audio as audio_svc
 from ..services import explanations as explanation_svc
 from ..services import facts as facts_svc
 from ..services import folders as folder_svc
@@ -527,6 +529,32 @@ def create_facts(
     return commit_with_response(db, ctx, payload, 201, body)
 
 
+@router.post("/sources/{source_id}/chapters/suggestion")
+def suggest_audio_chapters(
+    source_id: uuid.UUID,
+    payload: ConnectorAudioChaptersIn,
+    ctx: WriteCtx = Depends(connector_write_ctx),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    """Chapters for an audio file, read from its timed transcript (2026-12-02). Saved as a suggestion that replaces an
+    earlier one; each start moves to the start of its transcript line. Only the learner accepts chapters."""
+    if replay := replay_if_seen(db, ctx, payload):
+        return replay
+    source = owned(db, Source, source_id, ctx.user.id, for_update=True)
+    model = ctx.model or payload.model_name
+    by = assistants.name_of(ctx.client) + (f" · {model}" if model else "")
+    body = audio_svc.suggest_chapters(
+        db,
+        ctx.user,
+        source,
+        [(c.start, c.title) for c in payload.chapters],
+        model_name=by,
+        now=clock.now(),
+        request_id=ctx.request_id,
+    )
+    return commit_with_response(db, ctx, payload, 200, body)
+
+
 @router.get("/facts")
 def list_facts(
     course_id: uuid.UUID = Query(), ctx: Ctx = Depends(connector_ctx), db: Session = Depends(get_db)
@@ -822,7 +850,8 @@ def source_status(
     if source.kind == "audio":
         view["how_to_read"] = (
             "Audio: no text is extracted. Read the transcript's sections (get_source_status of transcript_source_id) "
-            "and cite them by time."
+            "and cite them by time. When the learner asks for chapters, propose them from the timed transcript with "
+            "suggest_audio_chapters; the learner accepts them."
             if view["transcript_source_id"]
             else "Audio without a transcript: you cannot know what it says. Ask the learner for its subtitles or "
             "transcript (import_file), then they choose it on the file's page in RecallSpring."

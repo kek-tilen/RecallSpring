@@ -1058,6 +1058,17 @@ async def test_cheat_sheet_tools(api: FakeApi, monkeypatch: pytest.MonkeyPatch) 
     assert "give them the link (web_url)" in instructions
 
 
+async def test_suggest_audio_chapters_posts_a_suggestion(api: FakeApi) -> None:
+    api.route("POST", "/sources/a1/chapters/suggestion", 200, {"suggested": [], "note": "Saved as a suggestion."})
+    chapters = [{"start": 0, "title": "Keys"}, {"start": 402.5, "title": "Functional dependencies"}]
+    async with Client(mcp) as client:
+        tools = {t.name: t for t in (await client.list_tools()).tools}
+        await client.call_tool("suggest_audio_chapters", {"source_id": "a1", "chapters": chapters, "model_name": "m"})
+    assert tools["suggest_audio_chapters"].annotations.read_only_hint is not True
+    body = json.loads(api.requests[0].content)
+    assert body == {"chapters": chapters, "model_name": "m"}
+
+
 async def test_create_facts_sends_both_ways_and_sources(api: FakeApi) -> None:
     api.route("POST", "/facts", 201, {"created": [], "skipped": []})
     api.route("GET", "/facts", 200, {"summary": {"total": 0}, "items": []})

@@ -224,10 +224,39 @@ def parse_chapters(text: str, duration: float | None = None) -> list[dict[str, A
         start, end = max(0.0, start), min(float(limit), end)
         if end - start < 1:
             continue
-        title = " ".join(_CONTROL.sub(" ", item.get("title", "")).split())[:MAX_CHAPTER_TITLE].strip()
+        title = clean_title(item.get("title", ""))
         chapters.append({"start": round(start, 2), "end": round(end, 2), "title": title})
     chapters.sort(key=lambda c: c["start"])
     chapters = chapters[:MAX_CHAPTERS]
+    for n, chapter in enumerate(chapters, 1):
+        chapter["title"] = chapter["title"] or f"Chapter {n}"
+    return chapters if len(chapters) >= 2 else []
+
+
+def clean_title(title: str) -> str:
+    """A chapter title as plain text: no control characters, spaces collapsed, at most MAX_CHAPTER_TITLE."""
+    return " ".join(_CONTROL.sub(" ", title or "").split())[:MAX_CHAPTER_TITLE].strip()
+
+
+def chapters_from_starts(items: list[tuple[float, str]], duration: float | None) -> list[dict[str, Any]]:
+    """``[{start, end, title}]`` from chapter starts and titles (from a transcript, the learner or an assistant):
+    each chapter ends where the next one starts, the last at the end of the recording. The same rules as the file's
+    chapters: inside the recording, at most MAX_CHAPTERS, under a second dropped, fewer than two is none."""
+    limit = float(duration) if duration and duration > 0 else None
+    starts: list[tuple[float, str]] = []
+    for start, title in sorted(items, key=lambda x: x[0]):
+        start = round(max(0.0, float(start)), 2)
+        if limit is not None and start >= limit:
+            continue
+        if starts and start - starts[-1][0] < 1:
+            continue
+        starts.append((start, clean_title(title)))
+    starts = starts[:MAX_CHAPTERS]
+    chapters: list[dict[str, Any]] = []
+    for i, (start, title) in enumerate(starts):
+        end = starts[i + 1][0] if i + 1 < len(starts) else (limit if limit is not None else start + 1)
+        chapters.append({"start": start, "end": round(end, 2), "title": title})
+    chapters = [c for c in chapters if c["end"] - c["start"] >= 1]
     for n, chapter in enumerate(chapters, 1):
         chapter["title"] = chapter["title"] or f"Chapter {n}"
     return chapters if len(chapters) >= 2 else []

@@ -10444,3 +10444,104 @@ input.switch:focus-visible {
 .mini-round.soft {
   position: relative;
 }
+
+/* ------------------------------------------------------------------ audio step 3: chapters, Check what stuck */
+
+.tag-suggested {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--warning-bg);
+  color: var(--warning);
+  border: 1px dashed var(--warning);
+  font: 600 0.72rem/1.4 system-ui, sans-serif;
+  vertical-align: 2px;
+}
+
+.chapter-edit,
+.chapter-preview {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.chapter-edit li,
+.chapter-preview li {
+  display: grid;
+  grid-template-columns: 26px 1fr auto 28px;
+  gap: 10px;
+  align-items: center;
+  padding: 6px 2px;
+}
+
+.chapter-preview li {
+  grid-template-columns: 26px 1fr auto;
+}
+
+.chapter-edit li + li,
+.chapter-preview li + li {
+  border-top: 1px solid var(--border);
+}
+
+.chapter-edit input {
+  width: 100%;
+  min-width: 0;
+}
+
+.chapter-edit-time {
+  font-size: 0.8rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.chapter-edit .icon-button {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.chapter-edit .icon-button:hover {
+  background: var(--bg);
+  color: var(--text);
+}
+
+.chapter-edit-actions {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.chapter-edit-actions .spacer {
+  flex: 1;
+}
+
+.stuck-scope {
+  border: 0;
+  margin: 4px 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.stuck-concepts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.chip.chip-suggested {
+  border-style: dashed;
+  border-color: var(--warning);
+  background: var(--warning-bg);
+  color: var(--warning);
+}

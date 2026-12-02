@@ -28,6 +28,7 @@ from ..ingest.storage import (
 )
 from ..models import Course, Job, Source, SourceSection
 from ..schemas import (
+    AudioChaptersIn,
     AudioPlaybackIn,
     AudioTranscriptIn,
     MaterialCategory,
@@ -372,6 +373,52 @@ def audio_waveform(
     if view["state"] == "preparing" and not _queued(db, source, jobs.AUDIO_WAVEFORM):
         jobs.enqueue(db, user_id=ctx.user.id, type=jobs.AUDIO_WAVEFORM, payload={"source_id": str(source.id)})
         db.commit()
+    return audio_svc.chapter_view(db, source, view)
+
+
+@router.put("/sources/{source_id}/chapters")
+def save_chapters(
+    source_id: uuid.UUID, payload: AudioChaptersIn, ctx: WriteCtx = Depends(write_ctx), db: Session = Depends(get_db)
+) -> JSONResponse:
+    """The learner's own chapters: an assistant's suggestion accepted (``accept_suggestion``, possibly edited), or
+    chapters they edited or added. They replace the learner's earlier ones, which are kept soft-deleted."""
+    if replay := replay_if_seen(db, ctx, payload):
+        return replay
+    source = owned(db, Source, source_id, ctx.user.id, for_update=True)
+    audio_svc.save_chapters(
+        db,
+        ctx.user,
+        source,
+        [(c.start, c.title) for c in payload.chapters],
+        accept_suggestion=payload.accept_suggestion,
+        now=clock.now(),
+        request_id=ctx.request_id,
+    )
+    db.flush()
+    return commit_with_response(db, ctx, payload, 200, audio_svc.chapter_view(db, source, waveform.view(source.sha256)))
+
+
+@router.delete("/sources/{source_id}/chapters")
+def reset_chapters(
+    source_id: uuid.UUID, ctx: WriteCtx = Depends(write_ctx), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """Back to the file's or the transcript's chapters (the learner's own are kept soft-deleted and audited)."""
+    source = owned(db, Source, source_id, ctx.user.id, for_update=True)
+    audio_svc.reset_chapters(db, ctx.user, source, now=clock.now(), request_id=ctx.request_id)
+    view = audio_svc.chapter_view(db, source, waveform.view(source.sha256))
+    db.commit()
+    return view
+
+
+@router.delete("/sources/{source_id}/chapters/suggestion")
+def dismiss_chapter_suggestion(
+    source_id: uuid.UUID, ctx: WriteCtx = Depends(write_ctx), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """The learner does not want the assistant's suggested chapters."""
+    source = owned(db, Source, source_id, ctx.user.id, for_update=True)
+    audio_svc.dismiss_suggestion(db, ctx.user, source, now=clock.now(), request_id=ctx.request_id)
+    view = audio_svc.chapter_view(db, source, waveform.view(source.sha256))
+    db.commit()
     return view
 
 

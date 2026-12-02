@@ -14,7 +14,7 @@ from sqlalchemy import select
 from recallspring_api.db import new_session
 from recallspring_api.ingest import waveform
 from recallspring_api.ingest.jobs import run_pending
-from recallspring_api.models import Job, LearningEvent
+from recallspring_api.models import AudioChapterSet, Job, LearningEvent
 from recallspring_api.services.audio import timed_lines
 
 from .conftest import Api
@@ -305,6 +305,10 @@ def test_undecodable_audio_falls_back_to_an_even_bar(owner_api: Api) -> None:
         "peaks": [],
         "duration": None,
         "chapters": [],
+        "chapters_origin": None,
+        "own_chapters": None,
+        "suggested": None,
+        "suggested_by": None,
     }
 
 
@@ -314,3 +318,135 @@ def test_waveform_unavailable_without_ffmpeg(owner_api: Api, monkeypatch: pytest
     assert owner_api.get(f"/sources/{s['id']}/waveform").json()["state"] == "unavailable"
     with new_session() as db:
         assert db.scalar(select(Job).where(Job.type == "audio_waveform")) is None
+
+
+# ---------------------------------------------------------------- chapters and Check what stuck (step 3)
+
+
+def _vtt_with_headings() -> bytes:
+    def ts(t: int) -> str:
+        return f"00:{t // 60:02d}:{t % 60:02d}.000"
+
+    texts = {0: "# Keys", 300: "# Normal forms"}
+    lines = ["WEBVTT", ""]
+    for t in range(0, 720, 60):
+        if t == 480:
+            lines += ["NOTE Chapter: A worked example", ""]
+        lines += [f"{ts(t)} --> {ts(t + 60)}", texts.get(t, f"Talking at second {t}."), ""]
+    return "\n".join(lines).encode()
+
+
+def _audio_with_transcript(api: Api, transcript: bytes = b"", name: str = "lecture.vtt") -> tuple[str, str, str]:
+    cid = course(api)
+    audio = upload(api, cid, "lecture.mp3", MP3 + uuid.uuid4().bytes)
+    api.put(f"/sources/{audio['id']}/playback", {"position_seconds": 0, "speed": 1, "duration_seconds": 720})
+    t = upload(api, cid, name, transcript or _vtt_with_headings())
+    run_pending()
+    assert api.put(f"/sources/{audio['id']}/transcript", {"transcript_source_id": t["id"]}).status_code == 200
+    return cid, audio["id"], t["id"]
+
+
+def test_chapters_from_transcript_headings(owner_api: Api) -> None:
+    _, aid, _ = _audio_with_transcript(owner_api)
+    view = owner_api.get(f"/sources/{aid}/waveform").json()
+    assert view["chapters_origin"] == "transcript" and view["own_chapters"] == "transcript"
+    assert [(c["start"], c["end"], c["title"]) for c in view["chapters"]] == [
+        (0.0, 300.0, "Keys"),
+        (300.0, 480.0, "Normal forms"),
+        (480.0, 720.0, "A worked example"),
+    ]
+    # Heading cues are chapter titles only, not transcript lines.
+    texts = [c["text"] for c in owner_api.get(f"/sources/{aid}/transcript").json()["cues"]]
+    assert "# Keys" not in texts and "Talking at second 60." in texts
+    # A timed text transcript: "[m:ss] # Title"; a heading is never taken for a speaker.
+    txt = b"[0:00] # Intro: why\n[0:00] Hello.\n[1:00] # Keys\n[1:05] Host: A key identifies a row.\n"
+    _, aid2, _ = _audio_with_transcript(owner_api, txt, "podcast.txt")
+    view = owner_api.get(f"/sources/{aid2}/waveform").json()
+    assert [(c["start"], c["title"]) for c in view["chapters"]] == [(0.0, "Intro: why"), (60.0, "Keys")]
+
+
+def test_suggested_chapters_are_accepted_edited_and_reset_by_the_learner(owner_api: Api, conn: Any) -> None:
+    _, aid, _ = _audio_with_transcript(owner_api)
+    path = f"/sources/{aid}/chapters/suggestion"
+    r = conn.post(path, {"chapters": [{"start": 5, "title": "Start"}, {"start": 330.5, "title": "Forms\x07 "}]})
+    assert r.status_code == 200, r.json()
+    # Snapped to the start of the transcript line each falls in; the first to 0; titles cleaned.
+    assert r.json()["suggested"] == [{"start": 0.0, "title": "Start"}, {"start": 300.0, "title": "Forms"}]
+    view = owner_api.get(f"/sources/{aid}/waveform").json()
+    assert view["chapters_origin"] == "transcript" and view["suggested_by"]
+    assert [c["title"] for c in view["suggested"]] == ["Start", "Forms"]
+    # Accepting (edited) makes them the learner's and closes the suggestion.
+    edited = [{"start": 0, "title": "Start"}, {"start": 300, "title": "2NF and 3NF"}]
+    accepted = owner_api.put(f"/sources/{aid}/chapters", {"chapters": edited, "accept_suggestion": True})
+    assert accepted.status_code == 200, accepted.json()
+    body = accepted.json()
+    assert body["chapters_origin"] == "yours" and body["suggested"] is None
+    assert [c["title"] for c in body["chapters"]] == ["Start", "2NF and 3NF"]
+    again = owner_api.put(f"/sources/{aid}/chapters", {"chapters": edited, "accept_suggestion": True})
+    assert again.status_code == 409 and again.json()["code"] == "no_suggestion"
+    # Editing again replaces the set; the old one is kept soft-deleted.
+    owner_api.put(f"/sources/{aid}/chapters", {"chapters": [{"start": 0, "title": "A"}, {"start": 61.5, "title": "B"}]})
+    with new_session() as db:
+        rows = db.scalars(select(AudioChapterSet).where(AudioChapterSet.source_id == uuid.UUID(aid))).all()
+        events = db.scalars(select(LearningEvent.event_type).where(LearningEvent.entity_id == uuid.UUID(aid))).all()
+    assert sorted((r.origin, r.deleted_at is None) for r in rows) == [
+        ("learner", False),
+        ("learner", True),
+        ("suggested", False),
+    ]
+    assert {"source.chapters_suggested", "source.chapters_accepted", "source.chapters_saved"} <= set(events)
+    # Back to the transcript's chapters.
+    reset = owner_api.client.delete(f"/api/v1/sources/{aid}/chapters", headers=owner_api.headers()).json()
+    assert reset["chapters_origin"] == "transcript" and len(reset["chapters"]) == 3
+    # A new suggestion, dismissed.
+    conn.post(path, {"chapters": [{"start": 0, "title": "One"}, {"start": 400, "title": "Two"}]})
+    assert (
+        owner_api.client.delete(f"/api/v1/sources/{aid}/chapters/suggestion", headers=owner_api.headers()).json()[
+            "suggested"
+        ]
+        is None
+    )
+    # Two starts inside the same second are not two chapters.
+    bad = owner_api.put(f"/sources/{aid}/chapters", {"chapters": [{"start": 0, "title": "A"}, {"start": 0.4}]})
+    assert bad.status_code == 422 and bad.json()["code"] == "too_few_chapters"
+
+
+def test_chapters_need_a_timed_transcript(owner_api: Api, conn: Any) -> None:
+    cid = course(owner_api)
+    audio = upload(owner_api, cid, "lecture.mp3", MP3 + b"no transcript")
+    chapters = {"chapters": [{"start": 0, "title": "A"}, {"start": 60, "title": "B"}]}
+    r = conn.post(f"/sources/{audio['id']}/chapters/suggestion", chapters)
+    assert r.status_code == 409 and r.json()["code"] == "no_transcript"
+    plain = upload(owner_api, cid, "notes.txt", b"First paragraph.\n\nSecond paragraph.\n")
+    owner_api.put(f"/sources/{audio['id']}/transcript", {"transcript_source_id": plain["id"]})
+    r = conn.post(f"/sources/{audio['id']}/chapters/suggestion", chapters)
+    assert r.status_code == 409 and r.json()["code"] == "transcript_not_timed"
+    # The learner can still add chapters by hand.
+    mine = owner_api.put(f"/sources/{audio['id']}/chapters", chapters)
+    assert mine.status_code == 200 and mine.json()["chapters_origin"] == "yours"
+
+
+def test_furthest_point_heard_and_the_transcripts_concepts(owner_api: Api, conn: Any) -> None:
+    cid, aid, tid = _audio_with_transcript(owner_api)
+    owner_api.put(f"/sources/{aid}/playback", {"position_seconds": 400, "speed": 1})
+    owner_api.put(f"/sources/{aid}/playback", {"position_seconds": 20, "speed": 1})
+    play = owner_api.get(f"/sources/{aid}/playback").json()
+    assert (play["position_seconds"], play["furthest_seconds"]) == (20, 400)
+    sections = conn.get(f"/sources/{tid}").json()["sections"]
+    assert len(sections) == 3
+    created = conn.post(
+        f"/courses/{cid}/concepts",
+        {
+            "concepts": [
+                {"term": "Third normal form", "source_section_ids": [sections[1]["id"]]},
+                {"term": "Candidate key", "source_section_ids": [sections[0]["id"]]},
+                {"term": "Unrelated"},
+            ]
+        },
+    )
+    assert created.status_code == 201, created.json()
+    concepts = owner_api.get(f"/sources/{aid}/transcript").json()["concepts"]
+    assert [(c["term"], c["start"], c["end"]) for c in concepts] == [
+        ("Candidate key", 0.0, 300.0),
+        ("Third normal form", 300.0, 600.0),
+    ]
