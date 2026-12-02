@@ -13,9 +13,17 @@ from ..db import get_db
 from ..deps import Ctx, WriteCtx, commit_with_response, current_ctx, replay_if_seen, write_ctx
 from ..errors import ApiError
 from ..learning.scheduler import local_day_start
-from ..models import Concept, Course, ReviewDeferral, ReviewRunItem, ReviewState
-from ..schemas import DeferIn, ReviewItemOut, ReviewQueueOut, ReviewRunAnswerIn, ReviewRunStartIn
-from ..services import grading, review_runs
+from ..models import Concept, Course, ReviewDeferral, ReviewRunItem, ReviewState, StudyTarget
+from ..schemas import (
+    DeferIn,
+    ReviewItemOut,
+    ReviewQueueOut,
+    ReviewRunAnswerIn,
+    ReviewRunStartIn,
+    SelfCheckIn,
+    WarmUpStartIn,
+)
+from ..services import grading, review_runs, warm_up
 from ..services.events import audit, learning_event
 from ..services.ownership import owned
 from ..services.review_now import questions_for_review, waiting_answers
@@ -77,6 +85,43 @@ def start_review_run(
         db.rollback()
         body = review_runs.start(db, ctx.user, course, clock.now(), ctx.request_id)
     return commit_with_response(db, ctx, payload, 200, body)
+
+
+@router.post("/reviews/warm-up")
+def start_warm_up(
+    payload: WarmUpStartIn, ctx: WriteCtx = Depends(write_ctx), db: Session = Depends(get_db)
+) -> JSONResponse:
+    """The exam-day warm-up (2026-12-02): up to five short questions on what weighs most on the exam's past papers
+    and is almost solid. Only on the day of the exam (409 ``not_exam_day``); ``run`` is null when nothing can be
+    asked. Answers go through the review run's answer route."""
+    if replay := replay_if_seen(db, ctx, payload):
+        return replay
+    target = owned(db, StudyTarget, payload.target_id, ctx.user.id)
+    try:
+        body = warm_up.start(db, ctx.user, target, clock.now(), ctx.request_id)
+    except IntegrityError:  # started at the same moment in another tab: continue that one
+        db.rollback()
+        target = owned(db, StudyTarget, payload.target_id, ctx.user.id)
+        body = warm_up.start(db, ctx.user, target, clock.now(), ctx.request_id)
+    return commit_with_response(db, ctx, payload, 200, body)
+
+
+@router.post("/reviews/runs/{run_id}/items/{position}/self-check")
+def warm_up_self_check(
+    run_id: uuid.UUID,
+    payload: SelfCheckIn,
+    position: int = Path(ge=0, le=499),
+    ctx: WriteCtx = Depends(write_ctx),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    """How a warm-up answer went in the learner's own view (got it, partly, missed): saved with the answer, never a
+    grade."""
+    if replay := replay_if_seen(db, ctx, payload):
+        return replay
+    run = review_runs.get_run(db, ctx.user, run_id, for_update=True)
+    now = clock.now()
+    warm_up.self_check(db, ctx.user, run, position, payload.self_check, now, ctx.request_id)
+    return commit_with_response(db, ctx, payload, 200, review_runs.view(db, ctx.user, run, now))
 
 
 @router.get("/reviews/runs")

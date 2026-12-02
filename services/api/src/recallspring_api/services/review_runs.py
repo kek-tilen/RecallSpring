@@ -24,12 +24,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..errors import ApiError, not_found
-from ..models import Assessment, Attempt, Concept, Course, Question, ReviewRun, ReviewRunItem, User
+from ..models import Assessment, Attempt, Concept, Course, Question, ReviewRun, ReviewRunItem, StudyTarget, User
 from . import photos
 from .attempts import add_assessment, create_attempt, find_by_client_request
 from .events import audit, learning_event
 from .review_now import questions_for_review
 from .reviews import concept_ids_for_question, effective_assessment, recompute
+from .warm_up import key_points, paper_counts
 
 EXPIRE_AFTER = timedelta(days=3)
 MCQ_REVIEW_RUBRIC = "deterministic-mcq-review-v1"
@@ -69,7 +70,12 @@ def start(db: Session, user: User, course: Course, now: datetime, request_id: st
     """The open run of the course (continued), or a new one. ``run`` is None when nothing can be asked here."""
     run = db.scalar(
         select(ReviewRun)
-        .where(ReviewRun.user_id == user.id, ReviewRun.course_id == course.id, ReviewRun.ended_at.is_(None))
+        .where(
+            ReviewRun.user_id == user.id,
+            ReviewRun.course_id == course.id,
+            ReviewRun.kind == "review",
+            ReviewRun.ended_at.is_(None),
+        )
         .with_for_update()
     )
     if run is not None and not is_open(run, now):
@@ -299,10 +305,25 @@ def view(db: Session, user: User, run: ReviewRun, now: datetime) -> dict[str, An
         ):
             assessments[a.attempt_id].append(a)
     items = []
+    warm = run.kind == "warm_up"
+    papers = paper_counts(db, run.target_id) if warm and run.target_id else {}
     for item, question, concept in rows:
         attempt = attempts.get(item.attempt_id) if item.attempt_id else None
+        extra: dict[str, Any] = {}
+        if warm:
+            # The key points only once the question is answered (2026-12-02), then the learner's self-check.
+            on = papers.get(str(item.concept_id))
+            extra = {
+                "self_check": item.self_check,
+                "papers": {"on": on[0], "of": on[1]} if on else None,
+                "key_points": [],
+                "sources": [],
+            }
+            if attempt is not None:
+                extra.update(key_points(db, question))
         items.append(
             {
+                **extra,
                 "position": item.position,
                 "concept_id": str(concept.id),
                 "term": concept.term,
@@ -319,12 +340,16 @@ def view(db: Session, user: User, run: ReviewRun, now: datetime) -> dict[str, An
             }
         )
     course = db.get(Course, run.course_id)
+    target = db.get(StudyTarget, run.target_id) if run.target_id else None
     open_now = is_open(run, now)
     unanswered = [i["position"] for i in items if i["answer"] is None]
     return {
         "id": str(run.id),
         "course_id": str(run.course_id),
         "course_title": course.title if course else "",
+        "kind": run.kind,
+        "target_id": str(run.target_id) if run.target_id else None,
+        "target_name": target.name if target else None,
         "started_at": run.started_at.isoformat(),
         "last_active_at": run.last_active_at.isoformat(),
         "expires_at": (run.last_active_at + EXPIRE_AFTER).isoformat() if open_now else None,
@@ -373,6 +398,7 @@ def open_runs(db: Session, user: User, now: datetime) -> list[dict[str, Any]]:
         .join(Course, Course.id == ReviewRun.course_id)
         .where(
             ReviewRun.user_id == user.id,
+            ReviewRun.kind == "review",
             ReviewRun.ended_at.is_(None),
             ReviewRun.last_active_at > now - EXPIRE_AFTER,
             Course.deleted_at.is_(None),

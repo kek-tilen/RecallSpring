@@ -358,7 +358,7 @@ function Answered({ item, runId, onRun, onChange }: { item: ReviewRunItem; runId
 }
 
 /** A concept with only a multiple-choice question (2026-11-28): checked at once by RecallSpring, no model. */
-function ChoiceAnswer({ run, item, onSaved }: { run: ReviewRunView; item: ReviewRunItem; onSaved: (r: ReviewRunView) => void }) {
+export function ChoiceAnswer({ run, item, onSaved }: { run: ReviewRunView; item: ReviewRunItem; onSaved: (r: ReviewRunView) => void }) {
   const qc = useQueryClient();
   const [choice, setChoice] = useState<string | null>(null);
   const [guess, setGuess] = useState(false);

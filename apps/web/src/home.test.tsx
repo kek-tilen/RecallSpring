@@ -215,15 +215,20 @@ describe("the next exams first (2026-11-30)", () => {
   it("names today's exam, asks how a past one went, offers to keep resting material and says what waits", async () => {
     const d = dashboard({
       targets: [{ ...TARGET, days_left: 0, status: "at_risk" }],
-      exam_today: [{ target_id: "t1", target: "1st midterm", course_id: "k1", course_title: "Computer Architecture", warm_up: [{ concept_id: "c9", term: "Cache lines" }] }],
+      exam_today: [{ target_id: "t1", target: "1st midterm", course_id: "k1", course_title: "Computer Architecture", warm_up: { items: [{ concept_id: "c9", term: "Cache lines" }], minutes: 2, run_id: null, done: null } }],
       ask_outcome: [{ target_id: "t0", target: "Quiz 1", course_id: "k2", course_title: "Statistics", due_date: "2026-11-20" }],
       resting: [{ target_id: "t5", target: "1st midterm", course_id: "k3", course_title: "Networks", concepts: 21 }],
       maintenance_waiting: { count: 16, status: "at_risk" },
     });
     renderHome(d);
     const notices = await screen.findByRole("region", { name: "Exams" });
-    expect(notices.textContent).toContain("1st midterm in Computer Architecture is today. Nothing of it is planned today.");
-    expect(within(notices).getByRole("link", { name: "Cache lines" }).getAttribute("href")).toBe("/concepts/c9");
+    // the exam today has its own card first, with the warm-up (2026-12-02)
+    const exam = screen.getByRole("region", { name: "1st midterm today" });
+    expect(exam.textContent).toContain("1st midterm in Computer Architecture is today.");
+    expect(exam.textContent).toContain("Warm-up: 1 short question, about 2 minutes.");
+    expect(within(exam).getByText("Cache lines")).toBeTruthy();
+    expect(within(exam).getByRole("link", { name: "Warm up" }).getAttribute("href")).toBe("/warm-up/t1");
+    expect(notices.textContent).not.toContain("is today");
     expect(notices.textContent).toContain("How did Quiz 1 in Statistics go?");
     expect(within(notices).getByRole("link", { name: "The date moved" }).getAttribute("href")).toBe("/courses/k2?tab=targets");
     expect(notices.textContent).toContain("the reviews of its 21 concepts stop here");
@@ -252,7 +257,30 @@ describe("the next exams first (2026-11-30)", () => {
   });
 
   it("on the exam day with nothing else planned, says so", () => {
-    const d = dashboard({ items: [], targets: [{ ...TARGET, days_left: 0 }], exam_today: [{ target_id: "t1", target: "1st midterm", course_id: "k1", course_title: "Computer Architecture", warm_up: [] }] });
+    const d = dashboard({ items: [], targets: [{ ...TARGET, days_left: 0 }], exam_today: [{ target_id: "t1", target: "1st midterm", course_id: "k1", course_title: "Computer Architecture", warm_up: { items: [], minutes: 0, run_id: null, done: null } }] });
     expect(todaySentence(d)).toBe("1st midterm in Computer Architecture is today. Nothing else is planned today.");
+  });
+
+  it("the warm-up takes the primary button that day and says how it went once done", async () => {
+    const exam = (warm: Record<string, unknown>) => [
+      { target_id: "t1", target: "1st midterm", course_id: "k1", course_title: "Computer Architecture", warm_up: { items: [{ concept_id: "c9", term: "Cache lines" }], minutes: 10, run_id: null, done: null, ...warm } },
+    ];
+    renderHome(dashboard({ targets: [{ ...TARGET, days_left: 0 }], exam_today: exam({}) }));
+    const card = await screen.findByRole("region", { name: "1st midterm today" });
+    expect(within(card).getByRole("link", { name: "Warm up" }).className).toContain("primary");
+    const next = screen.getByRole("region", { name: "Next step" });
+    expect(within(next).getAllByRole("link")[0]!.className).not.toContain("primary");
+    cleanup();
+
+    renderHome(dashboard({ targets: [{ ...TARGET, days_left: 0 }], exam_today: exam({ run_id: "r1" }) }));
+    expect(await screen.findByRole("link", { name: "Continue warm-up" })).toBeTruthy();
+    cleanup();
+
+    renderHome(dashboard({ targets: [{ ...TARGET, days_left: 0 }], exam_today: exam({ run_id: "r1", done: { answered: 5, got_it: 4, not_yet: ["Cache lines"], total: 5 } }) }));
+    const done = await screen.findByRole("region", { name: "1st midterm today" });
+    expect(done.textContent).toContain("Warmed up · 4 of 5 felt solid. Good luck.");
+    expect(within(done).queryByRole("link")).toBeNull();
+    const after = screen.getByRole("region", { name: "Next step" });
+    expect(within(after).getAllByRole("link")[0]!.className).toContain("primary");
   });
 });

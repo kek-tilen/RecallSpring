@@ -336,7 +336,9 @@ to four days away (all at risk) got nothing, and reviews of that kolokvij had fa
   concept moves to the day before (`exam_eve`) when that is after the last review, otherwise to the day after the
   exam (`after_exam`). This is the only case in which the layer moves a review later, by one day; the answer the day
   before counts as the last review before the exam, also when it was early. On the exam day the plan has nothing of
-  that exam and names up to three of its weakest concepts for an optional look.
+  that exam and names up to three of its weakest concepts for an optional look. *Amended 2026-12-02:* instead, an
+  optional warm-up of up to five short questions on what weighs most on the exam's past papers and is almost solid
+  (a review run of kind `warm_up`, key points after each answer, the learner's own self-check, never a grade).
 - **"Only for this exam" ends with the exam.** When every target holding a concept is passed and was learnt only for
   that exam, its reviews rest (`resting`, never due; the ladder's date is kept beside it). Today offers "Keep it in
   memory instead" for two weeks after the target is marked passed (the goal becomes long term and the reviews come

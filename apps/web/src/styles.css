@@ -10545,3 +10545,52 @@ input.switch:focus-visible {
   background: var(--warning-bg);
   color: var(--warning);
 }
+
+/* Exam-day warm-up (2026-12-02): the exam card on Today, key points and the learner's self-check. */
+.home-exam-today {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  margin-top: 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface-elevated);
+}
+.home-exam-today p {
+  margin: 0;
+}
+.warm-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.warm-why {
+  margin: 0 0 10px;
+}
+.warm-points {
+  padding: 10px 12px;
+  border-left: 3px solid var(--primary);
+  background: var(--surface);
+  border-radius: 6px;
+}
+.warm-points h2 {
+  margin: 0 0 6px;
+  font-size: 0.85rem;
+}
+.warm-points ul {
+  margin: 0 0 6px;
+  padding-left: 18px;
+  font-size: 0.92rem;
+}
+.warm-points p {
+  margin: 0;
+}
+.warm-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}

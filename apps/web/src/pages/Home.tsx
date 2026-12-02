@@ -192,7 +192,7 @@ function WhyLink({ exam }: { exam: TargetCapacity }) {
 }
 
 /** The next step: one primary button beside "Go through today's plan in…" (UI direction, 2026-11-27). */
-function NextStep({ item, a: inUse }: { item: PlanItem; a: AssistantWords }) {
+function NextStep({ item, a: inUse, secondary = false }: { item: PlanItem; a: AssistantWords; secondary?: boolean }) {
   // A course's "Usually studied in" (2026-11-27) names that assistant for it; otherwise the one in use.
   const courses = useCourses().data;
   const usual = Array.isArray(courses) ? courses.find((c) => c.id === item.course_id)?.usually_studied_in : null;
@@ -205,7 +205,8 @@ function NextStep({ item, a: inUse }: { item: PlanItem; a: AssistantWords }) {
   return (
     <section className="home-next" aria-label="Next step">
       <div className="home-actions">
-        <Link to={button.to} className="btn primary">
+        {/* On an exam day the warm-up is the primary button (2026-12-02). */}
+        <Link to={button.to} className={secondary ? "btn" : "btn primary"}>
           {button.label}
         </Link>
         <StudyIn />
@@ -249,6 +250,65 @@ function Status({ t }: { t: TargetCapacity }) {
   return <span className={CAPACITY[t.status].tone}>{CAPACITY[t.status].label}</span>;
 }
 
+/** An exam day's warm-up is offered (not yet done): it takes the primary button. */
+export function warmUpOffered(d: Dashboard): boolean {
+  return (d.plan.exam_today ?? []).some((e) => e.warm_up.items.length > 0 && !e.warm_up.done);
+}
+
+/**
+ * An exam today (2026-12-02): nothing of it is planned; first on Today, with an optional warm-up of up to five short
+ * questions on what weighs most on its past papers and is almost solid. Once done it says how it felt.
+ */
+function ExamToday({ d }: { d: Dashboard }) {
+  const today = d.plan.exam_today ?? [];
+  if (!today.length) return null;
+  return (
+    <>
+      {today.map((e) => {
+        const w = e.warm_up;
+        return (
+          <section key={e.target_id} className="home-exam-today" aria-label={`${e.target} today`}>
+            <p>
+              <strong>
+                {e.target} in {e.course_title} is today.
+              </strong>
+            </p>
+            {w.done ? (
+              <p className="small">
+                {w.done.answered > 0
+                  ? `Warmed up · ${w.done.got_it} of ${w.done.answered} felt solid. Good luck.`
+                  : "Good luck."}
+              </p>
+            ) : w.items.length > 0 ? (
+              <>
+                <p className="small">
+                  Warm-up: {plural(w.items.length, "short question")}, about {plural(Math.max(1, w.minutes), "minute")}. Things that
+                  weigh most on the past papers and that you almost have. Nothing new.
+                </p>
+                <ul className="warm-chips" aria-label="Warm-up concepts">
+                  {w.items.map((i) => (
+                    <li key={i.concept_id} className="chip">
+                      {i.term}
+                    </li>
+                  ))}
+                </ul>
+                <div className="home-actions">
+                  <Link to={`/warm-up/${e.target_id}`} className="btn primary">
+                    {w.run_id ? "Continue warm-up" : "Warm up"}
+                  </Link>
+                </div>
+                <p className="tiny muted">Optional. Answers count like any answer; nothing is scheduled for today.</p>
+              </>
+            ) : (
+              <p className="small">Nothing of it is planned today.</p>
+            )}
+          </section>
+        );
+      })}
+    </>
+  );
+}
+
 const RESTING_SEEN = "rs.resting.seen.";
 
 function seen(targetId: string): boolean {
@@ -260,8 +320,8 @@ function seen(targetId: string): boolean {
 }
 
 /**
- * The next exams first (2026-11-30): an exam today (nothing of it is planned), how a past date went, material learnt
- * only for a passed exam (its reviews rest), and reviews of passed material that wait while an exam is at risk.
+ * The next exams first (2026-11-30): how a past date went, material learnt only for a passed exam (its reviews rest),
+ * and reviews of passed material that wait while an exam is at risk. An exam today has its own card (ExamToday).
  * Suggestions only: everything stays in Review and on the course pages.
  */
 function ExamNotices({ d }: { d: Dashboard }) {
@@ -280,34 +340,12 @@ function ExamNotices({ d }: { d: Dashboard }) {
     }
     setDismissed((ids) => [...ids, id]);
   };
-  const today = d.plan.exam_today ?? [];
   const ask = d.plan.ask_outcome ?? [];
   const resting = (d.plan.resting ?? []).filter((r) => !dismissed.includes(r.target_id) && !seen(r.target_id));
   const waiting = d.plan.maintenance_waiting;
-  if (!today.length && !ask.length && !resting.length && !waiting) return null;
+  if (!ask.length && !resting.length && !waiting) return null;
   return (
     <section className="home-notices" aria-label="Exams">
-      {today.map((e) => (
-        <p key={e.target_id} className="notice small">
-          <strong>
-            {e.target} in {e.course_title} is today.
-          </strong>{" "}
-          Nothing of it is planned today.
-          {e.warm_up.length > 0 && (
-            <>
-              {" "}
-              If you want a short look before you go, the weakest:{" "}
-              {e.warm_up.map((w, i) => (
-                <span key={w.concept_id}>
-                  {i > 0 && ", "}
-                  <Link to={`/concepts/${w.concept_id}`}>{w.term}</Link>
-                </span>
-              ))}
-              .
-            </>
-          )}
-        </p>
-      ))}
       {ask.map((a) => (
         <div key={a.target_id} className="notice small">
           How did <strong>{a.target}</strong> in {a.course_title} go?
@@ -654,6 +692,7 @@ export function HomePage() {
                 <header className="home-hello">
                   <p className="home-date">{longToday()}</p>
                   <h1 className="home-greeting">{examGreeting(d.plan.targets, new Date(), name) ?? greeting(new Date().getHours(), name)}</h1>
+                  {started && <ExamToday d={d} />}
                   {started && (
                     <p className="home-sentence">
                       {todaySentence(d)}
@@ -670,7 +709,7 @@ export function HomePage() {
                       Which assistant do you study with? <Link to="/welcome">Choose it</Link>
                     </p>
                   )}
-                  {started && next && <NextStep item={next} a={a} />}
+                  {started && next && <NextStep item={next} a={a} secondary={warmUpOffered(d)} />}
                   {started && <WaitingForGrade />}
                   {started && <TodayPlan items={d.plan.items.slice(0, 5)} />}
                   {started && <ExamNotices d={d} />}

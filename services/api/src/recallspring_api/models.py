@@ -1534,14 +1534,20 @@ class ReviewRun(Base):
     last_active_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     end_reason: Mapped[str | None] = mapped_column(String(10))
+    # Migration 0056 (2026-12-02): ``warm_up`` is the exam-day warm-up of ``target_id``; one open run per kind.
+    kind: Mapped[str] = mapped_column(String(10), nullable=False, server_default="review", default="review")
+    target_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("study_targets.id"))
 
     __table_args__ = (
         CheckConstraint("end_reason IS NULL OR end_reason IN ('finished','ended','expired')", name="end_reason"),
         CheckConstraint("(ended_at IS NULL) = (end_reason IS NULL)", name="ended"),
+        CheckConstraint("kind IN ('review','warm_up')", name="kind"),
+        CheckConstraint("(kind = 'warm_up') = (target_id IS NOT NULL)", name="warm_up_target"),
         Index(
             "uq_review_runs_open_course",
             "user_id",
             "course_id",
+            "kind",
             unique=True,
             postgresql_where=text("ended_at IS NULL"),
         ),
@@ -1559,8 +1565,13 @@ class ReviewRunItem(Base):
     concept_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("concepts.id"), nullable=False)
     question_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("questions.id"), nullable=False)
     attempt_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("attempts.id"))
+    # A warm-up's self-check after the key points (migration 0056): the learner's view, never a grade.
+    self_check: Mapped[str | None] = mapped_column(String(8))
 
-    __table_args__ = (CheckConstraint("position BETWEEN 0 AND 499", name="position"),)
+    __table_args__ = (
+        CheckConstraint("position BETWEEN 0 AND 499", name="position"),
+        CheckConstraint("self_check IS NULL OR self_check IN ('got_it','partly','missed')", name="self_check"),
+    )
 
 
 # --------------------------------------------------------------------------- facts (ADR-015)

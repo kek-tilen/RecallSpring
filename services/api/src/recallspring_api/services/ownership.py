@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..errors import not_found
-from ..models import Attempt, Concept, Course, Note, Question, Source, SourceSection, StudySession
+from ..models import Attempt, Concept, Course, Note, Question, Source, SourceSection, StudySession, StudyTarget
 
 _LABELS = {
     Course: "Course",
@@ -19,10 +19,11 @@ _LABELS = {
     Source: "Source",
     SourceSection: "Section",
     Note: "Note",
+    StudyTarget: "Target",
 }
 
 
-def owned[T: (Course, Concept, Question, Attempt, StudySession, Source, SourceSection, Note)](
+def owned[T: (Course, Concept, Question, Attempt, StudySession, Source, SourceSection, Note, StudyTarget)](
     db: Session, model: type[T], entity_id: uuid.UUID, user_id: uuid.UUID, *, for_update: bool = False
 ) -> T:
     stmt = select(model).where(model.id == entity_id, model.user_id == user_id)

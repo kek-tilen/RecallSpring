@@ -687,7 +687,9 @@ async def get_study_plan(minutes: int | None = None, course_id: str | None = Non
     learner's available time, plus a capacity check per active target (work left vs. time left). course_id for one
     course or interest (the learner's explicit choice: no priority rules apply); omit it for an overview across all
     courses and interests, where "interests" explains how much time the interests get (university first or a share)
-    and "focus" the learner's focus. minutes overrides today's availability for this answer only."""
+    and "focus" the learner's focus. minutes overrides today's availability for this answer only. On the day of an
+    exam, "exam_today" names it with an optional warm-up (up to five short questions, answered in RecallSpring:
+    point the learner to the Warm up button on Today; do not run it yourself)."""
     return as_json(await get_client().get("/plan", minutes=minutes, course_id=course_id))
 
 

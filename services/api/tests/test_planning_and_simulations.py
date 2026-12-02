@@ -205,8 +205,8 @@ def test_material_learnt_only_for_a_passed_exam_rests_until_kept(
 def test_the_exam_day_is_for_the_exam_and_the_day_after_asks_how_it_went(
     owner_api: Api, conn: ConnectorApi, frozen: FrozenClock
 ) -> None:
-    """2026-11-30: nothing of today's exam is planned (an optional look at its weakest concepts instead); the day
-    after, Today asks whether it was passed."""
+    """2026-11-30: nothing of today's exam is planned (an optional warm-up instead, 2026-12-02); the day after,
+    Today asks whether it was passed."""
     course, ids = course_with_concepts(owner_api, conn, ["Weak", "Strong", "New"], known=False)
     for term in ("Weak", "Strong"):
         owner_api.answer(question_for(owner_api, course, ids[term]), kind="dont_know", text="")
@@ -216,7 +216,8 @@ def test_the_exam_day_is_for_the_exam_and_the_day_after_asks_how_it_went(
     plan = conn.get("/plan").json()
     assert plan["items"] == [] and plan["maintenance_waiting"] is None
     (today,) = plan["exam_today"]
-    assert today["target"] == "1. kolokvij" and sorted(w["term"] for w in today["warm_up"]) == ["Strong", "Weak"]
+    # nothing was ever answered right, so the warm-up has nothing to ask (tests/test_warm_up.py covers it)
+    assert today["target"] == "1. kolokvij" and today["warm_up"]["items"] == []
     assert plan["targets"][0]["message"] == "1. kolokvij is today. Nothing of it is planned today."
     assert plan["ask_outcome"] == []
 

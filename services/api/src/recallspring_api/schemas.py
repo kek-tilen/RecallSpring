@@ -499,6 +499,18 @@ class ReviewRunStartIn(BaseModel):
     course_id: uuid.UUID
 
 
+class WarmUpStartIn(BaseModel):
+    """The exam-day warm-up (2026-12-02) of this exam."""
+
+    target_id: uuid.UUID
+
+
+class SelfCheckIn(BaseModel):
+    """The learner's own view after a warm-up question's key points; never a grade."""
+
+    self_check: Literal["got_it", "partly", "missed"]
+
+
 class ReviewRunAnswerIn(BaseModel):
     """One answer in a Review now run (2026-11-28): the fields of an attempt, plus a note for the assistant, the
     option of a multiple-choice question, and ``replace`` for Change answer."""
@@ -843,19 +855,37 @@ class PlanWaitingOut(BaseModel):
     status: Literal["at_risk", "tight"]
 
 
-class PlanWarmUpOut(BaseModel):
+class PlanWarmUpItemOut(BaseModel):
     concept_id: uuid.UUID
     term: str
 
 
+class PlanWarmUpDoneOut(BaseModel):
+    """How today's warm-up went, from the learner's own self-checks (never a grade)."""
+
+    answered: int
+    got_it: int
+    not_yet: list[str]
+    total: int
+
+
+class PlanWarmUpOut(BaseModel):
+    """The exam-day warm-up (2026-12-02): what it asks (or is asking), about how long, how it went once ended."""
+
+    items: list[PlanWarmUpItemOut]
+    minutes: int
+    run_id: uuid.UUID | None = None
+    done: PlanWarmUpDoneOut | None = None
+
+
 class PlanExamTodayOut(BaseModel):
-    """An exam today: nothing of it is planned; up to three of its weakest concepts for an optional look."""
+    """An exam today: nothing of it is planned; an optional five-question warm-up instead."""
 
     target_id: uuid.UUID
     target: str
     course_id: uuid.UUID
     course_title: str
-    warm_up: list[PlanWarmUpOut]
+    warm_up: PlanWarmUpOut
 
 
 class PlanAskOutcomeOut(BaseModel):

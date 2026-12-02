@@ -314,6 +314,8 @@ export interface InReview {
   onCancel?: () => void;
   /** Skip for now (phones, 2026-11-29): on to the next question, this one stays open. */
   onSkip?: () => void;
+  /** The save button's words (the warm-up says "Save and check"). */
+  saveLabel?: string;
 }
 
 /** Review now (2026-11-27, kept runs 2026-11-28): the answer form inside a review; after saving, the review moves on. */
@@ -412,7 +414,7 @@ function AnswerForm({ q, sessionId, onSaved, inReview }: {
   const saveKey = (e: KeyboardEvent<HTMLElement>) => {
     if (isSaveKey(e) && hasAnswer && online && !photos.saving && !save.isPending) save.mutate("answer");
   };
-  const saveLabel = inReview ? (changing ? "Save the new answer" : "Save and next") : onSaved ? "Save and send to ChatGPT" : "Save answer";
+  const saveLabel = inReview ? (changing ? "Save the new answer" : (inReview.saveLabel ?? "Save and next")) : onSaved ? "Save and send to ChatGPT" : "Save answer";
 
   if (saved && inReview) return null;
   if (saved && onSaved) {

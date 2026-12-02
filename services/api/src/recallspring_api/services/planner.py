@@ -37,8 +37,9 @@ Without interests and without a focus the plan is the same as ``plan-v1``.
 - Maintenance (reviews of passed targets' material) has at most two places of its own and never takes the places of
   the active targets' work. While an exam is at risk it waits; while one is tight it gets half its share and one
   place. ``maintenance_waiting`` says how many wait; they stay in Review.
-- The exam day is for the exam: nothing of that exam is planned; ``exam_today`` names it with up to three of its
-  weakest concepts for an optional look before it. The day after, ``ask_outcome`` asks how it went (passed, not
+- The exam day is for the exam: nothing of that exam is planned; ``exam_today`` names it with its optional warm-up
+  (2026-12-02, services/warm_up.py: up to five short questions on what weighs most and is almost solid, about how
+  long, and how it went once done). The day after, ``ask_outcome`` asks how it went (passed, not
   passed or moved) for every target whose date is past and still marked upcoming.
 - Material learnt only for a passed exam rests (scheduler v4); ``resting`` names such targets for two weeks after
   they were marked passed, so the learner can keep the material in memory instead.
@@ -67,7 +68,7 @@ from ..models import (
     StudyTarget,
     User,
 )
-from . import check_first, learning, mastery, pace, reviews
+from . import check_first, learning, mastery, pace, reviews, warm_up
 from .targets import active_target, concept_weights, latest_profile, live_targets, scope_concepts
 
 PLAN_POLICY = "plan-v3"
@@ -77,7 +78,6 @@ MAX_INTEREST_ITEMS = 3
 # take the places of the active targets' work (2026-11-30).
 MAX_MAINTENANCE_ITEMS = 2
 RESTING_NOTICE_DAYS = 14  # how long Today offers "Keep it in memory instead" after an exam-only target passed
-WEAKEST_FIRST = {"emerging": 0, "developing": 1, "reliable": 2}
 BASE_MINUTES = {"Review due": 4, "Maintain": 3, "Relearn": 10, "Strengthen": 6, "Learn next": 12, "Practice": 6}
 # ADR-014: how deep a review goes, and its estimate before the learner's own pace is known (services/pace.py).
 DEPTH_MINUTES = pace.DEFAULT_MINUTES
@@ -199,6 +199,8 @@ def today_plan(
     interest_share = user.interest_percent if has_interests else 0
     states = {s.concept_id: s for s in db.scalars(select(ReviewState).where(ReviewState.user_id == user.id))}
     estimates = pace.estimates(db, user)
+    quick = estimates.get("quick", {})
+    warm_minutes = float(quick.get("minutes", 2)) if quick.get("source") == "your_pace" else 2.0
     minutes_of = {depth: e["minutes"] for depth, e in estimates.items()}
     concepts = (
         list(
@@ -217,7 +219,6 @@ def today_plan(
     checks = check_first.results(db, user.id, [c.id for c in concepts if status_map[c.id] == "not_studied"])
     main: list[dict[str, Any]] = []
     maintenance: list[tuple[datetime, dict[str, Any]]] = []
-    warm_up: dict[uuid.UUID, list[tuple[tuple[int, int, str], Concept]]] = {}
     for concept in concepts:
         sc = scopes[concept.course_id]
         state = states.get(concept.id)
@@ -247,11 +248,7 @@ def today_plan(
             continue
 
         if sc.exam_today and courses[concept.course_id].kind == "course":
-            if state is not None and band in WEAKEST_FIRST:
-                grade = state.due_reason.get("grade")
-                key = (WEAKEST_FIRST[band], grade if isinstance(grade, int) else 9, concept.term)
-                warm_up.setdefault(concept.course_id, []).append((key, concept))
-            continue
+            continue  # the exam day is for the exam: only the warm-up (services/warm_up.py)
         context = f" Counts for {target_name} in {sc.days_left} days." if target_name else ""
         if courses[concept.course_id].kind == "interest":
             context = " Personal interest: no deadline, at your own pace."
@@ -455,10 +452,8 @@ def today_plan(
                 "target": sc.active.name,
                 "course_id": cid,
                 "course_title": courses[cid].title,
-                "warm_up": [
-                    {"concept_id": c.id, "term": c.term}
-                    for _, c in sorted(warm_up.get(cid, []), key=lambda w: w[0])[:3]
-                ],
+                # Exam-day warm-up (2026-12-02): what it asks, about how long, and how it went once done.
+                "warm_up": warm_up.today_view(db, user, sc.active, now, warm_minutes),
             }
             for cid, sc in scopes.items()
             if sc.exam_today and sc.active is not None and courses[cid].kind == "course"

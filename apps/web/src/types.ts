@@ -689,8 +689,8 @@ export interface Plan {
   left_out?: { concept_id: string; term: string; course_id: string; target: string | null; category: string }[];
   /** 2026-11-30: reviews of passed material that wait while an exam is at risk or tight; they stay in Review. */
   maintenance_waiting?: { count: number; status: "at_risk" | "tight" } | null;
-  /** An exam today: nothing of it is planned; up to three of its weakest concepts for an optional look. */
-  exam_today?: { target_id: string; target: string; course_id: string; course_title: string; warm_up: { concept_id: string; term: string }[] }[];
+  /** An exam today: nothing of it is planned; an optional five-question warm-up instead (2026-12-02). */
+  exam_today?: { target_id: string; target: string; course_id: string; course_title: string; warm_up: WarmUpPlan }[];
   /** Dates that are past and still marked upcoming: how did it go? */
   ask_outcome?: { target_id: string; target: string; course_id: string; course_title: string; due_date: string }[];
   /** Exam-only targets passed in the last two weeks whose material now rests. */
@@ -1069,6 +1069,17 @@ export interface ReviewRunAnswer {
   can_change: boolean;
 }
 
+/** The exam-day warm-up on Today: what it asks (or is asking), about how long, how it went once ended. */
+export interface WarmUpPlan {
+  items: { concept_id: string; term: string }[];
+  minutes: number;
+  run_id: string | null;
+  /** From the learner's own self-checks, never a grade. */
+  done: { answered: number; got_it: number; not_yet: string[]; total: number } | null;
+}
+
+export type SelfCheck = "got_it" | "partly" | "missed";
+
 export interface ReviewRunItem {
   position: number;
   concept_id: string;
@@ -1079,10 +1090,20 @@ export interface ReviewRunItem {
   prompt: string;
   options: { key: string; text: string }[] | null;
   answer: ReviewRunAnswer | null;
+  /** Warm-up only: the learner's own view after the key points. */
+  self_check?: SelfCheck | null;
+  /** Warm-up only: on how many of the exam's past papers the concept appears. */
+  papers?: { on: number; of: number } | null;
+  /** Warm-up only, once answered: the question's expected points and where they come from. */
+  key_points?: string[];
+  sources?: string[];
 }
 
 export interface ReviewRunView {
   id: string;
+  kind?: "review" | "warm_up";
+  target_id?: string | null;
+  target_name?: string | null;
   course_id: string;
   course_title: string;
   started_at: string;
