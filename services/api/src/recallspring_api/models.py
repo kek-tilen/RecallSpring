@@ -684,7 +684,7 @@ class Source(Base):
         ),
         CheckConstraint("transcript_source_id IS NULL OR transcript_source_id <> id", name="not_own_transcript"),
         # 'transcribed' (migration 0059): a transcript made by the server's own transcriber.
-        CheckConstraint("origin IN ('upload','paste','import','web','transcribed')", name="origin"),
+        CheckConstraint("origin IN ('upload','paste','import','web','transcribed','assistant')", name="origin"),
         CheckConstraint("category IN ('material','notes','exercises','past_paper','chat','other')", name="category"),
         CheckConstraint(
             "parse_state IN ('pending','processing','ready','needs_attention','failed')", name="parse_state"

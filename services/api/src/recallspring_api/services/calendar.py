@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from .. import clock
 from ..models import Course, CourseGroup, StudyTarget, User
 
-KIND = {"kolokvij": "Kolokvij", "izpit": "Exam", "other": "Exam"}
+KIND = {"kolokvij": "Midterm exam", "izpit": "Exam", "other": "Exam"}
 
 
 def _escape(text: str) -> str:

@@ -158,10 +158,20 @@ def handle_paste(payload: SourceTextIn, ctx: WriteCtx, db: Session) -> JSONRespo
     ext, kind, mime = (
         (".md", "markdown", "text/markdown") if payload.format == "markdown" else (".txt", "text", "text/plain")
     )
-    filename = sanitize_filename(payload.title)
+    by_assistant = payload.written_by_assistant
+    text = payload.text
+    title = payload.title
+    if by_assistant:
+        # F3 (2026-12-04): kept apart from the learner's own notes and from the course material by its origin, its
+        # name and a line at the top; the assistant saves it only after the learner said yes.
+        today = clock.now().date().isoformat()
+        title = ASSISTANT_PREFIX + title.replace("/", "-").replace("\\", "-")
+        banner = f"Written by your assistant in the chat, not your own notes or course material. Saved on {today}."
+        text = (f"> **{banner}**\n\n" if payload.format == "markdown" else f"{banner}\n\n") + text
+    filename = sanitize_filename(title)
     if not filename.lower().endswith(ext):
         filename = f"{filename[: 255 - len(ext)]}{ext}"
-    tmp, sha256, size = spool_bytes(payload.text.encode("utf-8"))
+    tmp, sha256, size = spool_bytes(text.encode("utf-8"))
     source = svc.create_source(
         db,
         user=ctx.user,
@@ -172,11 +182,25 @@ def handle_paste(payload: SourceTextIn, ctx: WriteCtx, db: Session) -> JSONRespo
         filename=filename,
         kind=kind,
         mime=mime,
-        origin="paste",
+        origin="assistant" if by_assistant else "paste",
         request_id=ctx.request_id,
         folder_id=payload.folder_id,
     )
+    if by_assistant:
+        audit(
+            db,
+            actor_id=ctx.user.id,
+            action="source.assistant_document_added",
+            target_type="source",
+            target_id=source.id,
+            details={"characters": len(payload.text)},
+            request_id=ctx.request_id,
+        )
+        db.flush()
     return commit_with_response(db, ctx, payload, 201, svc.source_view(db, source))
+
+
+ASSISTANT_PREFIX = "From your assistant - "
 
 
 WEB_PREFIX = "From the web - "

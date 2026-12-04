@@ -8,6 +8,7 @@ import { ChatGptSignIn, OUTCOME, useChatGptStatus } from "../components/ChatGpt"
 import { CopyButton } from "../components/Copy";
 import { ErrorNote } from "../components/ui";
 import { keys, useSession } from "../queries";
+import { leaveTyping } from "../typing";
 import type { AssistantChoice, AssistantKey, ExplanationPace, SessionInfo, User } from "../types";
 
 /**
@@ -60,6 +61,7 @@ export function FirstRunForm({ setupCode = null }: { setupCode?: string | null }
       }),
     onSuccess: (session) => {
       qc.setQueryData(keys.session, session);
+      leaveTyping();
       navigate("/welcome", { replace: true });
     },
   });

@@ -8,6 +8,7 @@ import { autofillAvailable, browserError, getPasskey, localhostUrl, onIpAddress,
 import { keys } from "../queries";
 import type { SessionInfo } from "../types";
 import { FirstRunForm } from "./Welcome";
+import { leaveTyping } from "../typing";
 
 type Refusal = "disabled" | "not_local" | "needs_code";
 
@@ -138,6 +139,7 @@ function SignIn() {
   const qc = useQueryClient();
   const signedIn = (session: SessionInfo) => {
     qc.setQueryData(keys.session, session);
+    leaveTyping();
     navigate(safeNext(params.get("next")), { replace: true });
   };
   const login = useMutation({

@@ -443,6 +443,64 @@ function ChatForm({ form, live, onSend }: {
   );
 }
 
+/** A title for a kept reply: its first heading, else its first line, shortened. */
+export function replyTitle(text: string): string {
+  const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
+  const heading = lines.find((l) => /^#{1,6}\s/.test(l));
+  const first = (heading ?? lines[0] ?? "").replace(/^#{1,6}\s+/, "").replace(/[*_`]/g, "").trim();
+  return (first.length > 80 ? `${first.slice(0, 79)}…` : first) || "Chat reply";
+}
+
+/**
+ * F3 (2026-12-04): keep a document the assistant wrote (a summary, a table, a worked example) in the course's
+ * Library. It is saved as material marked as written by the assistant, never as the learner's own note.
+ */
+export function KeepReply({ text, courseId }: { text: string; courseId: string }) {
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState(() => replyTitle(text));
+  const keep = useMutation({
+    mutationFn: () =>
+      request<{ id: string }>("/sources/text", {
+        json: { course_id: courseId, title: title.trim(), text, format: "markdown", written_by_assistant: true },
+      }),
+  });
+  if (keep.isSuccess)
+    return (
+      <div className="tiny muted" role="status">
+        Kept in your Library as written by your assistant. <Link to={`/library/${keep.data.id}`}>Open it</Link>
+      </div>
+    );
+  if (!open)
+    return (
+      <button type="button" className="linklike tiny" onClick={() => setOpen(true)}>
+        Keep in Library
+      </button>
+    );
+  return (
+    <form
+      className="row tiny"
+      style={{ gap: 8, alignItems: "end" }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (title.trim()) keep.mutate();
+      }}
+    >
+      <label className="stack" style={{ gap: 2 }}>
+        Title
+        <input value={title} maxLength={170} onChange={(e) => setTitle(e.target.value)} />
+      </label>
+      <button type="submit" className="btn small primary" disabled={keep.isPending || !title.trim()}>
+        {keep.isPending ? "Keeping…" : "Keep"}
+      </button>
+      <button type="button" className="btn small ghost" onClick={() => setOpen(false)}>
+        Cancel
+      </button>
+      <span className="muted">Saved as written by your assistant, not as your own notes.</span>
+      {keep.error && <ErrorNote error={keep.error} />}
+    </form>
+  );
+}
+
 /** Forms of each turn go under that turn's reply (or under the message when there is no reply). */
 function formsByMessage(messages: AiMessage[]): Map<string, { forms: ToolForm[]; live: boolean }> {
   const out = new Map<string, { forms: ToolForm[]; live: boolean }>();
@@ -545,6 +603,7 @@ function Thread({
                   <Markdown text={m.text} visuals={m.visuals ?? []} cites={m.citations ?? {}} source="ChatGPT" />
                   <CitedSources cites={m.citations ?? {}} />
                   <ReplyMeta m={m} names={names} />
+                  {conv?.course && m.text.trim() && <KeepReply text={m.text} courseId={conv.course.id} />}
                 </>
               )}
               {forms.has(m.id) && (

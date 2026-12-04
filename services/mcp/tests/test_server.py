@@ -284,6 +284,22 @@ async def test_import_file_and_pasted_text_can_go_into_a_folder(
     upload, pasted = (r for r in api.requests if r.method == "POST")
     assert b'name="folder"' in upload.content and b"Lectures / Week 3" in upload.content
     assert json.loads(pasted.content)["folder"] == "Lectures"
+    assert "written_by_assistant" not in json.loads(pasted.content)
+
+
+async def test_a_document_the_assistant_wrote_is_saved_marked_as_its_own(api: FakeApi) -> None:
+    """F3 (2026-12-04): kept only on the learner's yes, as material labelled as the assistant's, never as their note."""
+    api.route("POST", "/sources/text", 201, {"id": "s1", "parse_state": "ready"})
+    api.route("GET", "/sources/s1", 200, {"id": "s1", "parse_state": "ready", "sections": []})
+    async with Client(mcp) as client:
+        await client.call_tool(
+            "add_text_source",
+            {"course_id": "c1", "title": "Summary", "text": "| a | b |", "written_by_assistant": True},
+        )
+    sent = json.loads(next(r for r in api.requests if r.method == "POST").content)
+    assert sent["written_by_assistant"] is True
+    text = " ".join(INSTRUCTIONS.split())
+    assert "DOCUMENTS YOU WRITE" in text and "never as their note" in text
 
 
 # ---------------------------------------------------------------- plan v1 and simulations
@@ -400,7 +416,7 @@ async def test_prompts_start_with_the_study_context() -> None:
         "continue-from-chatgpt",
     ]
     text = prompt.messages[0].content.text
-    assert "get_study_context" in text and "1st kolokvij" in text and "KV" in text
+    assert "get_study_context" in text and "1st midterm" in text and "KV" in text
 
 
 async def test_plan_semester_prompt_plans_before_learning() -> None:

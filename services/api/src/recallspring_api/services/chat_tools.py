@@ -14,7 +14,7 @@ limited to real sections of the course, learning first. Nothing can be deleted o
 
 Two sets, so ChatGPT never sees more than 20 tools at once (OpenAI's advice for accurate tool use):
 - a **study** conversation (a course picked under Study) gets the study tools plus setting up that course
-  (concepts from its material, its kolokviji and exams, an old paper's profile), limited to that course;
+  (concepts from its material, its midterms and exams, an old paper's profile), limited to that course;
 - a **planning** conversation (no course) gets the read tools plus building the semester: courses, filing them
   under university / faculty / semester, concepts, study targets and exam profiles. It cannot ask or grade.
 Material itself is added by the learner in Library; ChatGPT cannot import files.
@@ -111,6 +111,9 @@ notes, ask whether to save them in RecallSpring. A photo: transcribe it word for
 [?] for an unreadable word), show the transcription and ask once whether it is correct; apply their corrections \
 exactly. Then save_chat_note, only after they confirm; concept_ids only for their summary of the chunk you just \
 taught (those concepts become studied). The note is marked as transcribed by you.
+- Documents you write: when you write a document for the learner (a summary, a table, an overview, a worked \
+example), you may mention once that "Keep in Library" under your reply keeps it in their course, marked as written \
+by you. Never pass your own text to save_chat_note: that is only for the learner's own words.
 - When the learner says an answer is saved: get_answer, then record_assessments (one item per answer) with grade 0-4 \
 exactly by the grading_scale that comes with the answer (the same scale for every assistant; a correct recall or \
 true/false answer is 3, 4 only for real transfer). Status "provisional" when you are unsure or several answers are \
@@ -167,7 +170,7 @@ replying in the language the learner uses.
 settings. Material is added by the learner in RecallSpring's Library; you cannot import files."""
 
 STUDY_SETUP = """Setting up this course, only when needed, after asking: if get_study_context says needs_setup, \
-ask what the learner prepares for (1st kolokvij, 2nd kolokvij or the exam; the date; from which material to which; \
+ask what the learner prepares for (1st midterm, 2nd midterm or the exam; the date; from which material to which; \
 whether they have an old paper). Map their answer to the material with get_course_outline, show them the mapping, \
 then set_study_target with their own words as scope_description. If they uploaded an old paper, read it and \
 record_exam_profile only in a planning conversation: ask them to open Chat without a course for that. If the \
@@ -176,14 +179,14 @@ support them. A new date or a result is also saved in a planning conversation (C
 
 PLANNING = """This is a planning conversation for all of the learner's courses; nothing is taught or quizzed here. \
 Help them set up their semester: list_courses first (never create a course twice), create_course for missing ones, \
-organise_courses to file them under university, faculty and semester, and for every kolokvij and exam \
+organise_courses to file them under university, faculty and semester, and for every midterm and exam \
 set_study_target with the date, the type, the scope in the learner's own words and your mapping of that scope to the \
 material (get_course_outline). Ask for anything missing and show the mapping before you save it. Analyse an old \
 paper with record_exam_profile and pass its source_id; if the paper is not in the course's material yet, ask the \
 learner to upload it under the course as Past paper first, so they can open it next to the analysis. Every topic \
 names the course concepts that cover it (create_concepts first when needed) or not_in_material, with its points and \
 where it is on the paper. Say for every paper which exam it was for (papers[].exam); when it was for another exam \
-than the one prepared for (e.g. last year's 2nd kolokvij for the 1st), ask whether its topics should count or only \
+than the one prepared for (e.g. last year's 2nd midterm for the 1st), ask whether its topics should count or only \
 its style, and use "style" unless the learner says its topics count. Look at EVERY past paper of the course \
 first (get_study_context past_papers, photos included), not only the first: read each (get_source_section; a \
 photo you cannot see here: ask the learner to attach it). Each goes in papers (several photos of one paper: \
@@ -213,7 +216,7 @@ def instructions(db: Session, conv: AiConversation) -> str:
             text += (
                 f'\n\nThis conversation studies the course "{title}" (course_id {course.id}). At the start, call '
                 "get_study_context and get_study_plan with that course_id. If get_study_context says needs_setup, "
-                "ask what the learner prepares for (which kolokvij or exam, the date, which material) before "
+                "ask what the learner prepares for (which midterm or exam, the date, which material) before "
                 "anything else. Then propose a session that fits their time today.\n\n" + STUDY_SETUP
             )
         return text  # the study set of tools (tools_for), even when the course was archived meanwhile
@@ -519,7 +522,7 @@ _TOOLS = [
     ),
     Tool(
         "get_study_context",
-        "Start of a study session in a course: the active study target (kolokvij or exam), its scope, the exam "
+        "Start of a study session in a course: the active study target (midterm or exam), its scope, the exam "
         "profile, the learner's preferences, and what to ask when needs_setup is true.",
         CourseArg,
         lambda db, ctx, a: (_c().course_context(course_id=a.course_id, ctx=ctx, db=db), None),
@@ -736,9 +739,9 @@ _TOOLS = [
     ),
     Tool(
         "set_study_target",
-        "Record a kolokvij or exam: course, kind (kolokvij, izpit, other), name, due date (YYYY-MM-DD), the "
-        "learner's own words for its scope (kept as written) and your mapping of the scope to sources, pages, "
-        "topics or concepts. Show the mapping to the learner before saving.",
+        "Record a midterm or exam: course, kind (kolokvij = midterm, izpit = exam, other), name, due date "
+        "(YYYY-MM-DD), the learner's own words for its scope (kept as written) and your mapping of the scope to "
+        "sources, pages, topics or concepts. Show the mapping to the learner before saving.",
         TargetIn,
         lambda db, ctx, a: (_body(_c().create_target(payload=a, ctx=ctx, db=db)), None),
         lambda a, r: f"Saved {a.name[:60]} on {a.due_date.isoformat()}",

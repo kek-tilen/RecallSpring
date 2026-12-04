@@ -41,7 +41,7 @@ export interface GuideFact {
 export const SEMESTER_TEMPLATE = `This project is my semester in RecallSpring. Each chat has one job.
 
 A planning chat (I say so in its first message) coordinates all my courses. There: create courses, import
-material (import_file), and record every kolokvij and exam with its date, its scope in my own words, your
+material (import_file), and record every midterm and exam with its date, its scope in my own words, your
 mapping of that scope to the material, and its type (set_study_target, update_study_target; analyse old papers
 with record_exam_profile). Ask me for anything missing and show me the mapping before you save it. Then show
 priorities across courses with get_study_plan without course_id. Do not teach or quiz in a planning chat.

@@ -43,7 +43,7 @@ Prefix `/api/v1`. JSON UTF-8; bearer app session via secure HttpOnly cookie, CSR
 | DELETE | `/sources/{id}/chapters/suggestion` | Dismiss an assistant's suggestion (soft-deleted, logged) |
 | GET/PUT | `/sources/{id}/transcript` | The linked subtitles or text file as timed `cues` or untimed `paragraphs`; PUT `{transcript_source_id \| null}` links or unlinks (422 `not_a_transcript`). Heading lines (`# title`) are chapters, not cues. `concepts: [{id, term, start, end}]`: the course's concepts whose evidence is in the transcript, with the part of the recording it covers (for Check what stuck) |
 | GET | `/sources/{id}/pages/{n}?size=screen\|large` | One page or slide as WebP (longest side 1400 or 2400 px), drawn on first request in the isolated process and kept; `Cache-Control: private, max-age=604800`, `nosniff`. 404 `page_out_of_range`, 409 `pages_not_ready` / `no_pages` |
-| POST | `/sources/text` | Pasted Markdown/plain text becomes a source (fallback for scanned PDFs) |
+| POST | `/sources/text` | Pasted Markdown/plain text becomes a source (fallback for scanned PDFs). `written_by_assistant: true` keeps an assistant's chat reply ("Keep in Library") as material marked as written by the assistant (origin `assistant`) |
 | GET | `/sources/search?q=&course_id=` | Full-text search over current sections; plain-text snippets marked « » |
 | GET | `/sources/{id}/file` | Unchanged original, always as attachment with `nosniff` |
 | POST | `/sources/{id}/reprocess` | Extract again as a new version; earlier sections stay citable |
@@ -204,7 +204,7 @@ Tools call `/api/v1/connector/*` with a connector token, which is accepted nowhe
 | `set_interest_goal` | audited update | The learner's goal for an interest (`POST /connector/courses/{id}/goal`) |
 | `set_focus` | audited update | Only on the learner's clear request: one course or interest first until a day; null ends it (`POST /connector/focus`) |
 | `import_file` | append | Local file read by the connector process (allowed folders and types only) and uploaded with the same checks as the web upload; waits for extraction; optional `folder` path ("Lectures / Week 3"), created when missing |
-| `add_text_source` | append | Pasted text as a source; optional `folder` path |
+| `add_text_source` | append | Pasted text as a source; optional `folder` path. `written_by_assistant: true` (2026-12-04): a document the assistant wrote in the chat that the learner said yes to keeping; saved with origin `assistant`, a name starting "From your assistant - " and a line at the top saying so, never as the learner's note |
 | `add_web_source` | append | ADR-013 §5, only after the learner agreed: `POST /connector/sources/web` `{course_id, title ≤ 160, text ≤ 100 000, links [{url http(s), title?}] 1–10, learner_agreed, folder?}` (unknown fields refused; `learner_agreed: false` → `422 learner_not_asked`). Saved as Markdown `From the web - <title>.md`, origin `web`, with a note at the top that it is not from the course material and the links; `web_links` gets `read_on`; audited `source.web_added`. Concepts created from its sections link only to it, so the rationale marks a topic whose concepts all come from the web `from_web` |
 | `get_source_status` | read | Extraction state and section IDs/labels (no text) |
 | `create_concepts` | append | Up to 30 concepts; existing terms reused; linked sections must belong to the course, otherwise `inferred` |

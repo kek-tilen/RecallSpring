@@ -638,13 +638,16 @@ class DeferIn(BaseModel):
 
 
 class SourceTextIn(BaseModel):
-    """Pasted content (e.g. when a PDF has no extractable text)."""
+    """Pasted content (e.g. when a PDF has no extractable text). written_by_assistant: a document an assistant wrote
+    in a chat that the learner chose to keep (2026-12-04), saved as material labelled as written by the assistant,
+    never as the learner's own words."""
 
     course_id: uuid.UUID
     title: str = Field(min_length=1, max_length=200)
     text: str = Field(min_length=1, max_length=2_000_000)
     format: Literal["markdown", "plain"] = "markdown"
     folder_id: uuid.UUID | None = None
+    written_by_assistant: bool = False
 
 
 class ConnectorSourceTextIn(SourceTextIn):

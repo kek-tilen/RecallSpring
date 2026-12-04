@@ -327,7 +327,7 @@ export function WhyThisPlanBody({ r }: { r: PlanRationale }) {
             <ConfirmProfile targetId={r.target.id} profile={r.profile} />
           </>
         ) : (
-          <p className="small muted">No old paper has been analysed. Give your assistant an old kolokvij or exam to analyse.</p>
+          <p className="small muted">No old paper has been analysed. Give your assistant an old midterm or exam paper to analyse.</p>
         )}
       </section>
 

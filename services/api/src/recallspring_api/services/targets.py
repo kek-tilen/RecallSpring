@@ -32,11 +32,11 @@ from .events import audit, learning_event
 from .ownership import owned
 
 SETUP_QUESTIONS = [
-    "What are you preparing for: the 1st kolokvij, the 2nd kolokvij, or the exam (whole course or only a part, "
+    "What are you preparing for: the 1st midterm, the 2nd midterm, or the exam (whole course or only a part, "
     "because you already passed something)?",
     "When is it (date)?",
     "From which material to which material (e.g. lectures 1-6, or pages 1-80 of the script)?",
-    "Do you have an old kolokvij or exam paper I can use to match the question style?",
+    "Do you have an old midterm or exam paper I can use to match the question style?",
     "Anything special to know (allowed aids, only calculations, topics the lecturer emphasises, ...)?",
 ]
 

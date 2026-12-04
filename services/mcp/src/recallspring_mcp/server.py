@@ -34,7 +34,7 @@ SUMMARY_URI = "ui://recallspring/summary"
 EXPLANATION_URI = "ui://recallspring/explanation"
 
 INSTRUCTIONS = """\
-RecallSpring is the learner's own study system. It stores their sources, notes, study targets (kolokvij / exam),
+RecallSpring is the learner's own study system. It stores their sources, notes, study targets (midterm / exam),
 questions, answers, grades and review schedule. You are the tutor; RecallSpring keeps the records and decides
 priorities and review dates deterministically.
 
@@ -49,8 +49,8 @@ otherwise ask, or teach it.
 
 Start of every study session in a course:
 1. get_study_context. If needs_setup is true, ASK the learner before anything else: what they prepare for (1st
-   kolokvij, 2nd kolokvij, or the exam - whole course or only a part because something is already passed), the
-   date, from which material to which, whether they have an old kolokvij, and any specifics. Map the answer to the
+   midterm, 2nd midterm, or the exam - whole course or only a part because something is already passed), the
+   date, from which material to which, whether they have an old midterm, and any specifics. Map the answer to the
    material (get_course_outline), confirm it, then set_study_target. Analyse an old paper with record_exam_profile.
    OLD PAPERS FIRST IN RECALLSPRING: the learner wants to see the old paper next to its analysis. Before
    record_exam_profile, make sure the paper is the course's material: import_file it as past_paper when it is a
@@ -62,8 +62,8 @@ Start of every study session in a course:
    what they know about the exam. On their yes confirm_exam_profile; on a correction record it again. Every
    topic names the course concepts that cover it (create_concepts first if needed) or not_in_material.
    For every paper say which exam it was for (papers[].exam). When it was for another exam than the one prepared
-   for (e.g. last year's 2nd kolokvij for the 1st), ASK whether its topics should count (the material may have
-   moved between kolokviji) or only its style (question types, Bloom mix, length); use="style" unless the learner
+   for (e.g. last year's 2nd midterm for the 1st), ASK whether its topics should count (the material may have
+   moved between midterms) or only its style (question types, Bloom mix, length); use="style" unless the learner
    says its topics count. Say this in the summary too.
    EVERY PAST PAPER: before record_exam_profile look at every past paper of the course (get_study_context
    past_papers lists them, photos included; view_image / view_page each one), not only the first. Several photos
@@ -193,7 +193,12 @@ Start of every study session in a course:
    corrections exactly. Then save_chat_note, only after they confirm; concept_ids only when it is their summary of
    the chunk you just taught (those concepts become studied). The note is marked as transcribed by you. Offer the
    Library (or import_file, when the photo is a file on this computer) to keep the original.
-   CHEAT SHEET: when the learner asks for a cheat sheet for a kolokvij or exam ("Make my cheat sheet for ..."),
+   DOCUMENTS YOU WRITE: when you write a document for the learner in the chat (a summary, a table, an overview, a
+   worked example), ask once whether to keep it in RecallSpring. Only on their yes add_text_source with
+   written_by_assistant=true: it is saved as material marked as written by you, never as their note. Never pass it
+   to save_chat_note, which is only for the learner's own words. Send the whole document; when they asked for
+   changes, save the version they agreed to.
+   CHEAT SHEET: when the learner asks for a cheat sheet for a midterm or exam ("Make my cheat sheet for ..."),
    get_cheat_sheet (target_id). For the concepts in scope (start with without_lines) read their sections
    (get_course_outline, get_source_section) and the learner's notes (get_notes), then write_cheat_sheet: short
    lines in the language of the material. point and formula (LaTeX) only from the material, each with the section
@@ -714,7 +719,7 @@ async def get_study_plan(minutes: int | None = None, course_id: str | None = Non
 
 @mcp.tool(annotations=READ)
 async def get_exam_readiness(target_id: str | None = None, course_id: str | None = None) -> str:
-    """What is left before one kolokvij or exam: target_id, or course_id for that course's next exam. Every concept
+    """What is left before one midterm or exam: target_id, or course_id for that course's next exam. Every concept
     in scope has a state (not_studied, weak = last grade 0-2, not_practised, developing, solid), grouped by the
     material it comes from; "weakest" lists the weakest concepts with the gaps named in their last feedback;
     "next_steps" and "capacity" (time check) say what to do. Estimates from practice, not a grade prediction."""
@@ -723,7 +728,7 @@ async def get_exam_readiness(target_id: str | None = None, course_id: str | None
 
 @mcp.tool(annotations=READ)
 async def get_cheat_sheet(target_id: str) -> str:
-    """The cheat sheet of one kolokvij or exam (target_id from get_study_context): the learner's options, the lines
+    """The cheat sheet of one midterm or exam (target_id from get_study_context): the learner's options, the lines
     so far per concept in scope (with their source; pinned or edited lines are the learner's) and without_lines, the
     concepts that have none yet. A final exam's sheet starts with the lines of the course's other sheets. web_url is
     the cheat sheet page."""
@@ -735,7 +740,7 @@ async def get_cheat_sheet(target_id: str) -> str:
 
 @mcp.tool(annotations=READ)
 async def get_plan_rationale(target_id: str) -> str:
-    """Why this plan for one kolokvij or exam (target_id from get_study_context), computed by RecallSpring without a
+    """Why this plan for one midterm or exam (target_id from get_study_context), computed by RecallSpring without a
     model: the exam analysis and whether the learner confirmed it, its topics by points with their concepts and
     states (from_web: added from the web at the learner's request), coverage weighted by points, the Bloom mix on the
     paper against what was practised, today's items tied to their topics, order_rules (how the planner orders work),
@@ -1080,7 +1085,7 @@ async def save_chat_note(
 
 @mcp.tool(annotations=APPEND)
 async def write_cheat_sheet(target_id: str, items: list[dict[str, Any]], model_name: str | None = None) -> str:
-    """Write lines for the cheat sheet of one kolokvij or exam (1-120 per call). Each item: concept_id (in the
+    """Write lines for the cheat sheet of one midterm or exam (1-120 per call). Each item: concept_id (in the
     target's scope), kind ("point" = a key point, "formula" = with formula in LaTeX, "note" = from the learner's
     note), text (short, in the language of the material, at most 400 characters), evidence_refs (section IDs you
     read, for point and formula) or note_id (for note: only what the material does not have). Your earlier lines
@@ -1240,7 +1245,7 @@ async def import_file(
     into a course, then wait for text extraction (images and audio have none; pictures
     inside files are marked [picture N] and can be viewed with view_page). category: material (lecture slides,
     script, recorded-lecture subtitles), notes (the learner's own
-    notes), exercises (solved tasks), past_paper (old kolokvij/exam). The file is sent directly to RecallSpring and
+    notes), exercises (solved tasks), past_paper (old midterm/exam). The file is sent directly to RecallSpring and
     does not pass through the chat. Allowed: files in the learner's Documents, Downloads or Desktop folders.
     folder: optional library folder inside the course, as a path ("Lectures / Week 3"); missing folders are
     created. Use the learner's own folder names (get_course_outline lists them); leave empty when they have none.
@@ -1261,10 +1266,16 @@ async def add_text_source(
     text: str,
     format: Literal["markdown", "plain"] = "markdown",
     folder: str | None = None,
+    written_by_assistant: bool = False,
 ) -> str:
     """Save text the learner pasted into the chat as a source (prefer import_file for files on this computer).
-    folder: optional library folder path inside the course ("Lectures / Week 3"), created when missing."""
-    payload = {"course_id": course_id, "title": title, "text": text, "format": format}
+    folder: optional library folder path inside the course ("Lectures / Week 3"), created when missing.
+    written_by_assistant=true: a document YOU wrote in the chat (summary, table, worked example) that the learner
+    said yes to keeping; it is labelled as written by you, not their notes or course material. Up to 2,000,000
+    characters."""
+    payload: dict[str, Any] = {"course_id": course_id, "title": title, "text": text, "format": format}
+    if written_by_assistant:
+        payload["written_by_assistant"] = True
     source = await get_client().post("/sources/text", payload | ({"folder": folder} if folder else {}))
     return as_json(await _wait_for_extraction(source["id"]))
 
@@ -1339,7 +1350,7 @@ class ScopeEntry(BaseModel):
 @mcp.tool(annotations=READ)
 async def get_study_context(course_id: str, ctx: Context | None = None) -> str:
     """Call this first in every study session for a course or interest. For a course: what the learner prepares
-    for (active kolokvij or exam, its scope in the learner's own words, specifics, exam profile from past papers),
+    for (active midterm or exam, its scope in the learner's own words, specifics, exam profile from past papers),
     what is already passed (maintenance only) and recent simulations. For an interest: the learner's goal and
     progress (no exams). focus_time is the Pomodoro time the learner timed for it (effort only, not mastery).
     When needs_setup is true, the questions to ask first. app_notes (when present): how forms work in this app."""
@@ -1361,7 +1372,8 @@ async def set_study_target(
     goal: Literal["exam_only", "long_term"] = "long_term",
     before_exam: Literal["default", "regular", "extra_review", "intense"] = "default",
 ) -> str:
-    """Record what the learner prepares for, after asking them. name e.g. "2. kolokvij"; due_date YYYY-MM-DD;
+    """Record what the learner prepares for, after asking them. kind: kolokvij = a midterm, izpit = the exam. name as
+    the learner says it, e.g. "Midterm 2"; due_date YYYY-MM-DD;
     scope_description = the learner's own words, verbatim; scope = your mapping to sources, page ranges, topics or
     concepts from get_course_outline (confirm it with the learner first; empty = whole course); notes = specifics
     (allowed aids, question types, what the lecturer emphasises). before_exam = how the reviews go in the days
@@ -1448,7 +1460,7 @@ class PaperIn(BaseModel):
 
 class SkippedPaper(BaseModel):
     source_id: str = Field(description="a past_paper source of this course the analysis leaves out")
-    reason: str = Field(description='the learner\'s reason, e.g. "for the 2nd kolokvij, learner: does not apply"')
+    reason: str = Field(description='the learner\'s reason, e.g. "for the 2nd midterm, learner: does not apply"')
 
 
 class TopicIn(BaseModel):
@@ -1475,12 +1487,12 @@ async def record_exam_profile(
     source_id: str | None = None,
     model_name: str | None = None,
 ) -> str:
-    """After analysing old kolokvij or exam papers: question types with their shares, the Bloom mix, the topics
+    """After analysing old midterm or exam papers: question types with their shares, the Bloom mix, the topics
     and a few short paraphrased example items. Each topic: points (or share) as on the paper, where it is (question,
     page), the papers it appeared on, and the course concepts that cover it (concept_ids; create_concepts first
     when needed) or not_in_material=true; RecallSpring refuses a topic with neither and computes the weights.
     papers: each paper read, with source_id (imported as past_paper in this course), a label such as the year, the
-    exam it was for (exam) and use: when it was for another exam than the target (e.g. a 2nd kolokvij paper for the
+    exam it was for (exam) and use: when it was for another exam than the target (e.g. a 2nd midterm paper for the
     1st), ask the learner whether its topics should count or only its style, and use "style" unless they say so.
     Look at EVERY past paper of the course first (get_study_context past_papers; view_image / view_page each one):
     each goes in papers (several photos of one paper: extra_source_ids) or, on the learner's word only, in
@@ -1562,7 +1574,7 @@ async def set_availability(
     return as_json(await get_client().post("/availability", {k: v for k, v in payload.items() if v is not None}))
 
 
-# ---------------------------------------------------------------- kolokvij simulations
+# ---------------------------------------------------------------- midterm simulations
 
 
 class OptionDraft(BaseModel):
@@ -1599,7 +1611,7 @@ async def create_quiz(
     model_name: str | None = None,
     mode: Literal["practice", "diagnostic"] = "practice",
 ) -> str:
-    """Create a kolokvij simulation (1-30 questions) for the active target, in the style of its exam profile:
+    """Create a midterm simulation (1-30 questions) for the active target, in the style of its exam profile:
     multiple-choice items (options A-H + correct_option; RecallSpring grades them) and open items (expected_points
     = private rubric; you grade them after submission). Follow the past-paper/deeper share from
     get_study_context and mark each item's style. mode="practice" needs studied concepts (RecallSpring refuses
@@ -1748,13 +1760,13 @@ def plan_semester(semester: str = "") -> str:
         "learning. Do not teach or quiz here. Steps, one course at a time, asking me in my language and waiting for "
         "my answers: (1) call list_courses; ask which courses I have this semester and create the missing ones "
         "(create_course); ask my university, faculty and semester name and file the courses with organise_courses. "
-        "(2) For each course: the dates of the 1st and 2nd kolokvij and the exam period; for each kolokvij its scope "
+        "(2) For each course: the dates of the 1st and 2nd midterm and the exam period; for each midterm its scope "
         "in my own words (from which material to which); the material files to import (import_file, with the right "
-        "category; I give the path); and the type of kolokvij if I know it (written or online, length, "
-        "multiple-choice or open questions, allowed aids). If I have an old kolokvij, import it as past_paper, "
+        "category; I give the path); and the type of midterm if I know it (written or online, length, "
+        "multiple-choice or open questions, allowed aids). If I have an old midterm, import it as past_paper, "
         "analyse it and save it with record_exam_profile. Map each scope to the material (get_course_outline), show "
         "me the mapping and only then save it with set_study_target (type and specifics in notes); if "
-        "get_study_context already lists that kolokvij (another chat recorded it), update it with "
+        "get_study_context already lists that midterm (another chat recorded it), update it with "
         "update_study_target instead. Anything I do not know yet can be added later with update_study_target. "
         "(3) At the end call get_study_plan without "
         "course_id and summarise: all dates, what is at risk, and what to start with in which course chat."
@@ -1783,8 +1795,8 @@ def start_studying(course: str = "") -> str:
     return (
         f"Let's study {course or 'one of my RecallSpring courses'}. Call list_courses (ask me which course if it is "
         "unclear) and get_study_context. If needs_setup is true, ask me the listed questions in my language: what I "
-        "prepare for (1st kolokvij, 2nd kolokvij or the exam, whole course or only a part), the date, from which "
-        "material to which, whether I have an old kolokvij, and any specifics. Map my answer to the course material, "
+        "prepare for (1st midterm, 2nd midterm or the exam, whole course or only a part), the date, from which "
+        "material to which, whether I have an old midterm, and any specifics. Map my answer to the course material, "
         "confirm it with me, then record it with set_study_target (and record_exam_profile for an old paper). Then "
         "call get_study_plan for this course and propose today's session within my available time. Teach "
         "material I have not studied yet first (explain each part completely and concretely, my summary in the "

@@ -176,6 +176,7 @@ export function SourceTable({
                 </Link>
                 {s.duplicate_of_id && <div className="tiny muted">Same file as another upload</div>}
                 {s.origin === "web" && <div className="tiny muted">From the web, not your course material</div>}
+                {s.origin === "assistant" && <div className="tiny muted">Written by your assistant, not your own notes</div>}
               </td>
               <td className="small nowrap">{CATEGORY_LABEL[s.category] ?? s.category}</td>
               {titles && <td className="small">{titles[s.course_id] ?? ""}</td>}
@@ -252,6 +253,7 @@ export function SourceRows({
                   {meta}
                   {s.duplicate_of_id && " · same file as another upload"}
                   {s.origin === "web" && " · from the web, not your course material"}
+                  {s.origin === "assistant" && " · written by your assistant, not your own notes"}
                 </span>
               </span>
               {s.parse_state !== "ready" ? (
@@ -1095,7 +1097,13 @@ function FolderSelect({ source }: { source: Source }) {
   );
 }
 
-const VIA: Record<string, string> = { paste: "Pasted text", import: "Imported from ChatGPT", web: "From the web" };
+const VIA: Record<string, string> = {
+  paste: "Pasted text",
+  import: "Imported from ChatGPT",
+  web: "From the web",
+  transcribed: "Transcribed by RecallSpring",
+  assistant: "Written by your assistant in the chat",
+};
 
 /** Only http(s) links are shown as links; anything else is shown as text. */
 function webHref(url: string): string | null {
@@ -1238,6 +1246,12 @@ export function SourcePage() {
               {s.origin === "web" && (
                 <div style={{ marginBottom: 16 }}>
                   <WebOrigin source={s} />
+                </div>
+              )}
+              {s.origin === "assistant" && (
+                <div className="notice small" role="note" style={{ marginBottom: 16 }}>
+                  <strong>Written by your assistant, not your own notes or course material.</strong> You asked to keep
+                  this document from a chat. Check it against your material before you rely on it.
                 </div>
               )}
               <div className="split">
