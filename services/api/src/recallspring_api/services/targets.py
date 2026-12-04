@@ -28,6 +28,7 @@ from ..models import (
     User,
 )
 from ..schemas import ProfilePaperIn, ProfileTopicIn, TargetIn, TargetScopeItem, TargetUpdateIn
+from . import exam_style
 from .events import audit, learning_event
 from .ownership import owned
 
@@ -290,6 +291,9 @@ def confirm_profile(
             payload={"profile_id": str(profile.id), "via": via},
             request_id=request_id,
         )
+        course = db.get(Course, target.course_id)
+        if course is not None:  # F2: the exam style suggested with this analysis applies with it
+            exam_style.apply_suggestion_of(db, user, course, profile.id, request_id)
         db.flush()
     return target
 
@@ -571,6 +575,8 @@ def study_context(db: Session, course: Course, today: date, style_percent: int =
         ],
         "learning": _learning_counts(db, active) if active else None,
         "explain_plan": _explain_plan(db, course, active),
+        # F2: how questions with several correct options are scored and whether the number of correct ones is given
+        "exam_style": exam_style.view(course),
         # Every past paper of the course (owner 2026-11-25): an analysis looks at each one or leaves it out on the
         # learner's word; photos of one paper may be several files.
         "past_papers": [

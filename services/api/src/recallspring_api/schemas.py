@@ -12,6 +12,9 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_valida
 Grade = int
 
 
+OptionKey = Annotated[str, Field(pattern=r"^[A-H]$")]
+
+
 class _Out(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -539,6 +542,8 @@ class ReviewRunAnswerIn(BaseModel):
     unsure: bool = False
     learner_note: str | None = Field(default=None, max_length=1000)
     option: str | None = Field(default=None, max_length=10)
+    # The options ticked on a question with several correct options (F2, 2026-12-05).
+    options: list[OptionKey] | None = Field(default=None, max_length=8)
     guessing: bool = False
     replace: bool = False
 
@@ -1155,6 +1160,25 @@ class ProfileTopicIn(BaseModel):
     papers: list[str] = Field(default_factory=list, max_length=10)
 
 
+class SelectAllStyleIn(BaseModel):
+    """What an old paper shows about questions with several correct options (F2): the scoring rule, whether the
+    number of correct options is given (``points``: one point per correct option), and the evidence from the paper.
+    Saved as a suggestion on the course; it applies when the learner confirms the analysis or the suggestion."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    rule: SelectAllRule
+    count_display: CountDisplay
+    evidence: list[str] = Field(min_length=1, max_length=6)
+
+    @field_validator("evidence")
+    @classmethod
+    def _short(cls, value: list[str]) -> list[str]:
+        if any(not v.strip() or len(v) > 400 for v in value):
+            raise ValueError("each line of evidence must have 1-400 characters")
+        return value
+
+
 class TargetProfileIn(BaseModel):
     """Exam profile v2 (ADR-013). The v1 field ``topic_weights`` is refused: every topic must be mapped."""
 
@@ -1171,6 +1195,7 @@ class TargetProfileIn(BaseModel):
     unreadable: list[str] = Field(default_factory=list, max_length=20)
     notes: str | None = Field(default=None, max_length=4000)
     model_name: str | None = Field(default=None, max_length=120)
+    select_all: SelectAllStyleIn | None = None
 
     @field_validator("unreadable", "example_items")
     @classmethod
@@ -1178,6 +1203,29 @@ class TargetProfileIn(BaseModel):
         if any(len(v) > 500 for v in value):
             raise ValueError("each line may have at most 500 characters")
         return value
+
+
+class ExamStyleIn(BaseModel):
+    """The course's rule and count display for questions with several correct options (F2). Applies to answers from
+    now on; grades already made keep theirs."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    rule: SelectAllRule
+    count_display: CountDisplay
+
+
+class ClosedQuestionPatch(BaseModel):
+    """Edit a closed question of a simulation (F2): the options, the correct ones, the count display for this
+    question (null = the course's) and its points in this simulation. Earlier answers keep their grades."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    prompt: str = Field(min_length=1, max_length=4000)
+    options: list[QuizOption] = Field(min_length=2, max_length=8)
+    correct_options: list[OptionKey] = Field(min_length=1, max_length=8)
+    count_display: CountDisplay | None = None
+    points: int = Field(ge=1, le=20)
 
 
 class ProfileConfirmIn(BaseModel):
@@ -1233,14 +1281,23 @@ class QuizOption(BaseModel):
     text: str = Field(min_length=1, max_length=500)
 
 
+SelectAllRule = Literal["no_penalty", "penalty", "voids"]
+CountDisplay = Literal["hidden", "points", "shown"]
+
+
 class QuizItemIn(BaseModel):
-    type: Literal["mcq", "open"]
+    """``mcq``: one correct option. ``multi`` (F2, 2026-12-05): select all that apply, with ``correct_options``;
+    ``count_display`` only to differ from the course's exam style for this question."""
+
+    type: Literal["mcq", "multi", "open"]
     prompt: str = Field(min_length=1, max_length=4000)
     concept_ids: list[uuid.UUID] = Field(min_length=1, max_length=10)
     bloom_level: int = Field(default=3, ge=1, le=6)
     points: int = Field(default=1, ge=1, le=20)
     options: list[QuizOption] = Field(default_factory=list, max_length=8)
     correct_option: str | None = Field(default=None, pattern=r"^[A-H]$")
+    correct_options: list[OptionKey] = Field(default_factory=list, max_length=8)
+    count_display: CountDisplay | None = None
     expected_points: list[str] = Field(default_factory=list, max_length=12)
     source_refs: list[str] = Field(default_factory=list, max_length=20)
     style: Literal["past_paper", "deeper"] = "past_paper"
@@ -1263,6 +1320,7 @@ class QuizIn(BaseModel):
 class QuizAnswer(BaseModel):
     question_id: uuid.UUID
     option: str | None = Field(default=None, pattern=r"^[A-H]$")
+    options: list[OptionKey] | None = Field(default=None, max_length=8, description="ticked, for multi")
     text: str | None = Field(default=None, max_length=20_000)
     dont_know: bool = False
     guessing: bool = Field(default=False, description="the learner marked a closed answer as a guess")

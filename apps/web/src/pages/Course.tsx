@@ -23,6 +23,7 @@ import { CourseResults } from "./Results";
 import { CourseFactsTab } from "./Facts";
 import { ConfirmProfile, Papers } from "./WhyPlan";
 import { READINESS_CHIP, READINESS_LABEL, READINESS_ORDER } from "./Readiness";
+import { ExamStyleCard } from "../components/SelectAll";
 
 // A course as drawn (UI direction, 2026-11-27): four tabs instead of six. Material and notes share one tab, the
 // course's simulations and answers are its Results; colour, pace, practice limit and archive sit behind Course
@@ -408,6 +409,7 @@ function TargetsTab({ targets, activeId, courseId }: { targets: Target[]; active
             </button>
           </div>
         </Empty>
+        <ExamStyleCard courseId={courseId} />
         {dialogs}
       </>
     );
@@ -598,6 +600,7 @@ function TargetsTab({ targets, activeId, courseId }: { targets: Target[]; active
           </div>
         </Card>
       ))}
+      <ExamStyleCard courseId={courseId} />
     </div>
   );
 }
@@ -646,7 +649,7 @@ export function AnswerDetail({ row }: { row: AttemptRow }) {
                 <div className="tiny muted">
                   Question · Bloom {row.bloom_level}
                   {BLOOM[row.bloom_level] ? ` · ${BLOOM[row.bloom_level]}` : ""}
-                  {row.question_type === "mcq" ? " · multiple choice" : ""}
+                  {row.question_type === "mcq" ? " · multiple choice" : row.question_type === "multi" ? " · select all that apply" : ""}
                 </div>
                 <div className="answer-question">
                   <MathText text={row.question} />
@@ -794,7 +797,7 @@ export function AnswersTab({ courseId }: { courseId: string }) {
                         </div>
                       )}
                     </td>
-                    <td className="small">{attemptKind(a.kind, a.unsure, a.question_type === "mcq")}</td>
+                    <td className="small">{attemptKind(a.kind, a.unsure, a.question_type === "mcq" || a.question_type === "multi")}</td>
                     <td>
                       {a.graded_by === "self" ? (
                         <span className="row" style={{ gap: 4, flexWrap: "wrap" }}>

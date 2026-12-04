@@ -236,6 +236,11 @@ class Course(Base):
     facts_new_per_day: Mapped[int | None] = mapped_column(SmallInteger, server_default="15", default=15)
     facts_boost_per_day: Mapped[int | None] = mapped_column(SmallInteger)
     facts_boost_until: Mapped[date | None] = mapped_column(Date)
+    # Exam style for questions with several correct options (F2, migration 0061; learning/select_all.py): null =
+    # no_penalty and hidden. The suggestion is an assistant's, from an old paper, until the learner confirms it.
+    select_all_rule: Mapped[str | None] = mapped_column(String(12))
+    select_all_count: Mapped[str | None] = mapped_column(String(8))
+    select_all_suggestion: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     revision: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1", default=1)
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _updated()
@@ -249,6 +254,12 @@ class Course(Base):
             name="facts_new_per_day",
         ),
         CheckConstraint("status IN ('active','completed','archived')", name="status"),
+        CheckConstraint(
+            "select_all_rule IS NULL OR select_all_rule IN ('no_penalty','penalty','voids')", name="select_all_rule"
+        ),
+        CheckConstraint(
+            "select_all_count IS NULL OR select_all_count IN ('hidden','points','shown')", name="select_all_count"
+        ),
         CheckConstraint(
             "color IS NULL OR color IN ('blue','orange','aqua','yellow','magenta','green','violet','red')", name="color"
         ),
@@ -362,7 +373,7 @@ class Question(Base):
     rubric: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     source_refs: Mapped[list[Any]] = _json_list()
     question_type: Mapped[str] = mapped_column(String(10), nullable=False, server_default="open", default="open")
-    options: Mapped[list[Any] | None] = mapped_column(JSONB)  # [{"key": "A", "text": "..."}] for mcq
+    options: Mapped[list[Any] | None] = mapped_column(JSONB)  # [{"key": "A", "text": "..."}] for mcq and multi
     difficulty: Mapped[int | None] = mapped_column(SmallInteger)
     provenance: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     created_at: Mapped[datetime] = _created()
@@ -377,7 +388,7 @@ class Question(Base):
     __table_args__ = (
         CheckConstraint("bloom_level BETWEEN 1 AND 6", name="bloom_level"),
         CheckConstraint("difficulty IS NULL OR difficulty BETWEEN 1 AND 5", name="difficulty"),
-        CheckConstraint("question_type IN ('open','mcq')", name="question_type"),
+        CheckConstraint("question_type IN ('open','mcq','multi')", name="question_type"),
         CheckConstraint("practice_kind IN ('quiz','exam_answer')", name="practice_kind"),
         CheckConstraint(
             "(length_words IS NULL OR length_words BETWEEN 10 AND 1000) AND "
@@ -408,6 +419,7 @@ class Attempt(Base):
     session_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("study_sessions.id"))
     quiz_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("quizzes.id"), index=True)
     selected_option: Mapped[str | None] = mapped_column(String(10))
+    selected_options: Mapped[list[Any] | None] = mapped_column(JSONB)  # the options ticked, for multi (0061)
     # The learner marked a closed answer as a guess (migration 0023): it never counts as known. On an open answer
     # it is "Unsure" (2026-11-26): graded normally, only shown, so the assistant can offer more explanation.
     guessing: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"), default=False)

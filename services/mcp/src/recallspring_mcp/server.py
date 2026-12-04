@@ -489,6 +489,7 @@ apps.add_html_resource(
 class QuizAnswerIn(BaseModel):
     question_id: str
     option: str | None = None
+    options: list[str] | None = None  # ticked, on a select-all question (F2)
     text: str | None = None
     dont_know: bool = False
     guessing: bool = False  # a closed answer marked as a guess: never counts as known
@@ -1473,6 +1474,17 @@ class TopicIn(BaseModel):
     papers: list[str] = Field(default_factory=list, description="labels of the papers it appeared on")
 
 
+class SelectAllStyle(BaseModel):
+    rule: Literal["no_penalty", "penalty", "voids"] = Field(
+        description="no_penalty: correct ticks count, ticks beyond the number of correct options cost one; penalty: "
+        "each wrong tick subtracts one; voids: any wrong tick gives 0"
+    )
+    count_display: Literal["hidden", "points", "shown"] = Field(
+        description="hidden: not given; points: one point per correct option; shown: the paper says how many"
+    )
+    evidence: list[str] = Field(min_length=1, max_length=6, description="what on the paper shows it, quoted")
+
+
 @mcp.tool(annotations=APPEND)
 async def record_exam_profile(
     target_id: str,
@@ -1486,6 +1498,7 @@ async def record_exam_profile(
     notes: str | None = None,
     source_id: str | None = None,
     model_name: str | None = None,
+    select_all: SelectAllStyle | None = None,
 ) -> str:
     """After analysing old midterm or exam papers: question types with their shares, the Bloom mix, the topics
     and a few short paraphrased example items. Each topic: points (or share) as on the paper, where it is (question,
@@ -1498,9 +1511,13 @@ async def record_exam_profile(
     each goes in papers (several photos of one paper: extra_source_ids) or, on the learner's word only, in
     skipped_papers with their reason. RecallSpring lists any it finds missing and refuses confirm_exam_profile.
     Every file of a paper needs evidence (why, strength); ask the learner about each weak one before confirming.
-    unreadable: what you could not make out (e.g. "points of Q4"). Saved unconfirmed: then show the learner a short
+    unreadable: what you could not make out (e.g. "points of Q4"). select_all: when the paper has questions with
+    several correct answers, the scoring rule its instructions state and whether the number of correct options is
+    given (count_display "points" only when the points match the correct options on a key or solutions), with
+    evidence lines quoting the paper; it applies to the course when the learner confirms. When the paper does not
+    say, leave it out or use "hidden" and say you could not tell. Saved unconfirmed: then show the learner a short
     summary and ask whether it matches; confirm_exam_profile only on their yes."""
-    payload = {
+    payload: dict[str, Any] = {
         "item_types": [t.model_dump() for t in item_types],
         "topics": [t.model_dump() for t in topics],
         "papers": [p.model_dump() for p in papers or []],
@@ -1512,6 +1529,8 @@ async def record_exam_profile(
         "source_id": source_id,
         "model_name": model_name,
     }
+    if select_all is not None:
+        payload["select_all"] = select_all.model_dump()
     return as_json(await get_client().post(f"/targets/{target_id}/profile", payload))
 
 
@@ -1583,7 +1602,9 @@ class OptionDraft(BaseModel):
 
 
 class QuizItemDraft(BaseModel):
-    type: Literal["mcq", "open"]
+    type: Literal["mcq", "multi", "open"] = Field(
+        description="mcq: one correct option; multi: select all that apply (correct_options); open: written"
+    )
     prompt: str = Field(
         description="The question. Markdown: code in a fenced block with its language (```xml), `inline code`, "
         "lists, tables, **bold**; no HTML or images. A code block gives a code answer box."
@@ -1593,6 +1614,12 @@ class QuizItemDraft(BaseModel):
     points: int = Field(default=1, ge=1, le=20)
     options: list[OptionDraft] = Field(default_factory=list, description="mcq only, keys A-H")
     correct_option: str | None = Field(default=None, description="mcq only")
+    correct_options: list[str] = Field(
+        default_factory=list, description="multi only: every correct key, at least one and not all"
+    )
+    count_display: Literal["hidden", "points", "shown"] | None = Field(
+        default=None, description="multi only, to differ from the course's exam style for this question"
+    )
     expected_points: list[str] = Field(
         default_factory=list, description="open: required private rubric (short, checkable points)"
     )
@@ -1612,11 +1639,15 @@ async def create_quiz(
     mode: Literal["practice", "diagnostic"] = "practice",
 ) -> str:
     """Create a midterm simulation (1-30 questions) for the active target, in the style of its exam profile:
-    multiple-choice items (options A-H + correct_option; RecallSpring grades them) and open items (expected_points
-    = private rubric; you grade them after submission). Follow the past-paper/deeper share from
-    get_study_context and mark each item's style. mode="practice" needs studied concepts (RecallSpring refuses
-    otherwise); mode="diagnostic" is Check first, only when the learner chooses it (see check_first in
-    get_course_outline). Bloom levels above the course's practice limit are refused. Then show it with open_quiz."""
+    multiple-choice items (options A-H + correct_option; RecallSpring grades them), select-all items (type multi,
+    correct_options; graded by RecallSpring with the course's rule, exam_style in get_study_context) and open items
+    (expected_points = private rubric; you grade them after submission). For multi say "Select all that apply" in
+    the prompt; with exam_style count_display "points" give one point per correct option (RecallSpring refuses
+    otherwise), and never write the number of correct options into the prompt unless it is "shown". Follow the
+    past-paper/deeper share from get_study_context and mark each item's style. mode="practice" needs studied
+    concepts (RecallSpring refuses otherwise); mode="diagnostic" is Check first, only when the learner chooses it
+    (see check_first in get_course_outline). Bloom levels above the course's practice limit are refused. Then show
+    it with open_quiz."""
     payload = {
         "course_id": course_id,
         "title": title,

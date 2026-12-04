@@ -480,6 +480,7 @@ def _answer_rows(
                     "text": attempt.answer_text,
                     "kind": attempt.kind,
                     "selected_option": attempt.selected_option,
+                    "selected_options": attempt.selected_options,
                     "unsure": attempt.guessing,
                     "answered_at": attempt.submitted_at.isoformat(),
                     "mode": attempt.answer_mode,

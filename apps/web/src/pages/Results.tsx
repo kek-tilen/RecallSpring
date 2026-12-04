@@ -559,7 +559,7 @@ function QuestionPreview({ items }: { items: QuizItemView[] }) {
                 <span className="results-preview-n">{i.position}.</span>
                 <div className="results-preview-q">
                   <QuestionText text={i.prompt} />
-                  {i.type === "mcq" && i.options && (
+                  {(i.type === "mcq" || i.type === "multi") && i.options && (
                     <ul className="results-preview-options">
                       {i.options.map((o) => (
                         <li key={o.key}>
@@ -570,7 +570,8 @@ function QuestionPreview({ items }: { items: QuizItemView[] }) {
                   )}
                 </div>
                 <span className="chip small">
-                  {i.type === "mcq" ? "choice" : "open"} · {plural(i.points, "pt")}
+                  {i.type === "mcq" ? "choice" : i.type === "multi" ? "select all" : "open"}
+                  {i.points_hidden ? "" : ` · ${plural(i.points, "pt")}`}
                 </span>
               </li>
             ))}

@@ -76,7 +76,7 @@ def _question(db: Session, user: User, concept_id: uuid.UUID, since: datetime) -
             .where(
                 QuestionConcept.concept_id == concept_id,
                 Question.user_id == user.id,
-                Question.question_type == kind,
+                Question.question_type.in_(("mcq", "multi") if kind == "mcq" else (kind,)),
                 Question.bloom_level <= 2,
                 *([Question.options.is_not(None)] if kind == "mcq" else []),
                 (last.c.at.is_(None)) | (last.c.at < since),

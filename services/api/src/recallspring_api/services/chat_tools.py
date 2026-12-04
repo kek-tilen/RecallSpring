@@ -701,8 +701,10 @@ _TOOLS = [
     ),
     Tool(
         "create_quiz",
-        "Make an exam simulation (multiple-choice and open items) in the style of the exam profile; mode "
-        "diagnostic for Check first. The learner gets a link to take it in RecallSpring.",
+        "Make an exam simulation (multiple-choice, select-all and open items) in the style of the exam profile; mode "
+        "diagnostic for Check first. Select-all items (type multi, correct_options) follow the course's exam_style: "
+        "with count_display points give one point per correct option; never state the number unless it is shown. "
+        "The learner gets a link to take it in RecallSpring.",
         QuizIn,
         _create_quiz,
         lambda a, r: f"Made a simulation: {r.get('title')}" if isinstance(r, dict) else "Made a simulation",

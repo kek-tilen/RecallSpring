@@ -134,7 +134,7 @@ function WarmUp({ first }: { first: ReviewRunView }) {
         !item.answer ? (
           !run.open ? (
             <p className="notice small">This warm-up has ended, so this question was not answered.</p>
-          ) : item.question_type === "mcq" ? (
+          ) : item.question_type !== "open" ? (
             <ChoiceAnswer
               key={item.position}
               run={run}
@@ -194,7 +194,7 @@ function Checked({ item, runId, onChecked }: { item: ReviewRunItem; runId: strin
   });
   const points = item.key_points ?? [];
   const sources = item.sources ?? [];
-  const correct = item.question_type === "mcq" && a.kind === "answer" && a.grade !== null ? a.grade > 0 : null;
+  const correct = item.question_type !== "open" && a.kind === "answer" && a.grade !== null ? a.grade > 0 : null;
   return (
     <div className="card stack review-answered" style={{ gap: 10 }}>
       <QuestionText text={item.prompt} style={{ margin: 0, fontWeight: 600 }} />
@@ -208,7 +208,13 @@ function Checked({ item, runId, onChecked }: { item: ReviewRunItem; runId: strin
         </div>
       ) : correct !== null ? (
         <p className="small" style={{ margin: 0 }}>
-          {correct ? "Correct." : `Not correct: the answer is ${a.correct_option}.`}
+          {item.question_type === "multi"
+            ? a.scoring && a.scoring.score >= 1
+              ? "Correct."
+              : `You ticked ${(a.selected_options ?? []).join(", ") || "nothing"}; the correct options are ${(a.correct_options ?? []).join(", ")}.`
+            : correct
+              ? "Correct."
+              : `Not correct: the answer is ${a.correct_option}.`}
         </p>
       ) : null}
       <section className="warm-points" aria-label="Key points from your material">

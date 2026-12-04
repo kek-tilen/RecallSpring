@@ -144,6 +144,17 @@ back the day before it when its expected recall on the exam morning is under the
 in the last week until it was recalled on 3 separate days. 15 new facts a day; when that is too few before an exam,
 RecallSpring suggests more and the learner decides. See `learning/facts.py`.
 
+### Implemented: select all that apply (F2, 2026-12-05)
+
+Closed questions may have several correct options. A course has a scoring rule and a count display, suggested by an
+assistant from an old paper with its evidence and applied when the learner confirms (or set by the learner):
+no penalty (each correct tick counts; more ticks than correct options cost one each), wrong ticks subtract, or a
+wrong tick voids the question; the count hidden (points appear after answering), via points (one point per correct
+option) or shown ("Select 2"). The score in [0, 1] gives the points (`points × score`) and a deterministic grade
+(`select-all-key-v1`; in a review `select-all-review-v1`, where full marks are Partial like any recognition answer).
+Each grade keeps the rule it was made with; changing the rule or editing a question never regrades. Check first counts
+a select-all question as known only when fully right. See `learning/select_all.py`.
+
 ## Long-term learning
 
 Review should persist after exams to address owner's reported forgetting. Long-term targets prioritize fundamentals and inter-topic transfer. Default schedule and concept importance can be adjusted by user with natural-language commands, but modifications always pass through typed server actions and audit.

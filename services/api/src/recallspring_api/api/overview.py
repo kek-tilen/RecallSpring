@@ -18,8 +18,8 @@ from ..db import get_db
 from ..deps import Ctx, WriteCtx, commit_with_response, current_ctx, replay_if_seen, write_ctx
 from ..errors import not_found
 from ..models import Attempt, Concept, Course, Quiz
-from ..schemas import QuizDraftIn, QuizSubmitIn, RetakeIn
-from ..services import calendar, deleted, grading, overview, results_search, week
+from ..schemas import ClosedQuestionPatch, ExamStyleIn, QuizDraftIn, QuizSubmitIn, RetakeIn
+from ..services import calendar, deleted, exam_style, grading, overview, results_search, week
 from ..services import quizzes as quiz_svc
 from ..services.ownership import course_alive, owned
 from ..services.planner import today_plan
@@ -247,6 +247,67 @@ def retake_quiz(
     source = _quiz(db, quiz_id, ctx.user.id, lock=True)
     quiz = quiz_svc.retake(db, ctx.user, source, payload.scope, "web", ctx.request_id)
     return commit_with_response(db, ctx, key, 201, {"quiz_id": str(quiz.id), "version": quiz.version})
+
+
+@router.put("/quizzes/{quiz_id}/questions/{question_id}")
+def edit_closed_question(
+    quiz_id: uuid.UUID,
+    question_id: uuid.UUID,
+    payload: ClosedQuestionPatch,
+    ctx: WriteCtx = Depends(write_ctx),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    """Edit a closed question of a simulation (F2): text, options, correct ones, count display, points here.
+    Answers already given keep their grades."""
+    key = {"edit": str(question_id), "quiz": str(quiz_id), **payload.model_dump(mode="json")}
+    if replay := replay_if_seen(db, ctx, key):
+        return replay
+    quiz = _quiz(db, quiz_id, ctx.user.id, lock=True)
+    quiz_svc.edit_closed(db, ctx.user, quiz, question_id, payload, ctx.request_id)
+    view = form_view(db, quiz) if quiz.status == "open" else results_view(db, quiz)
+    body = {"course_id": str(quiz.course_id), "created_at": quiz.created_at.isoformat(), **view}
+    return commit_with_response(db, ctx, key, 200, body)
+
+
+# ---------------------------------------------------------------- exam style (F2, 2026-12-05)
+
+
+def _live_course(db: Session, course_id: uuid.UUID, user_id: uuid.UUID) -> Course:
+    course = owned(db, Course, course_id, user_id)
+    if course.deleted_at is not None:
+        raise not_found("Course")
+    return course
+
+
+@router.get("/courses/{course_id}/exam-style")
+def get_exam_style(course_id: uuid.UUID, ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db)) -> Any:
+    """The course's rule and count display for questions with several correct options, and an assistant's
+    suggestion from an old paper when one is waiting."""
+    return exam_style.view(_live_course(db, course_id, ctx.user.id))
+
+
+@router.put("/courses/{course_id}/exam-style")
+def set_exam_style(
+    course_id: uuid.UUID, payload: ExamStyleIn, ctx: WriteCtx = Depends(write_ctx), db: Session = Depends(get_db)
+) -> JSONResponse:
+    key = {"exam_style": str(course_id), **payload.model_dump()}
+    if replay := replay_if_seen(db, ctx, key):
+        return replay
+    course = _live_course(db, course_id, ctx.user.id)
+    exam_style.set_style(db, ctx.user, course, payload.rule, payload.count_display, "web", ctx.request_id)
+    db.flush()
+    return commit_with_response(db, ctx, key, 200, exam_style.view(course))
+
+
+@router.post("/courses/{course_id}/exam-style/dismiss")
+def dismiss_exam_style(
+    course_id: uuid.UUID, ctx: WriteCtx = Depends(write_ctx), db: Session = Depends(get_db)
+) -> JSONResponse:
+    """Set an assistant's suggestion aside; the course keeps its current style."""
+    course = _live_course(db, course_id, ctx.user.id)
+    exam_style.dismiss(db, ctx.user, course, ctx.request_id)
+    db.commit()
+    return JSONResponse(exam_style.view(course))
 
 
 # ---------------------------------------------------------------- calendar export

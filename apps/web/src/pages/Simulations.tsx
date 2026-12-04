@@ -12,6 +12,7 @@ import { ATTEMPT_KIND, GRADE_LABEL, dateLabel, dateTime, gradeLabel, gradedBy, p
 import { courseTitles, keys, useCourses, useQuiz } from "../queries";
 import type { QuizComparison, QuizItemView, QuizSummary, QuizView } from "../types";
 import { QuestionText, richQuestion } from "../components/QuestionText";
+import { ClosedEditor, scoringLine } from "../components/SelectAll";
 
 /** A retake answers seen questions; the first version stays the benchmark (2026-11-26). */
 export function VersionChips({ q }: { q: { version?: number; same_day_practice?: boolean } }) {
@@ -193,19 +194,50 @@ export function QuizTable({ quizzes, titles }: { quizzes: QuizSummary[]; titles?
   );
 }
 
+/** A select-all option after submitting: ticked and correct, ticked and wrong, or a correct one not ticked. */
+function multiMark(item: QuizItemView, key: string): { cls: string; chip: ReactNode } {
+  // The key the answer was graded with: an edit later never regrades (F2).
+  const correct = (item.scoring?.correct_options ?? item.correct_options ?? []).includes(key);
+  const ticked = (item.scoring?.ticked ?? item.selected_options ?? []).includes(key);
+  if (ticked && correct) return { cls: "correct picked", chip: <span className="chip good">Correct</span> };
+  if (ticked) return { cls: "picked", chip: <span className="chip bad">Not correct</span> };
+  if (correct) return { cls: "correct", chip: <span className="chip">Missed</span> };
+  return { cls: "", chip: null };
+}
+
+function keyChanged(item: QuizItemView): boolean {
+  const now = item.correct_options ?? (item.correct_option ? [item.correct_option] : []);
+  return [...now].sort().join() !== [...(item.scoring?.correct_options ?? [])].sort().join();
+}
+
 function Item({
   item,
   submitted,
   titleId,
   mark,
+  edit,
 }: {
   item: QuizItemView;
   submitted: boolean;
   titleId?: string;
   /** One at a time: the open question is one card, with its grade and points in the heading. */
   mark?: ReactNode;
+  /** Closed questions can be edited after submitting (F2, 2026-12-05). */
+  edit?: { quizId: string; courseId: string };
 }) {
+  const [editing, setEditing] = useState(false);
   const picked = item.answer?.match(/^([A-H])\)/)?.[1];
+  const closed = item.type === "mcq" || item.type === "multi";
+  if (editing && edit) {
+    return (
+      <li className="stack" style={{ gap: 10 }}>
+        <strong id={titleId} tabIndex={titleId ? -1 : undefined}>
+          {item.position}. Edit question
+        </strong>
+        <ClosedEditor quizId={edit.quizId} courseId={edit.courseId} item={item} onDone={() => setEditing(false)} />
+      </li>
+    );
+  }
   return (
     <li className="stack" style={{ gap: 10 }}>
       <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
@@ -227,7 +259,7 @@ function Item({
         )}
       </div>
       {richQuestion(item.prompt) && <QuestionText text={item.prompt} className="quiz-q-text" />}
-      {item.type === "mcq" && item.options && (
+      {item.type === "mcq" && !item.scoring && item.options && (
         <ul className="options">
           {item.options.map((o) => {
             const correct = submitted && item.correct_option === o.key;
@@ -245,10 +277,36 @@ function Item({
           })}
         </ul>
       )}
+      {(item.type === "multi" || item.scoring) && item.options && (
+        <ul className="options" aria-label="Options, select all that apply">
+          {item.options.map((o) => {
+            const m = submitted ? multiMark(item, o.key) : { cls: "", chip: null };
+            return (
+              <li key={o.key} className={m.cls}>
+                <span className="key">{o.key}</span>
+                <span style={{ flex: 1 }}>
+                  <MathText text={o.text} />
+                </span>
+                {m.chip}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {submitted && item.scoring && <div className="tiny muted">{scoringLine(item.scoring)}</div>}
+      {submitted && item.scoring && keyChanged(item) && (
+        <div className="tiny muted">
+          The question was edited after this answer: graded with the key at the time; now correct:{" "}
+          {(item.correct_options ?? (item.correct_option ? [item.correct_option] : [])).join(", ")}.
+        </div>
+      )}
+      {submitted && item.type === "multi" && !(item.selected_options ?? []).length && (
+        <div className="small muted">{ATTEMPT_KIND[item.kind ?? ""] ?? "No answer"}</div>
+      )}
       {submitted && item.type === "open" && (
         <div className="answer pre">{item.kind === "answer" ? item.answer : ATTEMPT_KIND[item.kind ?? ""] ?? "No answer"}</div>
       )}
-      {submitted && item.type === "mcq" && !picked && <div className="small muted">{ATTEMPT_KIND[item.kind ?? ""] ?? "No answer"}</div>}
+      {submitted && item.type === "mcq" && !item.scoring && !picked && <div className="small muted">{ATTEMPT_KIND[item.kind ?? ""] ?? "No answer"}</div>}
       {submitted && (
         <div className="row">
           {item.grade === null || item.grade === undefined ? (
@@ -260,6 +318,11 @@ function Item({
           )}
           {item.unsure && <span className="chip">Unsure</span>}
           {item.guessing && <span className="chip">Guess</span>}
+          {edit && closed && (
+            <button type="button" className="btn small ghost" onClick={() => setEditing(true)} style={{ marginLeft: "auto" }}>
+              Edit question
+            </button>
+          )}
         </div>
       )}
       {item.feedback && (
@@ -308,7 +371,7 @@ function MiniGrade({ item }: { item: QuizItemView }) {
   );
 }
 
-function OneAtATime({ items }: { items: QuizItemView[] }) {
+function OneAtATime({ items, edit }: { items: QuizItemView[]; edit: { quizId: string; courseId: string } }) {
   const [params, setParams] = useSearchParams();
   const asked = params.get("q");
   const open = asked === null ? firstToOpen(items) : items.find((i) => String(i.position) === asked);
@@ -352,7 +415,7 @@ function OneAtATime({ items }: { items: QuizItemView[] }) {
               {on && (
                 <div className="sim-open">
                   <ol className="list" style={{ listStyle: "none" }}>
-                    <Item item={i} submitted titleId={`sim-q-${i.position}`} mark={<MiniGrade item={i} />} />
+                    <Item item={i} submitted titleId={`sim-q-${i.position}`} mark={<MiniGrade item={i} />} edit={edit} />
                   </ol>
                   <div className="sim-nav">
                     <button type="button" className="btn small" disabled={k === 0} onClick={() => go(items[k - 1] ?? null)}>
@@ -454,12 +517,17 @@ export function SimulationPage() {
                   <OneSwitch on={one} onChange={toggleOne} />
                 </div>
               )}
-              {submitted && one && <OneAtATime items={items} />}
+              {submitted && one && <OneAtATime items={items} edit={{ quizId: quiz.quiz_id, courseId: quiz.course_id }} />}
               {submitted && !one && (
                 <Card>
                   <ol className="list" style={{ listStyle: "none" }}>
                     {items.map((i) => (
-                      <Item key={i.question_id} item={i} submitted={submitted} />
+                      <Item
+                        key={i.question_id}
+                        item={i}
+                        submitted={submitted}
+                        edit={{ quizId: quiz.quiz_id, courseId: quiz.course_id }}
+                      />
                     ))}
                   </ol>
                 </Card>

@@ -180,7 +180,7 @@ def _item_units(question: Question, attempt: Attempt | None, eff: Assessment | N
     """(state, units) for one answered check item; state is 'pending', 'partial' or 'scored'."""
     if attempt is None or attempt.kind != "answer":
         return "scored", 0
-    if question.question_type == "mcq":
+    if question.question_type in ("mcq", "multi"):  # a select-all answer counts only when fully right (F2)
         right = eff is not None and (eff.grade or 0) >= 3
         return "scored", CLOSED_UNITS if right and not attempt.guessing else 0
     if eff is None:
@@ -254,7 +254,9 @@ def results(
         t["partial"] |= state == "partial"
         t["pending"] |= state == "pending"
         # only a closed guess counts nothing; an open answer marked unsure is graded normally (2026-11-26)
-        t["guesses"] += 1 if attempt is not None and attempt.guessing and question.question_type == "mcq" else 0
+        t["guesses"] += (
+            1 if attempt is not None and attempt.guessing and question.question_type in ("mcq", "multi") else 0
+        )
     out = {}
     for concept_id, t in tally.items():
         result, why = _verdict(t["units"], t["partial"], t["pending"], t["guesses"])

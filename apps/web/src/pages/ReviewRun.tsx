@@ -12,6 +12,8 @@ import { courseTitles, keys, useCourses, useGrading } from "../queries";
 import type { ReviewRunItem, ReviewRunStart, ReviewRunView } from "../types";
 import { ReviewAnswer, SAVE_KEY, SAVE_KEY_ARIA, isSaveKey } from "./Answer";
 import { QuestionText } from "../components/QuestionText";
+import { toggled } from "../components/QuizForm";
+import { scoringLine } from "../components/SelectAll";
 
 /**
  * Review now (UI direction, 2026-11-27): the concepts of a course that are due, one saved question each, answered from
@@ -204,13 +206,13 @@ function Run({ first, title }: { first: ReviewRunView; title: string }) {
       {item ? (
         <>
           <p className="muted small review-run-what">
-            {title} · {item.term} · {item.question_type === "mcq" ? "choose one" : "from memory"}
-            {item.question_type === "mcq" && !item.answer ? " · no open question saved yet" : ""}
+            {title} · {item.term} · {item.question_type === "mcq" ? "choose one" : item.question_type === "multi" ? "select all that apply" : "from memory"}
+            {item.question_type !== "open" && !item.answer ? " · no open question saved yet" : ""}
           </p>
           {!item.answer ? (
             !run.open ? (
               <p className="notice small">This review has ended, so this question was not answered here. It stays due.</p>
-            ) : item.question_type === "mcq" ? (
+            ) : item.question_type !== "open" ? (
               <ChoiceAnswer key={item.position} run={run} item={item} onSaved={(r) => saved(r, item.position, true)} />
             ) : (
               <ReviewAnswer
@@ -308,7 +310,24 @@ function Answered({ item, runId, onRun, onChange }: { item: ReviewRunItem; runId
             );
           })}
         </ul>
+      ) : item.question_type === "multi" && item.options ? (
+        <ul className="review-choices" aria-label="Options">
+          {item.options.map((o) => {
+            const chosen = (a.selected_options ?? []).includes(o.key);
+            const right = (a.correct_options ?? []).includes(o.key);
+            return (
+              <li key={o.key} className={right ? "right" : chosen ? "wrong" : undefined}>
+                <span>
+                  {o.key}) {o.text}
+                </span>
+                {chosen && <span className="small muted"> · {right ? "your tick, correct" : "your tick, not correct"}</span>}
+                {right && !chosen && <span className="small muted"> · correct, missed</span>}
+              </li>
+            );
+          })}
+        </ul>
       ) : null}
+      {a.scoring && <p className="tiny muted" style={{ margin: 0 }}>{scoringLine(a.scoring)}</p>}
       <p className="tiny muted review-answer-label" style={{ margin: 0 }}>
         {a.kind === "dont_know" ? "You said you don't know" : "Your answer"} · saved {timeOnly(a.submitted_at)}
         {busy ? " · being graded" : waiting ? " · waiting for a grade" : ""}
@@ -358,19 +377,29 @@ function Answered({ item, runId, onRun, onChange }: { item: ReviewRunItem; runId
 /** A concept with only a multiple-choice question (2026-11-28): checked at once by RecallSpring, no model. */
 export function ChoiceAnswer({ run, item, onSaved }: { run: ReviewRunView; item: ReviewRunItem; onSaved: (r: ReviewRunView) => void }) {
   const qc = useQueryClient();
+  const multi = item.question_type === "multi";
   const [choice, setChoice] = useState<string | null>(null);
+  // Select all that apply (F2): the ticked options, sorted.
+  const [ticks, setTicks] = useState<string[]>([]);
   const [guess, setGuess] = useState(false);
+  const chosen = multi ? ticks.length > 0 : choice !== null;
   // one client request per choice, so a retry never saves twice and a new choice is a new answer
   const keyFor = useRef(new Map<string, string>());
   const options = item.options ?? [];
   const save = useMutation({
     mutationFn: (kind: "answer" | "dont_know") => {
-      const sig = `${kind}:${choice}:${guess}`;
+      const sig = `${kind}:${multi ? ticks.join(",") : choice}:${guess}`;
       if (!keyFor.current.has(sig)) keyFor.current.set(sig, newKey());
       const key = keyFor.current.get(sig)!;
       return request<ReviewRunView>(`/reviews/runs/${run.id}/items/${item.position}/answer`, {
         key,
-        json: { client_request_id: key, kind, option: kind === "answer" ? choice : null, guessing: kind === "answer" && guess },
+        json: {
+          client_request_id: key,
+          kind,
+          option: kind === "answer" && !multi ? choice : null,
+          options: kind === "answer" && multi ? ticks : null,
+          guessing: kind === "answer" && guess,
+        },
       });
     },
     onSuccess: (r) => {
@@ -382,14 +411,20 @@ export function ChoiceAnswer({ run, item, onSaved }: { run: ReviewRunView; item:
   });
   const onKey = (e: KeyboardEvent<HTMLFormElement>) => {
     if (isSaveKey(e)) {
-      if (choice && !save.isPending) save.mutate("answer");
+      if (chosen && !save.isPending) save.mutate("answer");
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
     const n = /^[1-9]$/.test(k) ? Number(k) - 1 : -1;
     const hit = options[n] ?? options.find((o) => o.key.toLowerCase() === k);
-    if (hit && !(e.target instanceof HTMLTextAreaElement)) setChoice(hit.key);
+    if (!hit || e.target instanceof HTMLTextAreaElement) return;
+    if (multi) {
+      // a number key ticks or unticks; the space bar on a focused box does the same
+      if (e.target instanceof HTMLInputElement && e.key === " ") return;
+      e.preventDefault();
+      setTicks(toggled(ticks, hit.key));
+    } else setChoice(hit.key);
   };
   return (
     <form
@@ -398,16 +433,26 @@ export function ChoiceAnswer({ run, item, onSaved }: { run: ReviewRunView; item:
       onKeyDown={onKey}
       onSubmit={(e) => {
         e.preventDefault();
-        if (choice) save.mutate("answer");
+        if (chosen) save.mutate("answer");
       }}
     >
       <fieldset className="review-choice-set">
         <legend style={{ fontWeight: 600 }}>
           <QuestionText text={item.prompt} />
         </legend>
+        {multi && (
+          <p className="small muted" style={{ margin: "0 0 4px" }}>
+            {item.select ? `Select ${item.select}.` : "Select all that apply."}
+            {item.select ? ` ${ticks.length} of ${item.select} selected.` : ""}
+          </p>
+        )}
         {options.map((o, n) => (
           <label key={o.key} className="review-choice" title={`Key ${n + 1}`}>
-            <input type="radio" name={`choice-${item.position}`} checked={choice === o.key} onChange={() => setChoice(o.key)} />
+            {multi ? (
+              <input type="checkbox" checked={ticks.includes(o.key)} onChange={() => setTicks(toggled(ticks, o.key))} />
+            ) : (
+              <input type="radio" name={`choice-${item.position}`} checked={choice === o.key} onChange={() => setChoice(o.key)} />
+            )}
             <span>
               {o.key}) {o.text}
             </span>
@@ -419,16 +464,16 @@ export function ChoiceAnswer({ run, item, onSaved }: { run: ReviewRunView; item:
         <button
           type="submit"
           className="btn primary"
-          disabled={!choice || save.isPending}
+          disabled={!chosen || save.isPending}
           title={`Check my answer · ${SAVE_KEY}`}
           aria-keyshortcuts={SAVE_KEY_ARIA}
         >
           Check my answer
         </button>
-        <button type="button" className="guess-toggle" aria-pressed={guess} disabled={!choice || save.isPending} onClick={() => setGuess(!guess)}>
+        <button type="button" className="guess-toggle" aria-pressed={guess} disabled={!chosen || save.isPending} onClick={() => setGuess(!guess)}>
           I guessed
         </button>
-        {!choice && (
+        {!chosen && (
           <button type="button" className="btn ghost" disabled={save.isPending} onClick={() => save.mutate("dont_know")}>
             I don't know
           </button>
@@ -481,7 +526,7 @@ function Summary({ run, title, onOpen }: { run: ReviewRunView; title: string; on
                   ? "Not answered"
                   : a.kind === "dont_know"
                     ? "I don't know"
-                    : a.grade !== null && i.question_type === "mcq"
+                    : a.grade !== null && i.question_type !== "open"
                       ? a.grade > 0
                         ? "Correct"
                         : "Not correct"

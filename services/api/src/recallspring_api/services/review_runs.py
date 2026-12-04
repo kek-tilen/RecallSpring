@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 
 from ..errors import ApiError, not_found
 from ..models import Assessment, Attempt, Concept, Course, Question, ReviewRun, ReviewRunItem, StudyTarget, User
-from . import photos
+from . import exam_style, photos
 from .attempts import add_assessment, create_attempt, find_by_client_request
 from .events import audit, learning_event
 from .review_now import questions_for_review
@@ -167,12 +167,16 @@ def answer(
     if note is not None and len(note) > NOTE_MAX:
         raise ApiError(422, "note_too_long", f"The note for your assistant can be at most {NOTE_MAX} characters.")
     mcq = question.question_type == "mcq"
-    keys = {o["key"]: o["text"] for o in (question.options or [])} if mcq else {}
+    multi = question.question_type == "multi"
+    keys = {o["key"]: o["text"] for o in (question.options or [])} if mcq or multi else {}
     option = payload.option if mcq and payload.kind == "answer" else None
     if mcq and payload.kind == "answer" and option not in keys:
         raise ApiError(422, "invalid_option", "Choose one of the options, or I don't know.")
-    if mcq:
-        text = f"{option}) {keys[option]}" if option is not None else ""
+    ticked = sorted(set(payload.options or [])) if multi and payload.kind == "answer" else []
+    if multi and payload.kind == "answer" and (not ticked or any(k not in keys for k in ticked)):
+        raise ApiError(422, "invalid_option", "Tick at least one of the options, or I don't know.")
+    if mcq or multi:
+        text = f"{option}) {keys[option]}" if option is not None else "; ".join(f"{k}) {keys[k]}" for k in ticked)
         photo_ids: list[uuid.UUID] = []
     else:
         text = payload.answer_text if payload.kind == "answer" else ""
@@ -192,11 +196,18 @@ def answer(
         request_id=request_id,
         photo_ids=photo_ids,
         answer_seconds=payload.answer_seconds,
-        unsure=payload.unsure and not mcq,
+        unsure=payload.unsure and not (mcq or multi),
     )
     attempt.learner_note = note
     if option is not None:
         _check_choice(db, user, attempt, question, option, keys, bool(payload.guessing), now)
+    if ticked:
+        from .quizzes import grade_multi
+
+        grade_multi(
+            db, user, attempt, question, db.get(Course, question.course_id), ticked, bool(payload.guessing), review=True
+        )
+        recompute(db, user, concept_ids_for_question(db, question.id), now)
     if old is not None:
         old.status = "replaced"
         old.replaced_by_id = attempt.id
@@ -305,6 +316,7 @@ def view(db: Session, user: User, run: ReviewRun, now: datetime) -> dict[str, An
         ):
             assessments[a.attempt_id].append(a)
     items = []
+    course_of = {run.course_id: db.get(Course, run.course_id)}
     warm = run.kind == "warm_up"
     papers = paper_counts(db, run.target_id) if warm and run.target_id else {}
     for item, question, concept in rows:
@@ -332,7 +344,12 @@ def view(db: Session, user: User, run: ReviewRun, now: datetime) -> dict[str, An
                 "bloom_level": question.bloom_level,
                 "prompt": question.prompt,
                 "options": [{"key": o["key"], "text": o["text"]} for o in (question.options or [])]
-                if question.question_type == "mcq"
+                if question.question_type in ("mcq", "multi")
+                else None,
+                # F2: in a review there are no points; the number of correct options shows only when "shown".
+                "select": len((question.rubric or {}).get("correct_options", []))
+                if question.question_type == "multi"
+                and exam_style.count_display(course_of.get(question.course_id), question) == "shown"
                 else None,
                 "answer": _answer_view(db, attempt, question, assessments.get(attempt.id, []))
                 if attempt is not None
@@ -366,13 +383,16 @@ def view(db: Session, user: User, run: ReviewRun, now: datetime) -> dict[str, An
 
 def _answer_view(db: Session, attempt: Attempt, question: Question, assessments: list[Assessment]) -> dict[str, Any]:
     eff = effective_assessment(assessments)
-    mcq = question.question_type == "mcq"
+    mcq = question.question_type in ("mcq", "multi")
     return {
         "attempt_id": str(attempt.id),
         "kind": attempt.kind,
         "answer_text": attempt.answer_text,
         "selected_option": attempt.selected_option,
         "correct_option": (question.rubric or {}).get("correct_option") if mcq else None,
+        "selected_options": attempt.selected_options,
+        "correct_options": (question.rubric or {}).get("correct_options") if mcq else None,
+        "scoring": eff.rubric_scores if eff and question.question_type == "multi" else None,
         "unsure": attempt.guessing and not mcq,
         "guessing": attempt.guessing and mcq,
         "learner_note": attempt.learner_note,

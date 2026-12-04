@@ -93,6 +93,7 @@ from ..services import (
     bloom,
     cheat_sheets,
     check_first,
+    exam_style,
     explanation_pace,
     focus,
     overview,
@@ -587,7 +588,7 @@ def get_attempt(
     sections = source_svc.sections_in_course(
         db, ctx.user.id, question.course_id, source_svc.parse_refs(question.source_refs)
     )
-    unsure = attempt.guessing and question.question_type != "mcq"
+    unsure = attempt.guessing and question.question_type not in ("mcq", "multi")
     return {
         **attempt_svc.attempt_view(db, attempt),
         "grading_scale": GRADING_SCALE,
@@ -1026,6 +1027,12 @@ def record_profile(
     )
     db.add(profile)
     db.flush()
+    if payload.select_all is not None:  # F2: a suggestion until the learner confirms this analysis or the style
+        course = db.get(Course, target.course_id)
+        if course is not None:
+            exam_style.suggest(
+                db, ctx.user, course, payload.select_all, profile.id, target.name, clock.now(), ctx.request_id
+            )
     learning_event(
         db,
         user_id=ctx.user.id,
@@ -1068,7 +1075,13 @@ def record_profile(
         "what shows it belongs there, and whether its "
         "topics count or only its style; topics with points and where they are on the paper, item types, Bloom mix, "
         "what you could not read) and ask whether it matches what they know about this exam. "
-        "On their yes call confirm_exam_profile with profile.id; on a correction record the profile again."
+        + (
+            "Also say the scoring rule and count display you suggest for questions with several correct answers, "
+            "with your evidence from the paper; they apply when the learner confirms. "
+            if payload.select_all is not None
+            else ""
+        )
+        + "On their yes call confirm_exam_profile with profile.id; on a correction record the profile again."
     )
     return commit_with_response(db, ctx, payload, 201, body)
 

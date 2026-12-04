@@ -517,7 +517,7 @@ export interface AttemptRow {
   concepts?: { id: string; term: string }[];
   feedback?: string | null;
   question: string;
-  question_type: "open" | "mcq";
+  question_type: QuestionType;
   bloom_level: number;
   kind: string;
   unsure?: boolean;
@@ -536,6 +536,38 @@ export interface AttemptRow {
   evaluation_error?: string | null;
 }
 
+/** "multi": select all that apply (F2, 2026-12-05). */
+export type QuestionType = "open" | "mcq" | "multi";
+export type SelectAllRule = "no_penalty" | "penalty" | "voids";
+export type CountDisplay = "hidden" | "points" | "shown";
+
+/** What a select-all grade was made with; kept with the grade, never recomputed. */
+export interface SelectAllScoring {
+  kind: "select_all";
+  rule: SelectAllRule;
+  count_display: CountDisplay;
+  score: number;
+  correct_options: string[];
+  ticked: string[];
+  right: number;
+  wrong: number;
+}
+
+/** A course's exam style for select-all questions, and an assistant's suggestion from an old paper. */
+export interface ExamStyle {
+  rule: SelectAllRule;
+  count_display: CountDisplay;
+  set: boolean;
+  suggestion: {
+    rule: SelectAllRule;
+    count_display: CountDisplay;
+    evidence: string[];
+    paper: string | null;
+    profile_id: string;
+    suggested_at: string;
+  } | null;
+}
+
 export interface QuizOption {
   key: string;
   text: string;
@@ -544,10 +576,15 @@ export interface QuizOption {
 export interface QuizItemView {
   position: number;
   question_id: string;
-  type: "mcq" | "open";
+  type: QuestionType;
   prompt: string;
   options: QuizOption[] | null;
   points: number;
+  /** Select-all with the count hidden, not answered yet: do not show the points (they would give the number away). */
+  points_hidden?: boolean;
+  /** Select-all: the count display in force, and "Select N" when it is shown. */
+  count_display?: CountDisplay | null;
+  select?: number | null;
   bloom_level?: number;
   earned?: number | null;
   answer?: string | null;
@@ -560,6 +597,9 @@ export interface QuizItemView {
   graded_by?: string | null;
   grader?: Grader | null;
   correct_option?: string | null;
+  correct_options?: string[];
+  selected_options?: string[];
+  scoring?: SelectAllScoring | null;
   expected_points?: string[];
   source_refs?: string[];
   /** Grading with the learner's key (2026-12-04): the saved answer, its status, gradable in the app, the last failure. */
@@ -1044,7 +1084,7 @@ export interface NoteRevision {
 /** Review now (2026-11-27): one saved question per due concept of a course (an open one first). */
 export interface ReviewQuestions {
   course_id: string;
-  items: { concept_id: string; term: string; question_id: string; question_type: "open" | "mcq"; bloom_level: number }[];
+  items: { concept_id: string; term: string; question_id: string; question_type: QuestionType; bloom_level: number }[];
   without_question: { concept_id: string; term: string }[];
   waiting: { concept_id: string; term: string }[];
 }
@@ -1056,6 +1096,9 @@ export interface ReviewRunAnswer {
   answer_text: string;
   selected_option: string | null;
   correct_option: string | null;
+  selected_options?: string[] | null;
+  correct_options?: string[] | null;
+  scoring?: SelectAllScoring | null;
   unsure: boolean;
   guessing: boolean;
   learner_note: string | null;
@@ -1091,10 +1134,12 @@ export interface ReviewRunItem {
   concept_id: string;
   term: string;
   question_id: string;
-  question_type: "open" | "mcq";
+  question_type: QuestionType;
   bloom_level: number;
   prompt: string;
   options: { key: string; text: string }[] | null;
+  /** Select-all: "Select N" when the course shows the number of correct options. */
+  select?: number | null;
   answer: ReviewRunAnswer | null;
   /** Warm-up only: the learner's own view after the key points. */
   self_check?: SelfCheck | null;

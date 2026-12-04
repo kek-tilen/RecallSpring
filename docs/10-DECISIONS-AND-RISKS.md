@@ -206,3 +206,10 @@ Risk (2026-11-22): images cost far more tokens than text; Chat sends an image on
 ## Decision process for changes
 
 Agents may make reversible local implementation choices. They must create a lightweight ADR (`docs/adr/NNN-...md`) for substantive departures from this pack and obtain owner consent for breaking changes, provider policy violations, paid service, production configuration updates, destructive data operation or possible ProtectedApp disruption.
+
+## Select all that apply (2026-12-05)
+
+- Decision: three scoring rules for questions with several correct options (no penalty with a cap at the number of correct options, wrong ticks subtract, a wrong tick voids the question) and three count displays (hidden, via points, shown), as course defaults with a per-question override for the display. An assistant suggests them from an old paper with evidence; they apply only when the learner confirms.
+- Decision: grades keep the rule and display they were made with; changes apply to answers from then on.
+- Risk: the rule the assistant reads from a paper may be wrong. Mitigation: the evidence is shown next to the suggestion and nothing applies without the learner's confirmation.
+- Risk: with the count hidden, the question's points could reveal the number of correct options. Mitigation: points are shown only after answering; via points requires one point per correct option.

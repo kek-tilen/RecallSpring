@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from .. import clock
 from ..errors import ApiError, not_found
+from ..learning import select_all
 from ..models import (
     Attempt,
     Concept,
@@ -32,15 +33,61 @@ from ..models import (
     StudyTarget,
     User,
 )
-from ..schemas import QuizAnswer, QuizIn
-from . import assistants, check_first
+from ..schemas import ClosedQuestionPatch, QuizAnswer, QuizIn
+from . import assistants, check_first, exam_style
 from .attempts import add_assessment, assessments_for, create_attempt
-from .events import learning_event
+from .events import audit, learning_event
 from .learning import mark, require_studied
 from .reviews import concept_ids_for_question, effective_assessment, recompute
 from .sources import parse_refs, sections_in_course
 
 MCQ_RUBRIC = "mcq-key-v1"
+CLOSED = ("mcq", "multi")
+
+
+def grade_multi(
+    db: Session,
+    user: User,
+    attempt: Attempt,
+    question: Question,
+    course: Course | None,
+    ticked: list[str],
+    guessing: bool,
+    *,
+    review: bool,
+) -> None:
+    """Grade a select-all answer from the key with the course's rule at this moment (F2). The grade keeps the rule
+    and the count display in ``rubric_scores``; a later change of either never regrades it."""
+    keys = {o["key"]: o["text"] for o in (question.options or [])}
+    correct = list((question.rubric or {}).get("correct_options", []))
+    rule = exam_style.rule(course)
+    count = exam_style.count_display(course, question)
+    value = select_all.score(rule, correct, ticked)
+    attempt.selected_options = ticked
+    attempt.guessing = guessing
+    add_assessment(
+        db,
+        user_id=user.id,
+        attempt=attempt,
+        data={
+            "rubric_version": select_all.REVIEW_RUBRIC if review else select_all.RUBRIC,
+            "status": "final",
+            "grade": select_all.grade(value, review=review),
+            # A guess never lengthens a review interval (low confidence) and never counts as known.
+            "confidence": "low" if guessing else ("medium" if value >= 0.999 else "high"),
+            "feedback": select_all.feedback(rule, count, correct, ticked, keys)
+            + (" You marked it as a guess, so it does not count as known." if guessing else ""),
+            "rubric_scores": select_all.scores_record(rule, count, correct, ticked),
+        },
+        evaluator_kind="deterministic",
+        provider=None,
+        model=None,
+        model_reported_by=None,
+        simulated=False,
+        flags=[],
+    )
+    attempt.status = "evaluated"
+    db.flush()
 
 
 def _check_concepts(db: Session, user_id: uuid.UUID, course_id: uuid.UUID, ids: list[uuid.UUID]) -> None:
@@ -102,7 +149,12 @@ def create_quiz(db: Session, user: User, payload: QuizIn, provenance: dict[str, 
                 )
             options = [o.model_dump() for o in item.options]
             rubric["correct_option"] = item.correct_option
-        elif item.options or item.correct_option:
+        elif item.type == "multi":
+            options, rubric_extra = _multi_key(
+                position, item.options, item.correct_options, item.count_display, item.points, course
+            )
+            rubric.update(rubric_extra)
+        elif item.options or item.correct_option or item.correct_options:
             raise ApiError(422, "invalid_item", f"Item {position}: open questions have no options.")
         elif not [p for p in item.expected_points if p.strip()]:
             # The learner checks an open answer against them when no assistant is available (self-assessment).
@@ -137,6 +189,40 @@ def create_quiz(db: Session, user: User, payload: QuizIn, provenance: dict[str, 
     return quiz
 
 
+def _multi_key(
+    position: int,
+    options: list[Any],
+    correct: list[str],
+    count: str | None,
+    points: int,
+    course: Course | None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Check a select-all item (F2): 2-8 options with unique keys, 1 or more correct ones among them, fewer than all.
+    With the count shown via points, the points must be one per correct option, so they do not mislead."""
+    keys = [o.key for o in options]
+    right = list(dict.fromkeys(correct))
+    if len(keys) < 2 or len(set(keys)) != len(keys) or not right or any(k not in keys for k in right):
+        raise ApiError(
+            422,
+            "invalid_multi",
+            f"Item {position}: give 2-8 options with unique keys and the correct options (correct_options) among them.",
+        )
+    if len(right) == len(keys):
+        raise ApiError(422, "invalid_multi", f"Item {position}: not every option can be correct.")
+    shown = count or exam_style.count_display(course)
+    if shown == "points" and points != len(right):
+        raise ApiError(
+            422,
+            "points_reveal_count",
+            f"Item {position}: this course shows the number of correct options through the points, one per correct "
+            f"option, so give it {len(right)} points (it has {points}), or set count_display for this question.",
+        )
+    rubric: dict[str, Any] = {"correct_options": sorted(right)}
+    if count is not None:
+        rubric["count_display"] = count
+    return [o.model_dump() for o in options], rubric
+
+
 def _items(db: Session, quiz: Quiz) -> list[tuple[QuizItem, Question]]:
     return [
         (item, question)
@@ -158,6 +244,7 @@ def deadline(quiz: Quiz) -> datetime | None:
 def form_view(db: Session, quiz: Quiz) -> dict[str, Any]:
     """What the learner's form needs. Answer keys and rubrics are only included after submission."""
     submitted = quiz.status == "submitted"
+    course = db.get(Course, quiz.course_id)
     view: dict[str, Any] = {
         "quiz_id": str(quiz.id),
         "title": quiz.title,
@@ -171,22 +258,30 @@ def form_view(db: Session, quiz: Quiz) -> dict[str, Any]:
         "draft": quiz.draft.get("answers", {}),
         "draft_saved_at": quiz.draft_saved_at.isoformat() if quiz.draft_saved_at else None,
         "draft_revision": quiz.draft_revision,
-        "items": [
-            {
-                "question_id": str(q.id),
-                "position": item.position,
-                "type": q.question_type,
-                "prompt": q.prompt,
-                "options": q.options,
-                "points": item.points,
-                "bloom_level": q.bloom_level,
-            }
-            for item, q in _items(db, quiz)
-        ],
+        "items": [_form_item(item, q, course, submitted) for item, q in _items(db, quiz)],
     }
     if submitted:
         view["results"] = results_view(db, quiz, for_learner=True)
     return view
+
+
+def _form_item(item: QuizItem, q: Question, course: Course | None, submitted: bool) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "question_id": str(q.id),
+        "position": item.position,
+        "type": q.question_type,
+        "prompt": q.prompt,
+        "options": q.options,
+        "points": item.points,
+        "bloom_level": q.bloom_level,
+    }
+    if q.question_type == "multi":
+        # F2: with the count hidden, a question's points wait until it is answered, so they do not give it away.
+        count = exam_style.count_display(course, q)
+        out["count_display"] = count
+        out["select"] = len((q.rubric or {}).get("correct_options", [])) if count == "shown" else None
+        out["points_hidden"] = count == "hidden" and not submitted
+    return out
 
 
 def mark_opened(quiz: Quiz) -> None:
@@ -250,11 +345,21 @@ def submit(
         raise ApiError(422, "unknown_question", "An answer refers to a question that is not in this simulation.")
     merged = {**quiz.draft.get("answers", {}), **given}
     now = clock.now()
+    course = db.get(Course, quiz.course_id)
     for _, question in items:
         answer = merged.get(str(question.id), {})
         option = answer.get("option")
         text = answer.get("text") or ""
-        if question.question_type == "mcq":
+        ticked: list[str] = []
+        if question.question_type == "multi":
+            keys = {o["key"]: o["text"] for o in (question.options or [])}
+            ticked = sorted(set(answer.get("options") or []))
+            if any(k not in keys for k in ticked):
+                raise ApiError(422, "invalid_option", "An answer ticks an option that does not exist.")
+            answered = bool(ticked) and not answer.get("dont_know")
+            answer_text = "; ".join(f"{k}) {keys[k]}" for k in ticked) if answered else ""
+            guessing = answered and bool(answer.get("guessing"))
+        elif question.question_type == "mcq":
             keys = {o["key"]: o["text"] for o in (question.options or [])}
             if option is not None and option not in keys:
                 raise ApiError(422, "invalid_option", "An answer selects an option that does not exist.")
@@ -282,6 +387,9 @@ def submit(
         )
         attempt.quiz_id = quiz.id
         attempt.guessing = guessing
+        if question.question_type == "multi" and answered:
+            grade_multi(db, user, attempt, question, course, ticked, guessing, review=False)
+            recompute(db, user, concept_ids_for_question(db, question.id), now)
         if question.question_type == "mcq" and answered:
             attempt.selected_option = option
             correct = question.rubric.get("correct_option")
@@ -376,6 +484,8 @@ def results_view(db: Session, quiz: Quiz, *, for_learner: bool = False) -> dict[
         elif eff is None:
             points = None
             pending += 1
+        elif (eff.rubric_scores or {}).get("kind") == "select_all":  # also after the question was edited (F2)
+            points = round(item.points * float((eff.rubric_scores or {}).get("score", 0)), 2)
         elif question.question_type == "mcq":
             points = float(item.points) if (eff.grade or 0) >= 3 else 0.0
         else:
@@ -393,8 +503,8 @@ def results_view(db: Session, quiz: Quiz, *, for_learner: bool = False) -> dict[
             "earned": points,
             "answer": attempt.answer_text if attempt else None,
             "kind": attempt.kind if attempt else None,
-            "guessing": bool(attempt and attempt.guessing and question.question_type == "mcq"),
-            "unsure": bool(attempt and attempt.guessing and question.question_type != "mcq"),
+            "guessing": bool(attempt and attempt.guessing and question.question_type in CLOSED),
+            "unsure": bool(attempt and attempt.guessing and question.question_type not in CLOSED),
             "grade": eff.grade if eff else None,
             "assessment_status": eff.status if eff else None,
             "feedback": eff.feedback if eff else None,
@@ -410,6 +520,12 @@ def results_view(db: Session, quiz: Quiz, *, for_learner: bool = False) -> dict[
         }
         if question.question_type == "mcq":
             entry["correct_option"] = question.rubric.get("correct_option")
+        if question.question_type == "multi":
+            entry["correct_options"] = question.rubric.get("correct_options", [])
+            entry["selected_options"] = (attempt.selected_options or []) if attempt else []
+            entry["count_display"] = question.rubric.get("count_display")  # null = the course's
+        if eff is not None and (eff.rubric_scores or {}).get("kind") == "select_all":
+            entry["scoring"] = eff.rubric_scores  # the rule and count display this grade was made with
         if not for_learner:
             entry["expected_points"] = question.rubric.get("expected_points", [])
             entry["source_refs"] = question.source_refs
@@ -438,6 +554,59 @@ def results_view(db: Session, quiz: Quiz, *, for_learner: bool = False) -> dict[
         + "Open answers are graded by your assistant (an AI estimate you can challenge); multiple-choice items are "
         "graded by RecallSpring from the answer key.",
     }
+
+
+# ---------------------------------------------------------------- editing a closed question (F2, 2026-12-05)
+
+
+def edit_closed(
+    db: Session, user: User, quiz: Quiz, question_id: uuid.UUID, payload: ClosedQuestionPatch, request_id: str | None
+) -> None:
+    """Change a closed question of this simulation: its text, options, correct options (one makes it a single
+    choice, several a select-all question), its own count display and its points here. Answers already given keep
+    their grades; the change is audited with what it was before."""
+    pair = next(((item, q) for item, q in _items(db, quiz) if q.id == question_id), None)
+    if pair is None:
+        raise not_found("Question")
+    item, question = pair
+    if question.question_type not in CLOSED:
+        raise ApiError(409, "not_closed", "Only questions with options can be edited here.")
+    course = db.get(Course, quiz.course_id)
+    before = {
+        "prompt": question.prompt,
+        "options": question.options,
+        "rubric": dict(question.rubric or {}),
+        "type": question.question_type,
+        "points": item.points,
+    }
+    right = list(dict.fromkeys(payload.correct_options))
+    rubric: dict[str, Any] = {k: v for k, v in (question.rubric or {}).items() if k == "expected_points"}
+    if len(right) == 1:
+        keys = [o.key for o in payload.options]
+        if len(set(keys)) != len(keys) or right[0] not in keys:
+            raise ApiError(422, "invalid_mcq", "Give options with unique keys and the correct option among them.")
+        options = [o.model_dump() for o in payload.options]
+        rubric["correct_option"] = right[0]
+        question.question_type = "mcq"
+    else:
+        options, extra = _multi_key(1, payload.options, right, payload.count_display, payload.points, course)
+        rubric.update(extra)
+        question.question_type = "multi"
+    rubric["edited_at"] = [*(question.rubric or {}).get("edited_at", []), clock.now().isoformat()]
+    question.prompt = payload.prompt
+    question.options = options
+    question.rubric = rubric
+    item.points = payload.points
+    audit(
+        db,
+        actor_id=user.id,
+        action="question.edited",
+        target_type="question",
+        target_id=question.id,
+        details={"quiz_id": str(quiz.id), "before": before},
+        request_id=request_id,
+    )
+    db.flush()
 
 
 # ---------------------------------------------------------------- retakes (2026-11-26, migration 0036)

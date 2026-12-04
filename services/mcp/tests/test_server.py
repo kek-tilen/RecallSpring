@@ -357,6 +357,7 @@ async def test_submit_quiz_is_idempotent_by_client_request_id(api: FakeApi) -> N
         {
             "question_id": "x",
             "option": "B",
+            "options": None,
             "text": None,
             "dont_know": False,
             "guessing": False,

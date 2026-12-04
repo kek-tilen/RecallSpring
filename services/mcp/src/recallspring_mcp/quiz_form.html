@@ -150,7 +150,11 @@ const CODE_HINT = "Code: Tab indents, Shift+Tab takes it back, Esc then Tab leav
     return quiz.items.map((item) => {
       const dk = ui.form.querySelector(`[data-dk="${item.question_id}"]`);
       const answer = { question_id: item.question_id, dont_know: !!(dk && dk.checked) };
-      if (item.type === "mcq") {
+      if (item.type === "multi") {
+        answer.options = [...ui.form.querySelectorAll(`input[name="q-${item.question_id}"]:checked`)].map((n) => n.value);
+        const guess = ui.form.querySelector(`[data-guess="${item.question_id}"]`);
+        answer.guessing = !!(guess && guess.getAttribute("aria-pressed") === "true");
+      } else if (item.type === "mcq") {
         const sel = ui.form.querySelector(`input[name="q-${item.question_id}"]:checked`);
         answer.option = sel ? sel.value : null;
         const guess = ui.form.querySelector(`[data-guess="${item.question_id}"]`);
@@ -166,7 +170,7 @@ const CODE_HINT = "Code: Tab indents, Shift+Tab takes it back, Esc then Tab leav
     });
   }
   function unanswered(answers) {
-    return answers.filter((a) => !a.dont_know && !(a.option || (a.text && a.text.trim()))).length;
+    return answers.filter((a) => !a.dont_know && !(a.option || (a.options && a.options.length) || (a.text && a.text.trim()))).length;
   }
 
   function render(data) {
@@ -177,7 +181,8 @@ const CODE_HINT = "Code: Tab indents, Shift+Tab takes it back, Esc then Tab leav
     data.items.forEach((item, idx) => {
       if (item.type !== lastType) {
         part += 1; lastType = item.type;
-        ui.form.appendChild(el("h2", "", `Part ${part}: ${item.type === "mcq" ? "multiple choice" : "open questions"}`));
+        const name = item.type === "mcq" ? "multiple choice" : item.type === "multi" ? "select all that apply" : "open questions";
+        ui.form.appendChild(el("h2", "", `Part ${part}: ${name}`));
       }
       const card = el("div", "card");
       card.dataset.qid = item.question_id;
@@ -187,11 +192,31 @@ const CODE_HINT = "Code: Tab indents, Shift+Tab takes it back, Esc then Tab leav
       questionText(promptText, item.prompt);
       q.appendChild(promptText);
       q.appendChild(document.createTextNode(" "));
-      q.appendChild(el("span", "pts", `(${item.points} pt${item.points === 1 ? "" : "s"})`));
+      // F2: with the number of correct options hidden, a question's points wait until it is answered.
+      if (!item.points_hidden) {
+        q.appendChild(el("span", "pts", `(${item.points} pt${item.points === 1 ? "" : "s"})`));
+      }
       q.id = `prompt-${item.question_id}`;
       card.appendChild(q);
       const saved = (data.draft || {})[item.question_id] || {};
-      if (item.type === "mcq") {
+      if (item.type === "multi") {
+        const hint = el("p", "pts", item.select ? `Select ${item.select}.` : "Select all that apply.");
+        card.appendChild(hint);
+        const group = el("div"); group.setAttribute("role", "group"); group.setAttribute("aria-labelledby", q.id);
+        const ticked = new Set(saved.options || []);
+        (item.options || []).forEach((opt) => {
+          const label = el("label", "opt");
+          const input = document.createElement("input");
+          input.type = "checkbox"; input.name = `q-${item.question_id}`; input.value = opt.key;
+          input.checked = ticked.has(opt.key);
+          label.appendChild(input);
+          const optText = el("span", "");
+          mathText(optText, `${opt.key}) ${opt.text}`);
+          label.appendChild(optText);
+          group.appendChild(label);
+        });
+        card.appendChild(group);
+      } else if (item.type === "mcq") {
         const group = el("div"); group.setAttribute("role", "radiogroup"); group.setAttribute("aria-labelledby", q.id);
         (item.options || []).forEach((opt) => {
           const label = el("label", "opt");
@@ -222,7 +247,7 @@ const CODE_HINT = "Code: Tab indents, Shift+Tab takes it back, Esc then Tab leav
       dk.checked = !!saved.dont_know;
       dkLabel.appendChild(dk); dkLabel.appendChild(document.createTextNode("I don't know"));
       extras.appendChild(dkLabel);
-      if (item.type === "mcq") {
+      if (item.type === "mcq" || item.type === "multi") {
         // A guess is saved with the answer and never counts as known, even when it is right.
         const guess = el("button", "guess", "I'm guessing");
         guess.type = "button"; guess.dataset.guess = item.question_id;
@@ -286,7 +311,11 @@ const CODE_HINT = "Code: Tab indents, Shift+Tab takes it back, Esc then Tab leav
       const card = ui.form.querySelector(`[data-qid="${r.question_id}"]`);
       if (!card) return;
       let text, cls = "result";
-      if (r.type === "mcq") {
+      if (r.type === "multi" && r.earned !== null) {
+        const full = r.earned >= r.points;
+        cls += full ? " right" : (r.earned > 0 ? "" : " wrong");
+        text = `${r.earned} / ${r.points} pts. Correct: ${(r.correct_options || []).join(", ")}; you ticked ${(r.selected_options || []).join(", ") || "nothing"}.`;
+      } else if (r.type === "mcq") {
         const right = r.earned !== null && r.earned > 0;
         cls += right ? " right" : " wrong";
         text = right ? `Correct (${r.earned} pt).` : `Correct answer: ${r.correct_option}).`;

@@ -85,7 +85,8 @@ def _least_recent_question(db: Session, user: User, concept: Concept, kind: str)
         .where(
             QuestionConcept.concept_id == concept.id,
             Question.user_id == user.id,
-            Question.question_type == kind,
+            # a closed question is a single choice or a select-all one (F2)
+            Question.question_type.in_(("mcq", "multi") if kind == "mcq" else (kind,)),
             *([Question.options.is_not(None)] if kind == "mcq" else []),
         )
         .order_by(last.c.at.asc().nulls_first(), Question.created_at.desc())

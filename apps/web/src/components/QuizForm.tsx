@@ -18,6 +18,7 @@ import { CodeHint, CodeToggle, useCodeAnswer } from "./CodeAnswer";
 
 type Answer = {
   option?: string | null;
+  options?: string[] | null; // ticked, on a select-all question (F2, 2026-12-05)
   text?: string | null;
   dont_know?: boolean;
   guessing?: boolean;
@@ -159,11 +160,24 @@ export function answerMark(item: Item, a: Answer | undefined): AnswerMark {
   if (!a) return "empty";
   if (a.dont_know) return "dont_know";
   if (item.type === "mcq" && item.options) return a.option ? (a.guessing ? "guess" : "answered") : "empty";
+  if (item.type === "multi") return a.options?.length ? (a.guessing ? "guess" : "answered") : "empty";
   if (!(a.text ?? "").trim()) return "empty";
   return a.unsure ? "unsure" : "answered";
 }
 
 const isChoice = (item: Item) => item.type === "mcq" && Boolean(item.options);
+const isMulti = (item: Item) => item.type === "multi" && Boolean(item.options);
+/** A select-all question's points wait until it is answered when they would give the number away (F2). */
+const pointsLabel = (item: Item, short: boolean) =>
+  item.points_hidden ? (short ? "– pt" : "Points after you answer") : short ? `${item.points} pt` : plural(item.points, "point");
+
+/** Tick or untick one option of a select-all answer, keeping the keys in order. */
+export function toggled(options: string[] | null | undefined, key: string): string[] {
+  const set = new Set(options ?? []);
+  if (set.has(key)) set.delete(key);
+  else set.add(key);
+  return [...set].sort();
+}
 /** More options than this is rare; then the number keys are off and the arrows stay (2026-11-30). */
 const MAX_NUMBER_KEYS = 9;
 
@@ -333,7 +347,7 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
 
   const answered = view.items.filter((i) => {
     const a = answers[i.question_id];
-    return a && (a.dont_know || a.option || (a.text ?? "").trim());
+    return a && (a.dont_know || a.option || a.options?.length || (a.text ?? "").trim());
   }).length;
   const left = remaining(view.deadline, now);
   const answeredText =
@@ -462,8 +476,15 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
   useNumberKeys(!needsStart, (n, from) => {
     const id = from?.closest<HTMLElement>("[data-question-id]")?.dataset.questionId ?? (oneOn ? openId : null);
     const item = view.items.find((i) => i.question_id === id);
-    const o = item && isChoice(item) && item.options!.length <= MAX_NUMBER_KEYS ? item.options![n] : undefined;
+    const o =
+      item && (isChoice(item) || isMulti(item)) && item.options!.length <= MAX_NUMBER_KEYS ? item.options![n] : undefined;
     if (!item || !o) return false;
+    if (isMulti(item)) {
+      // A tick never moves on: several options can be right; Next does (F2).
+      change(item.question_id, { options: toggled(answers[item.question_id]?.options, o.key), dont_know: false });
+      if (!oneOn) document.querySelector<HTMLInputElement>(`input[name="${item.question_id}"][value="${o.key}"]`)?.focus();
+      return true;
+    }
     answerAndMoveOn(item, { option: o.key, dont_know: false });
     if (!oneOn) document.querySelector<HTMLInputElement>(`input[name="${item.question_id}"][value="${o.key}"]`)?.focus();
     return true;
@@ -489,7 +510,7 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
 
   function question(item: Item, mark?: AnswerMark) {
     const a = answers[item.question_id] ?? {};
-    const numberKeys = !touch && isChoice(item) && item.options!.length <= MAX_NUMBER_KEYS;
+    const numberKeys = !touch && (isChoice(item) || isMulti(item)) && item.options!.length <= MAX_NUMBER_KEYS;
     return (
       <div key={item.question_id} className="quiz-q" data-question-id={item.question_id}>
         <div className="row quiz-q-head" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
@@ -500,14 +521,47 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
             // One at a time: the open question is one card, with how it is answered in its heading.
             <span className="row nowrap" style={{ gap: 8 }}>
               <span className={`answer-mark ${mark}`}>{MARK_LABEL[mark]}</span>
-              <span className="tiny muted">{item.points} pt</span>
+              <span className="tiny muted">{pointsLabel(item, true)}</span>
             </span>
           ) : (
-            <span className="small muted nowrap">{plural(item.points, "point")}</span>
+            <span className="small muted nowrap">{pointsLabel(item, false)}</span>
           )}
         </div>
         {richQuestion(item.prompt) && <QuestionText text={item.prompt} className="quiz-q-text" />}
-        {item.type === "mcq" && item.options ? (
+        {isMulti(item) ? (
+          <fieldset aria-labelledby={`q-${item.question_id}`} aria-describedby={`sel-${item.question_id}`}>
+            <p className="small muted row" id={`sel-${item.question_id}`} style={{ justifyContent: "space-between" }}>
+              <span>{item.select ? <>Select <strong>{item.select}</strong>.</> : "Select all that apply."}</span>
+              {item.select ? (
+                <span className="tiny" aria-live="polite">
+                  {(a.options ?? []).length} of {item.select} selected
+                </span>
+              ) : null}
+            </p>
+            {item.options!.map((o, n) => (
+              <label key={o.key} className="choice">
+                <input
+                  type="checkbox"
+                  name={item.question_id}
+                  value={o.key}
+                  aria-keyshortcuts={numberKeys ? String(n + 1) : undefined}
+                  checked={(a.options ?? []).includes(o.key) && !a.dont_know}
+                  onChange={() =>
+                    change(item.question_id, { options: toggled(a.dont_know ? [] : a.options, o.key), dont_know: false })
+                  }
+                />
+                <span>
+                  <strong>{o.key}</strong> <MathText text={o.text} />
+                </span>
+              </label>
+            ))}
+            {numberKeys && (
+              <p className="tiny muted choice-keys" aria-hidden="true">
+                Keys 1-{item.options!.length} tick
+              </p>
+            )}
+          </fieldset>
+        ) : item.type === "mcq" && item.options ? (
           <fieldset aria-labelledby={`q-${item.question_id}`}>
             {item.options.map((o, n) => (
               <label key={o.key} className="choice">
@@ -543,7 +597,7 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
           />
         )}
         <div className="row" style={{ gap: 14, flexWrap: "wrap" }}>
-          {item.type !== "mcq" && !a.dont_know && (a.text ?? "").trim() ? (
+          {item.type === "open" && !a.dont_know && (a.text ?? "").trim() ? (
             // an open answer with text: "Unsure" takes the place of "I don't know"
             <button
               type="button"
@@ -562,14 +616,14 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
                 onChange={(e) =>
                   (e.target.checked ? answerAndMoveOn : (it: Item, n: Answer) => change(it.question_id, n))(item, {
                     dont_know: e.target.checked,
-                    ...(e.target.checked ? { option: null, guessing: false, unsure: false } : {}),
+                    ...(e.target.checked ? { option: null, options: null, guessing: false, unsure: false } : {}),
                   })
                 }
               />
               I don't know
             </label>
           )}
-          {item.type === "mcq" && (
+          {(item.type === "mcq" || item.type === "multi") && (
             <button
               type="button"
               className="guess-toggle"
@@ -702,7 +756,7 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
                         <span className="guess-offer-what">{offer.option}</span>
                         {guessButton}
                       </span>
-                      <span className="tiny muted sim-row-p">{i.points} pt</span>
+                      <span className="tiny muted sim-row-p">{pointsLabel(i, true)}</span>
                       <span className="guess-time" aria-hidden="true" />
                     </div>
                   </li>
@@ -714,7 +768,7 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
                     <span className="sim-row-n">{i.position}.</span>
                     <span className="sim-row-q">{i.prompt}</span>
                     <span className={`answer-mark ${m}`}>{MARK_LABEL[m]}</span>
-                    <span className="tiny muted sim-row-p">{i.points} pt</span>
+                    <span className="tiny muted sim-row-p">{pointsLabel(i, true)}</span>
                   </button>
                 </li>
               );
