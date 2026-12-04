@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "recallspring-transcriber"
+version = "0.1.0"
+description = "A RecallSpring transcriber node: asks the server for pieces of recordings over HTTPS and transcribes them with faster-whisper"
+requires-python = ">=3.12"
+# Runtime dependencies are pinned with hashes in requirements.lock (source: requirements.in).
+dependencies = []
+
+[project.scripts]
+recallspring-transcriber = "recallspring_transcriber.node:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
