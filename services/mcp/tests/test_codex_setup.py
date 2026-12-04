@@ -117,6 +117,7 @@ def test_study_folders_are_read_only_and_keep_your_edits(tmp_path: Path, monkeyp
     # 2026-11-26: the rules are in every Codex study folder
     assert "Never assume what I have studied" in agents and "completely and concretely" in agents
     assert "6 Create only when practice_limit.level is 6" in agents and "practice_limit.model_tip" in agents
+    assert "a form did not appear" in agents and "link to the same form" in agents  # 2026-12-02
     assert "one new question from memory" in agents and "Concept-to-Clarity explanation is not a review" in agents
     assert "explanation_pace in get_study_context" in agents and "set_explanation_pace, only on my yes" in agents
     assert "retake_quiz" in agents and "The first version stays the benchmark" in agents

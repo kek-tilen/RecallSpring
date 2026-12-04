@@ -127,8 +127,11 @@ async def test_open_answer_form_returns_question_without_rubric(api: FakeApi) ->
         "bloom_level": 4,
         "session_id": "s1",
         "already_answered": False,
+        "link": "http://127.0.0.1:4318/answer/q1?session=s1",
     }
     assert "Compare A and B." in text_of(result) and "expected" not in text_of(result).lower()
+    # 2026-12-02: a form that does not appear has a way out: the same form in RecallSpring
+    assert "did not appear" in text_of(result) and "http://127.0.0.1:4318/answer/q1?session=s1" in text_of(result)
     assert text_of(result).endswith("The form ends your message: write nothing after it.")  # ADR-012
 
 
@@ -869,6 +872,8 @@ async def test_codex_gets_forms_in_their_own_message_and_others_keep_forms_last(
         context = json.loads(text_of(await client.call_tool("get_study_context", {"course_id": "k1"})))
     assert "In Codex this form is shown above your reply" in form and "write nothing after it" not in form
     assert "two messages" in context["app_notes"]
+    # 2026-12-02: a form Codex was sent did not appear; the same form in RecallSpring is the way out
+    assert "did not appear" in form and "/summary?course=k1&concepts=c1&title=Lecture+3" in form
 
     claude = Implementation(name="claude-ai", version="1")
     async with Client(mcp, extensions=APPS, client_info=claude) as client:

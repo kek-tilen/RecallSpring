@@ -56,6 +56,8 @@ announce MCP Apps support, RecallSpring's tools return a link instead, e.g. `htt
 You answer on that RecallSpring page, so your exact words are saved before Codex sees them; then tell Codex you are
 done, and it reads the answer with `get_answer` or `get_quiz_results`. Simulations use the existing Simulations page;
 summaries the new `/summary` page. Drafts stay in your browser until saved.
+Since 2026-12-02 every form shown in the chat also carries that link, because a form an app was sent can still fail
+to appear: say so, and the assistant gives you the link to the same form instead of asking you to answer in the chat.
 
 **Approvals.** RecallSpring's tools only read or add records; none delete anything or change settings. By default
 (`-ToolApproval writes`) Codex asks before each RecallSpring tool that is not read-only (saving a question, an

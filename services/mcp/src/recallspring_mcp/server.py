@@ -143,7 +143,8 @@ Start of every study session in a course:
    thinking or reasoning model) asks and grades these better. Single questions:
    create_questions + open_answer_form. If your app cannot show RecallSpring's forms, these tools return a
    RecallSpring link instead: give it to the learner, wait until they say they answered, then call get_answer (or
-   get_quiz_results).
+   get_quiz_results). When a form you opened did not appear or does not work, do not ask in the chat instead:
+   give the learner the link to the same form that came with it.
    REVIEWS: when the learner asks to review what is due (in a course, or one concept by its concept_id), call
    get_due_reviews (with course_id) and get_course_outline. Per due concept ask one new question from memory at its
    practice.next_level, never above practice_limit.level; show no material, earlier answer or summary first.
@@ -380,6 +381,15 @@ def form_last(ctx: Context | None) -> str:
     return CODEX_FORM_LAST if is_codex(ctx) else FORM_LAST
 
 
+def if_not_shown(link: str) -> str:
+    """2026-12-02: a form the app was sent can still fail to appear (seen in Codex); the same form in RecallSpring
+    is the way out, so the learner never has to answer in the chat instead."""
+    return (
+        " If the learner says the form did not appear or does not work, give them this link to the same form in "
+        f"RecallSpring (saved the same way) and wait: {link}"
+    )
+
+
 def form_html(name: str) -> str:
     """A form's HTML with RecallSpring's math script (math.js, built from the web app: npm run build:mcp-math)
     inlined, so formulas in questions are drawn as math without loading anything (ADR-012), and the answer clock
@@ -417,12 +427,15 @@ async def open_answer_form(
             f"{q['id']}. Only if they cannot open the link, ask in chat and save with submit_chat_answer."
         )
         return CallToolResult(content=[TextContent(type="text", text=text)], structured_content={**data, "link": link})
+    link = web_link(f"/answer/{q['id']}", session=session_id)
     text = (
         f"Showing the answer form for question {q['id']} (Bloom {q['bloom_level']}):\n{q['prompt']}\n\n"
-        "Wait for the learner to submit. If the form does not appear, ask the question in chat and save the "
-        "answer with submit_chat_answer." + form_last(ctx)
+        "Wait for the learner to submit."
+        + if_not_shown(link)
+        + " Only if they cannot open the link either, ask in chat and save the answer with submit_chat_answer."
+        + form_last(ctx)
     )
-    return CallToolResult(content=[TextContent(type="text", text=text)], structured_content=data)
+    return CallToolResult(content=[TextContent(type="text", text=text)], structured_content={**data, "link": link})
 
 
 @apps.tool(resource_uri=FORM_URI, visibility=["app"], annotations=APPEND, title="Submit answer from form")
@@ -492,15 +505,17 @@ async def open_quiz(quiz_id: str, ctx: Context | None = None) -> CallToolResult:
         )
         return CallToolResult(content=[TextContent(type="text", text=text)], structured_content={"link": link})
     form = await get_client().post(f"/quizzes/{quiz_id}/open", {})
+    link = web_link(f"/simulations/{quiz_id}")
     if form["status"] == "submitted":
-        text = f"Simulation '{form['title']}' was already submitted; its results are shown."
+        text = f"Simulation '{form['title']}' was already submitted; its results are shown. In RecallSpring: {link}"
     else:
         limit = f", {form['time_limit_minutes']} min" if form["time_limit_minutes"] else ""
         text = (
             f"Showing simulation '{form['title']}' ({len(form['items'])} questions{limit}). Wait for the learner."
+            + if_not_shown(link)
             + form_last(ctx)
         )
-    return CallToolResult(content=[TextContent(type="text", text=text)], structured_content=form)
+    return CallToolResult(content=[TextContent(type="text", text=text)], structured_content={**form, "link": link})
 
 
 @apps.tool(resource_uri=QUIZ_URI, visibility=["app"], annotations=APPEND, title="Save simulation draft")
@@ -558,8 +573,8 @@ async def open_summary_form(
         )
     terms = [known[c] for c in concept_ids]
     data = {"course_id": course_id, "concept_ids": concept_ids, "title": title, "covered": covered, "terms": terms}
+    link = web_link("/summary", course=course_id, concepts=",".join(concept_ids), title=title, covered=covered)
     if not shows_forms(ctx):
-        link = web_link("/summary", course=course_id, concepts=",".join(concept_ids), title=title, covered=covered)
         text = (
             f"This app cannot show RecallSpring's summary form. Give the learner this link to summarise '{title}' "
             f"({', '.join(terms)}) in their own words; it is saved exactly as their note:\n{link}\n\nThen wait. "
@@ -572,9 +587,9 @@ async def open_summary_form(
         f"Showing the summary form for '{title}' ({', '.join(terms)}). Wait for the learner. Their next message, "
         "whatever it says, means it is saved: then, without being asked, read their summary (get_notes) and say what "
         "is correct, wrong or missing compared with the material (with page citations; not a grade), then ask 2-3 "
-        "short check questions on this part." + form_last(ctx)
+        "short check questions on this part." + if_not_shown(link) + form_last(ctx)
     )
-    return CallToolResult(content=[TextContent(type="text", text=text)], structured_content=data)
+    return CallToolResult(content=[TextContent(type="text", text=text)], structured_content={**data, "link": link})
 
 
 @apps.tool(resource_uri=SUMMARY_URI, visibility=["app"], annotations=APPEND, title="Save learning summary")
@@ -628,8 +643,8 @@ async def open_explanation_form(
             "wrong": fb.get("wrong", []),
         }
     data = {"concept_id": concept_id, "term": term, "source": source, "versions": len(versions), "last": last}
+    link = web_link("/explain", concept=concept_id, source=source if source != "learner" else None)
     if not shows_forms(ctx):
-        link = web_link("/explain", concept=concept_id, source=source if source != "learner" else None)
         text = (
             f"This app cannot show RecallSpring's explanation form. Give the learner this link to explain '{term}' in "
             f"their own words (saved exactly as a new version):\n{link}\n\nThen wait. When they say it is saved, "
@@ -638,9 +653,11 @@ async def open_explanation_form(
         return CallToolResult(content=[TextContent(type="text", text=text)], structured_content={**data, "link": link})
     text = (
         f"Showing the explanation form for '{term}'. Wait for the learner; when they say it is saved, "
-        "get_explanation and record_explanation_feedback (correct, missing, wrong; not a grade)." + form_last(ctx)
+        "get_explanation and record_explanation_feedback (correct, missing, wrong; not a grade)."
+        + if_not_shown(link)
+        + form_last(ctx)
     )
-    return CallToolResult(content=[TextContent(type="text", text=text)], structured_content=data)
+    return CallToolResult(content=[TextContent(type="text", text=text)], structured_content={**data, "link": link})
 
 
 @apps.tool(resource_uri=EXPLANATION_URI, visibility=["app"], annotations=APPEND, title="Save explanation")

@@ -284,6 +284,8 @@ Use the RecallSpring tools for everything and pass this course_id to every tool 
 - These tools may give you a RecallSpring link instead of a form. Give me the link and wait. When I say I am done,
   read my answer with get_answer (one question) or get_quiz_results (a simulation) and grade it with
   record_assessment(s). Never answer for me and never reveal expected points before I answered.
+- When I say a form did not appear or does not work, do not open it again and do not ask me to answer in the
+  chat: give me the link to the same form in RecallSpring that came with it, and wait.
 - When I answer in the chat instead, ask me once per chat whether answers in the chat should count. If yes, the
   question must be in RecallSpring (create_questions first), then submit_chat_answer with my words copied exactly,
   then grade it. If no, feedback in the chat only.
