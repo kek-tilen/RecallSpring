@@ -8,6 +8,7 @@ kept on the node and nothing is sent anywhere else. The model is downloaded once
 
 Settings (environment):
   RS_URL            the RecallSpring address, e.g. https://recallspring.example (required)
+  RS_ALLOW_HTTP     1 allows a plain http:// RS_URL, only for a node in the same Docker network as the API
   RS_NODE_TOKEN     the token shown once when the node was added in Settings › Transcription (required)
   RS_MODEL          faster-whisper model, e.g. small, medium, large-v3 (default small)
   RS_DEVICE         auto, cpu or cuda (default auto)
@@ -60,7 +61,11 @@ class Config:
     def from_env(cls, env: dict[str, str] | None = None) -> Config:
         env = dict(os.environ if env is None else env)
         url, token = env.get("RS_URL", "").rstrip("/"), env.get("RS_NODE_TOKEN", "")
-        if not url.startswith(("https://", "http://localhost", "http://127.0.0.1", "http://demo.localhost")):
+        local = ("https://", "http://localhost", "http://127.0.0.1", "http://demo.localhost")
+        # Plain http to another host only when asked for: a node in the same Docker network as RecallSpring's API
+        # (compose.yml, profile transcriber) talks to http://api:4318 and never leaves the machine.
+        allow_http = env.get("RS_ALLOW_HTTP", "") == "1" and url.startswith("http://")
+        if not (url.startswith(local) or allow_http):
             raise SystemExit("RS_URL must be the https:// address of your RecallSpring.")
         if not token.startswith("rsn_"):
             raise SystemExit("RS_NODE_TOKEN must be the token from Settings › Transcription (it starts with rsn_).")

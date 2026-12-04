@@ -411,22 +411,29 @@ function TranscriberPanel({ d }: { d: TranscriberNodes }) {
 
 /**
  * The run command with the address of this RecallSpring; the token is shown once, here only. The image is built from
- * this repository (infra/docker/transcriber.Dockerfile); CPU only for now, a GPU image comes later.
+ * this repository (infra/docker/transcriber.Dockerfile, with CUDA=1 for an NVIDIA GPU).
  */
-export function runCommand(url: string, token: string): string {
+export function runCommand(url: string, token: string, gpu = false): string {
   return [
-    "docker run -d --name recallspring-transcriber --restart unless-stopped \\",
+    `docker run -d --name recallspring-transcriber --restart unless-stopped${gpu ? " --gpus all" : ""} \\`,
     `  -e RS_URL=${url} \\`,
     `  -e RS_NODE_TOKEN=${token} \\`,
-    "  -e RS_MODEL=small \\",
+    `  -e RS_MODEL=${gpu ? "large-v3" : "small"} \\`,
     "  -v recallspring-models:/models \\",
-    "  recallspring-transcriber",
+    `  recallspring-transcriber${gpu ? ":cuda" : ""}`,
   ].join("\n");
+}
+
+export function buildCommand(gpu = false): string {
+  return gpu
+    ? "docker build -f infra/docker/transcriber.Dockerfile --build-arg CUDA=1 -t recallspring-transcriber:cuda ."
+    : "docker build -f infra/docker/transcriber.Dockerfile -t recallspring-transcriber .";
 }
 
 function AddNode({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient();
   const [name, setName] = useState("");
+  const [gpu, setGpu] = useState(false);
   const add = useMutation({
     mutationFn: () =>
       request<{ node: TranscriberNode; token: string }>("/transcriber/nodes", { method: "POST", json: { name } }),
@@ -437,7 +444,7 @@ function AddNode({ onClose }: { onClose: () => void }) {
     if (name.trim()) add.mutate();
   }
   if (add.data) {
-    const cmd = runCommand(window.location.origin, add.data.token);
+    const cmd = runCommand(window.location.origin, add.data.token, gpu);
     return (
       <div className="stack transcriber-token">
         <h4 className="small" style={{ margin: 0 }}>
@@ -447,10 +454,15 @@ function AddNode({ onClose }: { onClose: () => void }) {
           Run this on the machine. The token is shown once: copy it now. It can only take transcription work, never
           read learners' data.
         </p>
+        <label className="row small" style={{ gap: 6 }}>
+          <input type="checkbox" checked={gpu} onChange={(e) => setGpu(e.target.checked)} />
+          The machine has an NVIDIA GPU
+        </label>
         <p className="tiny muted" style={{ margin: 0 }}>
-          Build the image once from the RecallSpring repository: docker build -f infra/docker/transcriber.Dockerfile -t
-          recallspring-transcriber . It uses the CPU; the small model transcribes about two to four times faster than
-          real time on a recent machine.
+          {gpu
+            ? "With a GPU it uses the large-v3 model (more accurate, about 4 GB of graphics memory); the machine needs the NVIDIA driver and the NVIDIA Container Toolkit."
+            : "It uses the CPU and the small model, about two to four times faster than real time on a recent machine."}{" "}
+          Build the image once in the RecallSpring repository: <code>{buildCommand(gpu)}</code>
         </p>
         <pre className="template">{cmd}</pre>
         <div className="row" style={{ gap: 8 }}>

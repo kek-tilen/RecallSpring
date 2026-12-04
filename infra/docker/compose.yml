@@ -9,6 +9,8 @@
 #   api      the API and the web app at http://127.0.0.1:${RS_PORT}
 #   worker   imports, backups, reminders (no model calls)
 #   mcp      the connector for Codex and Antigravity at http://127.0.0.1:${RS_MCP_PORT}/mcp
+#   transcriber  optional (profile transcriber, docs/transcription.md): a transcriber node on this machine's NVIDIA
+#            GPU that talks to the api inside the out network; COMPOSE_PROFILES=transcriber in .env turns it on
 
 x-app: &app
   image: ${RS_IMAGE:?set RS_IMAGE in .env}
@@ -105,6 +107,37 @@ services:
     pids_limit: 128
     restart: unless-stopped
 
+  transcriber:
+    profiles: [transcriber]
+    image: ${RS_TRANSCRIBER_IMAGE:-recallspring-transcriber:cuda}
+    pull_policy: never # built on this machine (docs/transcription.md): recallspring update must not try to pull it
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      RS_URL: http://api:4318
+      RS_ALLOW_HTTP: "1" # only inside the out network, never across machines
+      RS_NODE_TOKEN: ${RS_TRANSCRIBER_TOKEN:-} # from Settings › Transcription › Add a transcriber
+      RS_MODEL: ${RS_TRANSCRIBER_MODEL:-large-v3}
+      RS_DEVICE: ${RS_TRANSCRIBER_DEVICE:-cuda}
+    volumes:
+      - transcriber-models:/models
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    depends_on:
+      api: { condition: service_healthy }
+    networks: [out]
+    mem_limit: 6g
+    pids_limit: 256
+    restart: unless-stopped
+
 networks:
   db:
     internal: true # the database never reaches outside
@@ -112,3 +145,4 @@ networks:
 
 volumes:
   db:
+  transcriber-models:

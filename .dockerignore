@@ -22,6 +22,7 @@
 !infra/docker/linux_lock.py
 !services/transcriber/src
 !services/transcriber/requirements.lock
+!services/transcriber/requirements-cuda.lock
 **/__pycache__
 **/*.egg-info
 **/.env

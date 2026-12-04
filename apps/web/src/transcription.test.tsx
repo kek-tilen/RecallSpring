@@ -188,6 +188,9 @@ describe("Settings › Transcription", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     expect(await screen.findByText("Run gpu-box")).toBeTruthy();
     expect(document.querySelector("pre")?.textContent).toContain("RS_NODE_TOKEN=rsn_secret");
+    fireEvent.click(screen.getByLabelText("The machine has an NVIDIA GPU"));
+    expect(document.querySelector("pre")?.textContent).toContain("--gpus all");
+    expect(document.querySelector("pre")?.textContent).toContain("recallspring-transcriber:cuda");
     expect(calls.find((c) => c.method === "POST")?.body).toEqual({ name: "gpu-box" });
   });
 
@@ -196,5 +199,6 @@ describe("Settings › Transcription", () => {
     expect(cmd).toContain("-e RS_URL=https://rs.example \\\n");
     expect(cmd).toContain("RS_MODEL=small");
     expect(cmd.endsWith("recallspring-transcriber")).toBe(true);
+    expect(runCommand("https://rs.example", "rsn_x", true)).toContain("RS_MODEL=large-v3");
   });
 });

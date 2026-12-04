@@ -77,6 +77,8 @@ def test_a_round_sends_text_and_reports_a_bad_piece() -> None:
 def test_settings_must_point_at_recallspring_with_a_node_token() -> None:
     with pytest.raises(SystemExit):
         Config.from_env({"RS_URL": "http://rs.example", "RS_NODE_TOKEN": "rsn_x"})  # plain http to a remote host
+    inside = Config.from_env({"RS_URL": "http://api:4318", "RS_NODE_TOKEN": "rsn_x", "RS_ALLOW_HTTP": "1"})
+    assert inside.url == "http://api:4318"
     with pytest.raises(SystemExit):
         Config.from_env({"RS_URL": "https://rs.example", "RS_NODE_TOKEN": "abc"})
     c = Config.from_env(

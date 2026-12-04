@@ -1,0 +1,7 @@
+# The CUDA libraries a GPU node needs (cuBLAS for CUDA 12, cuDNN 9), on top of the runtime lock. Compile with:
+#   pip-compile --generate-hashes --allow-unsafe --strip-extras -o requirements-cuda.lock requirements-cuda.in
+# The image installs requirements.lock first, then this lock with --no-deps.
+-c requirements.lock
+nvidia-cublas-cu12
+# 9.29 has only a Windows wheel (2026-12-04); the image needs the Linux one.
+nvidia-cudnn-cu12<9.29

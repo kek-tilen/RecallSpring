@@ -34,11 +34,19 @@ Days are UTC days. The server needs ffmpeg (the full image has it).
 ## Running a node
 
 The first account (the server's owner) adds a node in **Settings › Account & system › Transcription**. The token is
-shown once, inside a ready `docker run` command. Build the image once from this repository:
+shown once, inside a ready `docker run` command (tick "The machine has an NVIDIA GPU" for a GPU). Build the image
+once from this repository:
 
 ```sh
-docker build -f infra/docker/transcriber.Dockerfile -t recallspring-transcriber .
+docker build -f infra/docker/transcriber.Dockerfile -t recallspring-transcriber .                          # CPU
+docker build -f infra/docker/transcriber.Dockerfile --build-arg CUDA=1 -t recallspring-transcriber:cuda .  # GPU
 ```
+
+The GPU image adds cuBLAS and cuDNN from their pip wheels (`services/transcriber/requirements-cuda.lock`), so the
+machine needs only the NVIDIA driver and the
+[NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)
+for `docker run --gpus all`. With a GPU, use `RS_MODEL=large-v3` (more accurate, especially outside English; about
+4 GB of graphics memory with float16).
 
 | Variable | Default | |
 | --- | --- | --- |
@@ -50,7 +58,26 @@ docker build -f infra/docker/transcriber.Dockerfile -t recallspring-transcriber 
 | `RS_BATCH` | 8 | faster-whisper batch size |
 | `RS_MODEL_DIR` | `/models` in the image | where the model is kept (a volume, so it is downloaded once) |
 
-The image uses the CPU only for now; a GPU (CUDA) image comes later. Without Docker, install the node from
+### On the RecallSpring machine itself (Docker install, NVIDIA GPU)
+
+When the GPU is in the machine that runs RecallSpring, run the node as the optional `transcriber` service of
+`compose.yml`: it talks to the API inside RecallSpring's own Docker network (`http://api:4318`, allowed with
+`RS_ALLOW_HTTP=1`), so recordings never leave the machine. Build `recallspring-transcriber:cuda` as above, add a
+transcriber in Settings, put its token in `.env` as `RS_TRANSCRIBER_TOKEN=rsn_…` (optionally `RS_TRANSCRIBER_MODEL`,
+`RS_TRANSCRIBER_IMAGE`) and `COMPOSE_PROFILES=transcriber`, so that `recallspring start`, `stop` and `update` include it,
+then:
+
+```sh
+~/RecallSpring/recallspring start
+```
+
+It runs read-only, without capabilities, with 6 GB of memory at most and its model in the `transcriber-models`
+volume. Stopping it puts the pieces it was working on back in the queue once their
+lease runs out.
+
+### Without Docker
+
+Install the node from
 `services/transcriber` (`pip install --require-hashes -r requirements.lock`, then `pip install --no-deps .`) and run
 `recallspring-transcriber` with the same variables.
 
