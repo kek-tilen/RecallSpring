@@ -189,7 +189,7 @@ describe("Settings › Transcription", () => {
     expect(await screen.findByText("Run gpu-box")).toBeTruthy();
     expect(document.querySelector("pre")?.textContent).toContain("RS_NODE_TOKEN=rsn_secret");
     fireEvent.click(screen.getByLabelText("The machine has an NVIDIA GPU"));
-    expect(document.querySelector("pre")?.textContent).toContain("--gpus all");
+    expect(document.querySelector("pre")?.textContent).toContain("--device nvidia.com/gpu=all");
     expect(document.querySelector("pre")?.textContent).toContain("recallspring-transcriber:cuda");
     expect(calls.find((c) => c.method === "POST")?.body).toEqual({ name: "gpu-box" });
   });

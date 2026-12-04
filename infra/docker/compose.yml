@@ -124,13 +124,8 @@ services:
       RS_DEVICE: ${RS_TRANSCRIBER_DEVICE:-cuda}
     volumes:
       - transcriber-models:/models
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: 1
-              capabilities: [gpu]
+    devices:
+      - nvidia.com/gpu=all # CDI: the NVIDIA Container Toolkit's spec (nvidia-ctk cdi generate), Docker 28.2 or newer
     depends_on:
       api: { condition: service_healthy }
     networks: [out]

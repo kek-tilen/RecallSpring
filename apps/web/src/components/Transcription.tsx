@@ -415,7 +415,7 @@ function TranscriberPanel({ d }: { d: TranscriberNodes }) {
  */
 export function runCommand(url: string, token: string, gpu = false): string {
   return [
-    `docker run -d --name recallspring-transcriber --restart unless-stopped${gpu ? " --gpus all" : ""} \\`,
+    `docker run -d --name recallspring-transcriber --restart unless-stopped${gpu ? " --device nvidia.com/gpu=all" : ""} \\`,
     `  -e RS_URL=${url} \\`,
     `  -e RS_NODE_TOKEN=${token} \\`,
     `  -e RS_MODEL=${gpu ? "large-v3" : "small"} \\`,
@@ -460,7 +460,7 @@ function AddNode({ onClose }: { onClose: () => void }) {
         </label>
         <p className="tiny muted" style={{ margin: 0 }}>
           {gpu
-            ? "With a GPU it uses the large-v3 model (more accurate, about 4 GB of graphics memory); the machine needs the NVIDIA driver and the NVIDIA Container Toolkit."
+            ? "With a GPU it uses the large-v3 model (more accurate, about 4 GB of graphics memory); the machine needs the NVIDIA driver, the NVIDIA Container Toolkit and its CDI spec (sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml)."
             : "It uses the CPU and the small model, about two to four times faster than real time on a recent machine."}{" "}
           Build the image once in the RecallSpring repository: <code>{buildCommand(gpu)}</code>
         </p>

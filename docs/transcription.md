@@ -45,8 +45,14 @@ docker build -f infra/docker/transcriber.Dockerfile --build-arg CUDA=1 -t recall
 The GPU image adds cuBLAS and cuDNN from their pip wheels (`services/transcriber/requirements-cuda.lock`), so the
 machine needs only the NVIDIA driver and the
 [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)
-for `docker run --gpus all`. With a GPU, use `RS_MODEL=large-v3` (more accurate, especially outside English; about
-4 GB of graphics memory with float16).
+with its CDI spec, which Docker 28.2 and newer read without a restart:
+
+```sh
+sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml
+```
+
+The container then gets the GPU with `--device nvidia.com/gpu=all`. With a GPU, use `RS_MODEL=large-v3` (more
+accurate, especially outside English; about 4 GB of graphics memory with float16).
 
 | Variable | Default | |
 | --- | --- | --- |

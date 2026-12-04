@@ -4,7 +4,7 @@
 #   docker build -f infra/docker/transcriber.Dockerfile -t recallspring-transcriber .                          (CPU)
 #   docker build -f infra/docker/transcriber.Dockerfile --build-arg CUDA=1 -t recallspring-transcriber:cuda .  (GPU)
 # The GPU image adds cuBLAS and cuDNN from their pip wheels (requirements-cuda.lock), not a CUDA base image; the host
-# needs only the NVIDIA driver and the NVIDIA Container Toolkit (docker run --gpus all).
+# needs only the NVIDIA driver and the NVIDIA Container Toolkit (its CDI spec: docker run --device nvidia.com/gpu=all).
 # Run it with the command Settings › Transcription shows after "Add a transcriber". The Whisper model is downloaded
 # on the first start into /models (keep it in a volume).
 # The base image is pinned by digest; Python packages are installed from the hashed lock files only.
