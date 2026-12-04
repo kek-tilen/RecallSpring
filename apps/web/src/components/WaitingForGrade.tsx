@@ -2,12 +2,14 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { request } from "../api";
 import { useAssistant } from "../assistant";
-import { plural } from "../format";
+import { Link } from "react-router";
+import { dateTime, plural } from "../format";
 import { GRADING_REASONS, aboutCost, addJustGraded, canGrade, justGraded } from "../grading";
 import { useTouch } from "../media";
 import { useGrading, useWaitingAnswers } from "../queries";
 import type { WaitingAnswers } from "../types";
 import { JustGraded } from "./JustGraded";
+import { QuestionText } from "./QuestionText";
 import { StudyIn, gradeMessage } from "./StudyIn";
 import { ErrorNote } from "./ui";
 
@@ -30,6 +32,7 @@ export function WaitingForGrade({ courseId }: { courseId?: string }) {
   const [sent, setSent] = useState<{ ids: string[]; at: number } | null>(null);
   const [just, setJust] = useState<string[]>(() => (courseId ? [] : justGraded()));
   const [failed, setFailed] = useState<{ n: number; reason: string } | null>(null);
+  const [showAnswers, setShowAnswers] = useState(false);
   const w = useWaitingAnswers(courseId, sent !== null).data;
   const g = useGrading().data;
   const touch = useTouch();
@@ -125,7 +128,19 @@ export function WaitingForGrade({ courseId }: { courseId?: string }) {
           conversation with it.
         </p>
       )}
-      {!touch && <StudyIn ask={{ label: withKey ? "Or grade them in" : "Grade my answers", message: gradeMessage(w) }} />}
+      <div className="row" style={{ gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+        {!touch && <StudyIn ask={{ label: withKey ? "Or grade them" : "Grade my answers", message: gradeMessage(w) }} />}
+        <button
+          type="button"
+          className="linklike small"
+          aria-expanded={showAnswers}
+          aria-controls={`waiting-list-${courseId ?? "all"}`}
+          onClick={() => setShowAnswers((v) => !v)}
+        >
+          {showAnswers ? "Hide answers" : "See answers"}
+        </button>
+      </div>
+      {showAnswers && <WaitingList id={`waiting-list-${courseId ?? "all"}`} w={w} />}
       {!touch && !courseId && courses.length > 1 && (
         <details className="waiting-courses">
           <summary className="small muted">Or one course at a time</summary>
@@ -143,6 +158,41 @@ export function WaitingForGrade({ courseId }: { courseId?: string }) {
       )}
     </section>
     </>
+  );
+}
+
+/**
+ * What was sent, read only (2026-12-04): the question, the answer as typed (its spacing kept), Unsure, and a link to
+ * the same answer in Results. Changing an answer stays in Review now.
+ */
+function WaitingList({ id, w }: { id: string; w: WaitingAnswers }) {
+  return (
+    <ul id={id} className="waiting-list">
+      {w.items.map((i) => (
+        <li key={i.attempt_id}>
+          <div className="waiting-list-head">
+            <span className="small muted">
+              {i.course_title}
+              {i.quiz_id ? " · simulation" : ""}
+            </span>
+            <span className="tiny muted">{dateTime(i.submitted_at)}</span>
+          </div>
+          <QuestionText text={i.prompt} className="waiting-list-q small" />
+          {i.selected_option ? (
+            <div className="waiting-list-a">Option {i.selected_option}</div>
+          ) : i.answer ? (
+            <div className="waiting-list-a">{i.answer}</div>
+          ) : (
+            <div className="waiting-list-a muted">Answered with photos only.</div>
+          )}
+          <div className="row tiny" style={{ gap: 10, marginTop: 4 }}>
+            {i.unsure && <span className="chip warn">Unsure</span>}
+            <Link to={`/results?view=answers&grade=waiting&open=${i.attempt_id}`}>Open in Results</Link>
+          </div>
+        </li>
+      ))}
+      {w.total > w.items.length && <li className="tiny muted">And {w.total - w.items.length} more in Results.</li>}
+    </ul>
   );
 }
 

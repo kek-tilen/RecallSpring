@@ -5946,6 +5946,80 @@ details.c2c-version > summary {
   font-weight: 600;
 }
 
+/* The answers that wait, read only (2026-12-04). */
+.waiting-list {
+  justify-self: stretch;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.waiting-list > li {
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.waiting-list-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+.waiting .waiting-list-q {
+  margin: 2px 0 4px;
+}
+.waiting-list-q .md-code {
+  padding: 6px 8px;
+  font-size: 0.82rem;
+}
+.waiting-list-a {
+  max-height: 14em;
+  overflow: auto;
+  padding: 6px 10px;
+  border-left: 3px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: 0.9rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A simulation's questions before Answer it (2026-12-04). */
+.results-preview {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  margin: 4px 0 12px;
+}
+.results-preview-list {
+  justify-self: stretch;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.results-preview-n {
+  flex: none;
+  min-width: 1.4em;
+  font-weight: 600;
+  color: var(--muted);
+}
+.results-preview-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 6px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.results-preview-q {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.results-preview-options {
+  margin: 6px 0 0;
+  padding-left: 1.1em;
+  list-style: none;
+}
+
 /* Grade one course at a time (2026-11-28), folded under the all-at-once button. */
 .waiting-courses {
   justify-self: stretch;
@@ -10593,4 +10667,54 @@ input.switch:focus-visible {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+/* Text | Code above an open answer (2026-12-04). */
+.answer-head {
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.answer-kind {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.answer-kind button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 2px 10px;
+  cursor: pointer;
+}
+.answer-kind button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+  color: var(--primary);
+}
+.answer-kind button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+textarea.code-answer {
+  font-family: var(--mono);
+  font-size: 0.88rem;
+  line-height: 1.45;
+  tab-size: 2;
+  white-space: pre;
+  overflow-wrap: normal;
+  overflow-x: auto;
+}
+
+/* A question with Markdown blocks (2026-12-04): its code, tables and lists in normal weight. */
+.q-md pre,
+.q-md table,
+.q-md li {
+  font-weight: 400;
+}
+.quiz-q-text {
+  margin: 2px 0 4px;
 }

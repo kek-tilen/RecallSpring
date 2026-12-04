@@ -400,6 +400,13 @@ def results_view(db: Session, quiz: Quiz, *, for_learner: bool = False) -> dict[
             "feedback": eff.feedback if eff else None,
             "graded_by": (eff.evaluator_kind if eff else None),
             "grader": assistants.grader(eff.evaluator_kind, eff.provider, eff.model) if eff else None,
+            # Grading a simulation with the learner's own key (2026-12-04): where the answer stands, whether it can
+            # be graded in the app (typed in RecallSpring, no photos) and why the last try failed.
+            "status": attempt.status if attempt else None,
+            "in_app": bool(
+                attempt and attempt.kind == "answer" and attempt.captured_via == "app_ui" and not attempt.photo_ids
+            ),
+            "evaluation_error": attempt.last_evaluation_error if attempt else None,
         }
         if question.question_type == "mcq":
             entry["correct_option"] = question.rubric.get("correct_option")

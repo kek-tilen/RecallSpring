@@ -23,7 +23,7 @@ const json = (body: unknown, status = 200) =>
 const WAITING: WaitingAnswers = {
   total: 2,
   items: [
-    { attempt_id: "a1", question_id: "q1", course_id: "k1", course_title: "Cell Biology", quiz_id: null, prompt: "Why?", unsure: true, submitted_at: "2026-11-27T08:00:00Z", self_grade: null },
+    { attempt_id: "a1", question_id: "q1", course_id: "k1", course_title: "Cell Biology", quiz_id: null, prompt: "Why?", unsure: true, submitted_at: "2026-11-27T08:00:00Z", self_grade: null, answer: "Because\n  water moves." },
     { attempt_id: "a2", question_id: "q2", course_id: "k1", course_title: "Cell Biology", quiz_id: null, prompt: "How?", unsure: false, submitted_at: "2026-11-27T08:01:00Z", self_grade: null },
   ],
 };
@@ -159,6 +159,15 @@ describe("Review now (2026-11-27)", () => {
     expect(screen.getByRole("button", { name: "Review Cell Biology in" }).className).not.toContain("primary");
     const waiting = await screen.findByRole("region", { name: "2 answers waiting for a grade" });
     expect(within(waiting).getByRole("button", { name: "Grade my answers in" }).textContent).toBe("Grade my answers in…");
+    // 2026-12-04: what was sent can be read before it is graded
+    fireEvent.click(within(waiting).getByRole("button", { name: "See answers" }));
+    const list = within(waiting).getByRole("list");
+    expect(within(list).getByText("Why?")).toBeTruthy();
+    expect(within(list).getByText((_, el) => el?.textContent === "Because\n  water moves." && el.tagName === "DIV")).toBeTruthy();
+    expect(within(list).getByText("Unsure")).toBeTruthy();
+    expect(within(list).getAllByRole("link", { name: "Open in Results" })[0]!.getAttribute("href")).toBe("/results?view=answers&grade=waiting&open=a1");
+    fireEvent.click(within(waiting).getByRole("button", { name: "Hide answers" }));
+    expect(within(waiting).queryByRole("list")).toBeNull();
   });
 
   it("offers Continue review where you left off", async () => {

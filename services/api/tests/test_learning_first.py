@@ -180,3 +180,52 @@ def test_new_material_is_learned_in_the_order_of_the_material(owner_api: Api, co
 
     assert "Never assume what the learner has studied" in INSTRUCTIONS and "completely" in INSTRUCTIONS
     assert "go through today's plan" in PLANNING
+
+
+def test_learn_first_can_be_turned_off(owner_api: Api, conn: ConnectorApi) -> None:
+    """2026-12-04: with Learn first off, questions on concepts not studied yet are allowed; they stay not studied."""
+    cid, ids = course(conn, ["Nmap"])
+    assert owner_api.get("/settings/study").json()["learn_first"] is True
+    assert conn.get(f"/courses/{cid}/context").json()["learn_first"] is True
+    off = owner_api.put("/settings/study", {"learn_first": False})
+    assert off.status_code == 200 and off.json()["learn_first"] is False
+    assert conn.get(f"/courses/{cid}/context").json()["learn_first"] is False
+    made = conn.post("/quizzes", {"course_id": cid, "title": "Sim", "items": [mcq(ids["Nmap"])]})
+    assert made.status_code == 201
+    outline = {c["term"]: c for c in conn.get(f"/courses/{cid}/outline").json()["concepts"]}
+    assert outline["Nmap"]["study_status"] == "not_studied"
+    with new_session() as db:
+        changed = db.scalar(select(AuditEvent).where(AuditEvent.action == "study.settings_changed"))
+        assert changed is not None and changed.details["learn_first"] == {"from": True, "to": False}
+
+
+def test_asked_before_it_was_studied_a_concept_waits_for_a_solid_grade(owner_api: Api, conn: ConnectorApi) -> None:
+    """2026-12-04, Learn first off: an answer alone does not make the concept studied; a Solid grade does."""
+    cid, ids = course(conn, ["XSD"])
+    owner_api.put("/settings/study", {"learn_first": False})
+    q = {"concept_ids": [ids["XSD"]], "bloom_level": 3, "prompt": "Declare year as 1-5.", "expected_points": ["range"]}
+    made = conn.post("/questions", {"course_id": cid, "questions": [q]})
+    assert made.status_code == 201
+    question = made.json()["questions"][0]["id"]
+
+    def grade(g: int) -> None:
+        attempt = owner_api.answer(question, text="xs:restriction").json()["attempt_id"]
+        body = {"status": "final", "grade": g, "confidence": "high", "feedback": "ok"}
+        assert conn.post(f"/attempts/{attempt}/assessments", body).status_code == 200
+
+    def status() -> str:
+        return {c["term"]: c for c in conn.get(f"/courses/{cid}/outline").json()["concepts"]}["XSD"]["study_status"]
+
+    grade(2)
+    assert status() == "not_studied"  # Partial: still to be learned, the plan offers to explain it
+    # turning Learn first on again refuses new questions on it until it is studied
+    owner_api.put("/settings/study", {"learn_first": True})
+    assert conn.post("/questions", {"course_id": cid, "questions": [q]}).status_code == 409
+    owner_api.put("/settings/study", {"learn_first": False})
+    grade(3)
+    assert status() == "studied"
+    with new_session() as db:
+        from recallspring_api.models import Concept
+
+        concept = db.get(Concept, uuid.UUID(ids["XSD"]))
+        assert concept is not None and concept.study_source == "practice"

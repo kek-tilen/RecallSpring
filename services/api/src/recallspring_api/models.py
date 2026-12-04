@@ -114,6 +114,9 @@ class User(Base):
     # How assistants explain new material by default (migration 0035, 2026-11-26): "step", "balanced",
     # "chunks" (larger chunks) or "auto" (the assistant adapts). A course may choose its own (courses.explanation_pace).
     explanation_pace: Mapped[str] = mapped_column(String(16), nullable=False, server_default="auto", default="auto")
+    # Learn first (migration 0057, 2026-12-04): practice only on studied concepts. False = assistants may also ask
+    # about concepts not studied yet (they stay not_studied).
+    learn_first: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"), default=True)
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _updated()
 
@@ -297,6 +300,11 @@ class Concept(Base):
     )
     study_source: Mapped[str | None] = mapped_column(String(20))
     studied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Asked about before it was studied (Learn first off, migration 0057): an answer alone does not make it studied;
+    # a Solid or Transfer grade does (study_source "practice").
+    practised_before_studied: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false"), default=False
+    )
     revision: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1", default=1)
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _updated()
@@ -315,7 +323,8 @@ class Concept(Base):
         ),
         CheckConstraint("study_status IN ('not_studied','studied','known')", name="study_status"),
         CheckConstraint(
-            "study_source IS NULL OR study_source IN ('session','self_report','diagnostic')", name="study_source"
+            "study_source IS NULL OR study_source IN ('session','self_report','diagnostic','practice')",
+            name="study_source",
         ),
     )
 

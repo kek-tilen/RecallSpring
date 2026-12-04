@@ -10,6 +10,11 @@ import { MathText } from "./Markdown";
 import { OneSwitch, useArrowSteps, useNumberKeys } from "./OneSwitch";
 import { useTouch } from "../media";
 import { Confirm, ErrorNote } from "./ui";
+import { QuestionText, richQuestion } from "./QuestionText";
+import { GRADING_REASONS, aboutCost, canGrade, gradesRightAway } from "../grading";
+import { keys, useGrading } from "../queries";
+import { StudyIn } from "./StudyIn";
+import { CodeHint, CodeToggle, useCodeAnswer } from "./CodeAnswer";
 
 type Answer = {
   option?: string | null;
@@ -31,8 +36,85 @@ export function gradingPrompt(quiz: { title: string; quiz_id: string }): string 
   return `I solved the simulation "${quiz.title}" in RecallSpring (ID ${quiz.quiz_id}). Please grade my open answers and tell me what to repeat.`;
 }
 
-/** Shown on a submitted simulation whose open answers still wait for the assistant's grade. */
-export function AwaitingGrade({ quiz }: { quiz: { title: string; quiz_id: string; pending_items?: number } }) {
+/** Being graded "right away" is assumed this long after submitting; later the button shows again. */
+const RIGHT_AWAY_MS = 10 * 60_000;
+
+/**
+ * A submitted simulation whose open answers wait for a grade. With grading in the app set up (2026-12-04), the open
+ * answers typed in RecallSpring are graded with the learner's own key: one request per answer, the same models,
+ * limit and costs as single answers. With "right away" that starts on submit and the page follows it; with "when
+ * asked" this button starts it. Otherwise (or for answers with photos) the assistant grades them, as before.
+ */
+export function AwaitingGrade({ quiz }: { quiz: QuizView }) {
+  const g = useGrading().data;
+  const touch = useTouch();
+  const qc = useQueryClient();
+  const [sentAt, setSentAt] = useState<number | null>(null);
+  const waiting = quiz.items.filter((i) => i.type === "open" && i.kind === "answer" && i.attempt_id && (i.grade === null || i.grade === undefined));
+  const keyable = waiting.filter((i) => i.in_app && i.status === "saved_awaiting_evaluation");
+  const failed = keyable.filter((i) => i.evaluation_error);
+  const inProgress = waiting.filter((i) => i.status === "evaluating").length;
+  const justSubmitted = !!quiz.submitted_at && Date.now() - Date.parse(quiz.submitted_at) < RIGHT_AWAY_MS;
+  const following =
+    inProgress > 0 ||
+    (sentAt !== null && Date.now() - sentAt < RIGHT_AWAY_MS && keyable.length > failed.length) ||
+    (gradesRightAway(g) && justSubmitted && keyable.length > failed.length && sentAt === null);
+  const withKey = canGrade(g) && keyable.length > 0 && !following;
+  useEffect(() => {
+    if (!following) return;
+    const t = setInterval(() => void qc.invalidateQueries({ queryKey: keys.quiz(quiz.quiz_id) }), 3000);
+    return () => clearInterval(t);
+  }, [following, qc, quiz.quiz_id]);
+  const grade = useMutation({
+    mutationFn: () => request<{ queued: number }>("/grading/grade", { json: { attempt_ids: keyable.map((i) => i.attempt_id) } }),
+    onSuccess: () => {
+      setSentAt(Date.now());
+      void qc.invalidateQueries({ queryKey: keys.quiz(quiz.quiz_id) });
+    },
+    onSettled: () => void qc.invalidateQueries({ queryKey: keys.grading }),
+  });
+  if (waiting.length === 0) return <AssistantGrade quiz={quiz} />;
+  if (!canGrade(g) && !following) return <AssistantGrade quiz={quiz} />;
+  const forAssistant = waiting.length - keyable.length - inProgress;
+  return (
+    <section className="waiting sim-grade" aria-labelledby="sim-grade-title">
+      <h2 id="sim-grade-title" className="waiting-title">
+        {plural(waiting.length, "open answer")} {waiting.length === 1 ? "waits" : "wait"} for a grade
+      </h2>
+      <p className="small muted">The points and the next review dates follow the grades.</p>
+      {following && (
+        <p className="small" role="status" style={{ margin: 0 }}>
+          <span className="grading-ring" aria-hidden="true" />
+          Being graded with your key… {quiz.items.filter((i) => i.type === "open" && i.kind === "answer").length - waiting.length} of{" "}
+          {quiz.items.filter((i) => i.type === "open" && i.kind === "answer").length} graded. You can leave this page.
+        </p>
+      )}
+      {!following && failed.length > 0 && (
+        <p className="notice warn small" style={{ margin: 0 }}>
+          {plural(failed.length, "answer")} could not be graded. {GRADING_REASONS[failed[0]!.evaluation_error ?? ""] ?? "Grade again later."}
+        </p>
+      )}
+      {withKey && (
+        <div className="row" style={{ gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+          <button type="button" className="btn small primary" disabled={grade.isPending} onClick={() => grade.mutate()}>
+            {keyable.length === waiting.length ? "Grade them with my key" : `Grade ${plural(keyable.length, "answer")} with my key`}
+          </button>
+          {g?.per_answer_usd !== undefined && <span className="tiny muted">{aboutCost(g.per_answer_usd * keyable.length)}</span>}
+        </div>
+      )}
+      {grade.error && <ErrorNote error={grade.error} />}
+      {forAssistant > 0 && (
+        <p className="small muted" style={{ margin: 0 }}>
+          {plural(forAssistant, "answer")} {forAssistant === 1 ? "waits" : "wait"} for your assistant: with photos, or given in its form.
+        </p>
+      )}
+      {!following && !touch && <StudyIn ask={{ label: "Or grade them", message: gradingPrompt(quiz) }} />}
+    </section>
+  );
+}
+
+/** The assistant grades the open answers: the message to paste (before grading in the app, and without a key). */
+function AssistantGrade({ quiz }: { quiz: { title: string; quiz_id: string; pending_items?: number } }) {
   const a = useAssistant();
   return (
     <div className="notice stack" role="status" style={{ gap: 8 }}>
@@ -110,6 +192,7 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
   const [answers, setAnswers] = useState<Record<string, Answer>>(quiz.draft ?? {});
   const [saved, setSaved] = useState<string | null>(quiz.draft_saved_at ?? null);
   const [confirm, setConfirm] = useState(false);
+  const grading = useGrading().data;
   const [now, setNow] = useState(() => Date.now());
   const timer = useRef<number | undefined>(undefined);
   const submitKey = useRef(newKey());
@@ -411,7 +494,7 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
       <div key={item.question_id} className="quiz-q" data-question-id={item.question_id}>
         <div className="row quiz-q-head" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
           <strong id={`q-${item.question_id}`} tabIndex={oneOn ? -1 : undefined}>
-            {item.position}. <MathText text={item.prompt} />
+            {richQuestion(item.prompt) ? <><span className="sr-only">Question </span>{item.position}.</> : <>{item.position}. <MathText text={item.prompt} /></>}
           </strong>
           {mark ? (
             // One at a time: the open question is one card, with how it is answered in its heading.
@@ -423,6 +506,7 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
             <span className="small muted nowrap">{plural(item.points, "point")}</span>
           )}
         </div>
+        {richQuestion(item.prompt) && <QuestionText text={item.prompt} className="quiz-q-text" />}
         {item.type === "mcq" && item.options ? (
           <fieldset aria-labelledby={`q-${item.question_id}`}>
             {item.options.map((o, n) => (
@@ -450,16 +534,13 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
             )}
           </fieldset>
         ) : (
-          <label>
-            <span className="sr-only">Your answer</span>
-            <textarea
-              rows={5}
-              value={a.text ?? ""}
-              aria-labelledby={`q-${item.question_id}`}
-              onChange={(e) => change(item.question_id, { text: e.target.value, dont_know: false })}
-              disabled={a.dont_know}
-            />
-          </label>
+          <OpenAnswer
+            prompt={item.prompt}
+            value={a.text ?? ""}
+            labelledBy={`q-${item.question_id}`}
+            disabled={!!a.dont_know}
+            onText={(text) => change(item.question_id, { text, dont_know: false })}
+          />
         )}
         <div className="row" style={{ gap: 14, flexWrap: "wrap" }}>
           {item.type !== "mcq" && !a.dont_know && (a.text ?? "").trim() ? (
@@ -680,10 +761,50 @@ export function QuizForm({ quiz, one }: { quiz: QuizView; one?: OneAtATimeProps 
         {answered < view.items.length
           ? `${plural(view.items.length - answered, "question")} left empty will count as “I don't know”. `
           : ""}
-        After submitting you cannot change your answers. Multiple-choice questions are graded right away; your assistant grades the open
-        answers when you ask it to.
+        After submitting you cannot change your answers. Multiple-choice questions are graded right away;{" "}
+        {gradesRightAway(grading)
+          ? "the open answers are graded with your key right away."
+          : canGrade(grading)
+            ? "the open answers are graded with your key or by your assistant when you ask."
+            : "your assistant grades the open answers when you ask it to."}
         {submit.error && <ErrorNote error={submit.error} />}
       </Confirm>
     </form>
+  );
+}
+
+/** An open answer in a simulation: Text or Code (2026-12-04), saved exactly as typed. */
+function OpenAnswer({
+  prompt,
+  value,
+  labelledBy,
+  disabled,
+  onText,
+}: {
+  prompt: string;
+  value: string;
+  labelledBy: string;
+  disabled: boolean;
+  onText: (text: string) => void;
+}) {
+  const codeBox = useCodeAnswer(prompt, onText);
+  return (
+    <div className="stack" style={{ gap: 4 }}>
+      <span className="row answer-head">
+        <span className="small muted">Your answer</span>
+        <CodeToggle code={codeBox.code} onChange={codeBox.setCode} />
+      </span>
+      <textarea
+        rows={codeBox.code ? 8 : 5}
+        value={value}
+        className={codeBox.className}
+        spellCheck={codeBox.spellCheck}
+        aria-labelledby={labelledBy}
+        onChange={(e) => onText(e.target.value)}
+        onKeyDown={codeBox.onKeyDown}
+        disabled={disabled}
+      />
+      <CodeHint code={codeBox.code} />
+    </div>
   );
 }

@@ -94,7 +94,11 @@ def _least_recent_question(db: Session, user: User, concept: Concept, kind: str)
     return row[0] if row else None
 
 
-def waiting_answers(db: Session, user: User, course_id: uuid.UUID | None = None, limit: int = 50) -> dict[str, Any]:
+def waiting_answers(
+    db: Session, user: User, course_id: uuid.UUID | None = None, limit: int = 50, with_answers: bool = False
+) -> dict[str, Any]:
+    """Saved answers that wait for a grade, oldest first. ``with_answers`` (the web app's list, 2026-12-04) adds the
+    learner's answer itself (the first 2000 characters), so they can read what they sent before it is graded."""
     base = (
         select(Attempt, Question, Course)
         .join(Question, Question.id == Attempt.question_id)
@@ -122,6 +126,11 @@ def waiting_answers(db: Session, user: User, course_id: uuid.UUID | None = None,
             "in_app": attempt.kind == "answer" and attempt.captured_via == "app_ui" and not attempt.photo_ids,
             "status": attempt.status,
             "evaluation_error": attempt.last_evaluation_error,
+            **(
+                {"answer": attempt.answer_text[:2000], "selected_option": attempt.selected_option}
+                if with_answers
+                else {}
+            ),
         }
         for attempt, question, course in rows
     ]

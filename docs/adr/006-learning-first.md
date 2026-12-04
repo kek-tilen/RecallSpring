@@ -21,3 +21,9 @@ In the owner's first real session, Claude set up the 1st kolokvij correctly and 
 - Claude can no longer jump straight to a kolokvij simulation on new material; the plan and the API both enforce the order.
 - A learner who attended lectures can skip the teaching step honestly ("known"), or prove it with a diagnostic.
 - Migration `0005` is additive.
+
+## Amendment 2026-12-04: Learn first can be turned off
+
+- **Settings › Study › Learn first**, one switch for all courses and interests (`users.learn_first`, migration `0057`), **on by default** for new and existing accounts: the guard above, unchanged.
+- **Off:** `create_questions` and `create_quiz` no longer refuse concepts that are not studied; the questions and their answers count like any other (grades, review dates, readiness). Such a concept is marked `practised_before_studied` (migration `0057`): for it an answer alone no longer counts as studied. It becomes studied with a Solid or Transfer grade from the assistant or the learner's key (`study_source = practice`; the learner's own self-grade does not count), a summary, or the learner's word; with Fragile or Partial it stays in Learn next, so the plan still offers to explain it. Turning Learn first on again refuses new questions on it until it is studied. Assistants still teach new material first by default.
+- `get_study_context` returns `learn_first`; changing it is audited (`study.settings_changed`). Downgrade drops the column (everyone back on learn first).

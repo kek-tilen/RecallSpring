@@ -9,6 +9,7 @@ import { keys } from "../queries";
 import type { ReviewRunItem, ReviewRunStart, ReviewRunView, SelfCheck } from "../types";
 import { ReviewAnswer } from "./Answer";
 import { ChoiceAnswer } from "./ReviewRun";
+import { QuestionText } from "../components/QuestionText";
 
 /**
  * Exam-day warm-up (2026-12-02): on the day of an exam, up to five short questions on what weighs most on that exam's
@@ -196,9 +197,7 @@ function Checked({ item, runId, onChecked }: { item: ReviewRunItem; runId: strin
   const correct = item.question_type === "mcq" && a.kind === "answer" && a.grade !== null ? a.grade > 0 : null;
   return (
     <div className="card stack review-answered" style={{ gap: 10 }}>
-      <p className="pre" style={{ margin: 0, fontWeight: 600 }}>
-        <MathText text={item.prompt} />
-      </p>
+      <QuestionText text={item.prompt} style={{ margin: 0, fontWeight: 600 }} />
       {a.kind === "dont_know" ? (
         <p className="tiny muted" style={{ margin: 0 }}>
           You said you don't know.

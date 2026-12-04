@@ -28,11 +28,12 @@ function StudyForm({ initial }: { initial: StudySettings }) {
   const [maintenance, setMaintenance] = useState(initial.maintenance_percent);
   const [style, setStyle] = useState(initial.style_percent);
   const [interest, setInterest] = useState(initial.interest_percent);
+  const [learnFirst, setLearnFirst] = useState(initial.learn_first);
   const save = useMutation({
     mutationFn: () =>
       request<StudySettings>("/settings/study", {
         method: "PUT",
-        json: { weekly_minutes: minutes, maintenance_percent: maintenance, style_percent: style, interest_percent: interest },
+        json: { weekly_minutes: minutes, maintenance_percent: maintenance, style_percent: style, interest_percent: interest, learn_first: learnFirst },
       }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.studySettings });
@@ -43,7 +44,8 @@ function StudyForm({ initial }: { initial: StudySettings }) {
     minutes.join() !== initial.weekly_minutes.join() ||
     maintenance !== initial.maintenance_percent ||
     style !== initial.style_percent ||
-    interest !== initial.interest_percent;
+    interest !== initial.interest_percent ||
+    learnFirst !== initial.learn_first;
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -98,6 +100,17 @@ function StudyForm({ initial }: { initial: StudySettings }) {
           aria-valuetext={interest === 0 ? "University first" : `${interest} percent`}
           onChange={(e) => setInterest(Number(e.target.value))}
         />
+      </label>
+      <label className="check-row">
+        <input type="checkbox" checked={learnFirst} onChange={(e) => setLearnFirst(e.target.checked)} />
+        <span className="stack" style={{ gap: 2 }}>
+          <strong>Learn first</strong>
+          <span className="hint">
+            {learnFirst
+              ? "Your assistant asks questions and makes simulations only on material you have studied in RecallSpring (a summary, an answer or Check first)."
+              : "Your assistant may also ask about material you have not studied yet, for example to try an exam task before the lecture is summarised. It counts as studied once you study it or answer it at Solid."}
+          </span>
+        </span>
       </label>
       {initial.focus && (
         <div className="notice small">

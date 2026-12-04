@@ -193,7 +193,7 @@ def answers_waiting(
     """Saved answers that still wait for a grade, oldest first (Grade my answers in…, 2026-11-27)."""
     if course_id is not None:
         owned(db, Course, course_id, ctx.user.id)
-    return waiting_answers(db, ctx.user, course_id)
+    return waiting_answers(db, ctx.user, course_id, with_answers=True)
 
 
 @router.post("/reviews/{concept_id}/defer", response_model=ReviewItemOut)

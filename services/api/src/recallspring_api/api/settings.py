@@ -74,6 +74,7 @@ def _study_view(db: Session, u: User) -> dict[str, Any]:
         "maintenance_percent": u.maintenance_percent,
         "style_percent": u.style_percent,
         "interest_percent": u.interest_percent,
+        "learn_first": u.learn_first,
         "focus": interests.focus_view(db, u),
     }
 

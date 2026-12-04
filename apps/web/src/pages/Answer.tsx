@@ -5,12 +5,13 @@ import { AnswerClock, watchActivity } from "../answerClock";
 import { Link, useParams, useSearchParams } from "react-router";
 import { get, newKey, request } from "../api";
 import { SelfAssessOffer, SelfCheckNote, SelfTag } from "../components/SelfAssess";
-import { MathText } from "../components/Markdown";
 import { Async, Card, ErrorNote, GradeChip, PageHead, Sheet } from "../components/ui";
 import { UNSURE_HINT, dateTime } from "../format";
 import { keys } from "../queries";
 import { useOnline, usePhone } from "../media";
 import type { AttemptDetail, ConceptRow, ReviewRunView } from "../types";
+import { QuestionText } from "../components/QuestionText";
+import { CodeHint, CodeToggle, useCodeAnswer } from "../components/CodeAnswer";
 
 /**
  * Pages an assistant links to when it cannot show RecallSpring's forms inside its chat (e.g. Codex): answer one
@@ -220,9 +221,7 @@ export function ChatSentAnswer({ questionId }: { questionId: string }) {
             <p className="tiny muted" style={{ margin: 0 }}>
               Question · Bloom {q.bloom_level}
             </p>
-            <p className="pre" style={{ margin: 0, fontWeight: 600 }}>
-              <MathText text={q.prompt} />
-            </p>
+            <QuestionText text={q.prompt} style={{ margin: 0, fontWeight: 600 }} />
             {attempt.error && <ErrorNote error={attempt.error} />}
             {a && (
               <>
@@ -341,6 +340,7 @@ function AnswerForm({ q, sessionId, onSaved, inReview }: {
   const qc = useQueryClient();
   const changing = inReview?.change;
   const [draft, setText, clearDraft] = useDraft(`rs-answer-draft:${q.id}${changing ? ":change" : ""}`, changing?.text ?? "");
+  const codeBox = useCodeAnswer(q.prompt, setText);
   // A note for the assistant (Review now, 2026-11-28): read when it grades, never graded.
   const [note, setNote, clearNote] = useDraft(`rs-answer-note:${q.id}${changing ? ":change" : ""}`, changing?.note ?? "");
   const [noteOpen, setNoteOpen] = useState(false);
@@ -423,9 +423,7 @@ function AnswerForm({ q, sessionId, onSaved, inReview }: {
         <p className="tiny muted" style={{ margin: 0 }}>
           Question · Bloom {q.bloom_level}
         </p>
-        <p className="pre" style={{ margin: 0, fontWeight: 600 }}>
-          <MathText text={q.prompt} />
-        </p>
+        <QuestionText text={q.prompt} style={{ margin: 0, fontWeight: 600 }} />
         {savedText !== null ? (
           <div className="chat-form-answer pre" aria-label="Your answer">
             {savedText || "(photos only)"}
@@ -472,9 +470,7 @@ function AnswerForm({ q, sessionId, onSaved, inReview }: {
         onPaste={photos.onPaste}
         {...photos.dropProps}
       >
-        <p id="answer-prompt" className="pre" style={{ margin: 0, fontWeight: 600 }}>
-          <MathText text={q.prompt} />
-        </p>
+        <QuestionText id="answer-prompt" text={q.prompt} style={{ margin: 0, fontWeight: 600 }} />
         {q.rubric && !inReview && (
           <p className="notice small" style={{ margin: 0 }}>
             You already answered this question once. A new answer is saved as another attempt.
@@ -496,23 +492,33 @@ function AnswerForm({ q, sessionId, onSaved, inReview }: {
             </p>
           )
         )}
-        <label className="field">
-          Your answer
+        <div className="field">
+          <span className="row answer-head">
+            <label htmlFor={`answer-box-${q.id}`}>Your answer</label>
+            <CodeToggle code={codeBox.code} onChange={codeBox.setCode} />
+          </span>
           <span className="answer-box">
             <textarea
+              id={`answer-box-${q.id}`}
               rows={8}
               maxLength={20000}
               value={draft.text}
+              className={codeBox.className}
+              spellCheck={codeBox.spellCheck}
               aria-describedby="answer-prompt"
               aria-keyshortcuts={SAVE_KEY_ARIA}
               onChange={(e) => setText(e.target.value)}
-              onKeyDown={saveKey}
+              onKeyDown={(e) => {
+                codeBox.onKeyDown(e);
+                if (!e.defaultPrevented) saveKey(e);
+              }}
               {...keyHint.boxProps}
             />
             {keyHint.hint}
           </span>
+          <CodeHint code={codeBox.code} />
           <span className="hint">The draft stays in this browser until you save it.</span>
-        </label>
+        </div>
         <AnswerPhotos photos={photos} />
         <label className="row small">
           <input type="checkbox" checked={openNotes} onChange={(e) => setOpenNotes(e.target.checked)} />I used my notes or the material

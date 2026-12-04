@@ -492,3 +492,35 @@ def test_answers_are_listed_by_their_latest_change(owner_api: Api, azure: FakeAz
     frozen.advance(hours=1)
     owner_api.post(f"/attempts/{older}/evaluate")
     assert [x["attempt_id"] for x in owner_api.get("/attempts").json()][:2] == [older, newer]
+
+
+def test_a_simulation_answered_in_recallspring_is_graded_with_the_key(
+    owner_api: Api, azure: FakeAzure, conn: Any
+) -> None:
+    """2026-12-04: the open answers of a simulation submitted on its page are graded with the key when asked; the
+    points follow the grade."""
+    _set_up(owner_api, mode="when_asked")
+    owner_api.put("/settings/study", {"learn_first": False})
+    cid = conn.post("/courses", {"title": "Markup languages"}).json()["id"]
+    concept = conn.post(f"/courses/{cid}/concepts", {"concepts": [{"term": "XSD"}]}).json()["concepts"][0]["id"]
+    item = {
+        "type": "open",
+        "prompt": 'Declare `year` as 1-5:\n\n```xml\n<xs:element name="year"/>\n```',
+        "concept_ids": [concept],
+        "expected_points": ["a restriction with min and max"],
+        "points": 4,
+    }
+    qid = conn.post("/quizzes", {"course_id": cid, "title": "XSD", "items": [item]}).json()["quiz_id"]
+    question = owner_api.post(f"/quizzes/{qid}/open", {}).json()["items"][0]["question_id"]
+    calls = len(azure.requests)
+    done = owner_api.post(
+        f"/quizzes/{qid}/submit",
+        {"client_request_id": str(uuid.uuid4()), "answers": [{"question_id": question, "text": "<xs:restriction/>"}]},
+    )
+    assert done.status_code == 200 and len(azure.requests) == calls  # "when asked": nothing sent yet
+    (row,) = owner_api.get(f"/quizzes/{qid}").json()["items"]
+    assert row["in_app"] is True and row["status"] == "saved_awaiting_evaluation" and row["earned"] is None
+    r = owner_api.post("/grading/grade", {"attempt_ids": [row["attempt_id"]]})
+    assert r.status_code == 202 and r.json()["queued"] == 1
+    (row,) = owner_api.get(f"/quizzes/{qid}").json()["items"]
+    assert row["grade"] == 3 and row["earned"] == 3.0 and row["status"] == "evaluated"

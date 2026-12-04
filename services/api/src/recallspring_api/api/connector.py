@@ -932,6 +932,7 @@ def course_context(
     )
     view["focus_time"] = focus.course_focus(db, ctx.user, course.id, clock.now())
     view["explanation_pace"] = explanation_pace.view(ctx.user, course)
+    view["learn_first"] = ctx.user.learn_first
     to_check = self_svc.unchecked(db, ctx.user, course.id)
     view["self_assessments_to_check"] = len(to_check)
     # The oldest few, so an assistant can offer to check them right away (get_answer / get_attempt, then grade).

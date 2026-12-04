@@ -2,7 +2,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { newKey, request } from "../api";
-import { MathText } from "../components/Markdown";
 import { SavedPhotos } from "../components/Photos";
 import { StudyIn } from "../components/StudyIn";
 import { Async, ErrorNote, GradeChip, PageHead } from "../components/ui";
@@ -12,6 +11,7 @@ import { GRADING_REASONS, beingGraded, canGrade, feedbackFrom } from "../grading
 import { courseTitles, keys, useCourses, useGrading } from "../queries";
 import type { ReviewRunItem, ReviewRunStart, ReviewRunView } from "../types";
 import { ReviewAnswer, SAVE_KEY, SAVE_KEY_ARIA, isSaveKey } from "./Answer";
+import { QuestionText } from "../components/QuestionText";
 
 /**
  * Review now (UI direction, 2026-11-27): the concepts of a course that are due, one saved question each, answered from
@@ -291,9 +291,7 @@ function Answered({ item, runId, onRun, onChange }: { item: ReviewRunItem; runId
   });
   return (
     <div className="card stack review-answered" style={{ gap: 10 }}>
-      <p className="pre" style={{ margin: 0, fontWeight: 600 }}>
-        <MathText text={item.prompt} />
-      </p>
+      <QuestionText text={item.prompt} style={{ margin: 0, fontWeight: 600 }} />
       {item.question_type === "mcq" && item.options ? (
         <ul className="review-choices" aria-label="Options">
           {item.options.map((o) => {
@@ -404,8 +402,8 @@ export function ChoiceAnswer({ run, item, onSaved }: { run: ReviewRunView; item:
       }}
     >
       <fieldset className="review-choice-set">
-        <legend className="pre" style={{ fontWeight: 600 }}>
-          <MathText text={item.prompt} />
+        <legend style={{ fontWeight: 600 }}>
+          <QuestionText text={item.prompt} />
         </legend>
         {options.map((o, n) => (
           <label key={o.key} className="review-choice" title={`Key ${n + 1}`}>

@@ -854,7 +854,10 @@ async def test_forms_draw_formulas_with_the_inlined_math_script() -> None:
         # ADR-014 §3: the answer clock is inlined too
         assert "/*RS_CLOCK*/" not in html and "RecallSpringClock" in html and "visibilitychange" in html
         assert "innerHTML" not in html and html.count("<script>") == html.count("</script>") == 4  # nothing broke out
-    assert "mathText(ui.prompt" in answer and "mathText(promptText, item.prompt)" in quiz
+    assert "questionText(ui.prompt" in answer and "questionText(promptText, item.prompt)" in quiz
+    # 2026-12-04: questions with Markdown and the code answer box, from the same inlined script (DOM only)
+    for html in (answer, quiz):
+        assert "renderQuestion" in html and "codeBox" in html and "codeAnswer(" in html
     assert "answer_seconds: clock ? clock.seconds(question.question_id) : null" in answer
     assert "answer.answer_seconds = clock ? clock.seconds(item.question_id) : null" in quiz
 

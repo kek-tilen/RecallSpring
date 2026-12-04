@@ -21,7 +21,7 @@
   body { margin: 0; background: var(--bg); color: var(--ink); font-size: 16px; line-height: 1.5; }
   main { padding: 16px; max-width: 720px; }
   .eyebrow { margin: 0 0 4px; color: var(--muted); font-size: 13px; letter-spacing: .02em; }
-  h1 { margin: 0 0 12px; font-size: 18px; line-height: 1.4; font-weight: 600; white-space: pre-wrap; }
+  h1, .prompt { margin: 0 0 12px; font-size: 18px; line-height: 1.4; font-weight: 600; white-space: pre-wrap; }
   label { display: block; font-weight: 600; margin: 12px 0 6px; }
   textarea { width: 100%; min-height: 160px; resize: vertical; padding: 10px 12px; font: inherit; color: var(--ink);
     background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-control); }
@@ -46,12 +46,26 @@
   math { font-size: 1.05em; }
   .math-raw { font-family: ui-monospace, Consolas, monospace; font-size: .92em; }
   .m-bold { font-weight: 700; }
+  /* 2026-12-04: questions with Markdown (code, lists, tables) and the code answer box */
+  .q-md { display: block; white-space: normal; }
+  .q-md p, .q-md ul, .q-md ol, .q-md pre, .q-md blockquote, .q-md .table-wrap { margin: 6px 0; }
+  .q-md ul, .q-md ol { padding-left: 1.4em; font-weight: 400; }
+  .q-md code { font-family: ui-monospace, Consolas, monospace; font-size: .9em; background: var(--surface);
+    border-radius: 4px; padding: 1px 4px; }
+  .q-md .md-code { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
+    overflow-x: auto; white-space: pre; font: 400 13px/1.45 ui-monospace, Consolas, monospace; }
+  .q-md .md-code code { background: none; padding: 0; font-size: inherit; }
+  .q-md .table-wrap { overflow-x: auto; }
+  .q-md table { border-collapse: collapse; font-size: 14px; font-weight: 400; }
+  .q-md th, .q-md td { border: 1px solid var(--border); padding: 4px 8px; text-align: left; }
+  textarea.code-answer { font-family: ui-monospace, Consolas, monospace; font-size: 14px; line-height: 1.45;
+    tab-size: 2; white-space: pre; overflow-x: auto; }
 </style>
 </head>
 <body>
 <main>
   <p class="eyebrow" id="eyebrow">RecallSpring</p>
-  <h1 id="prompt">Loading the question…</h1>
+  <div id="prompt" class="prompt" role="heading" aria-level="1">Loading the question…</div>
   <label for="answer">Your answer</label>
   <textarea id="answer" aria-describedby="hint" disabled></textarea>
   <p class="hint" id="hint">Answer from memory in your own words. Your exact text is saved in RecallSpring before your assistant sees it.</p>
@@ -77,6 +91,20 @@ function mathText(target, text) {
   if (window.RecallSpringMath) window.RecallSpringMath.render(target, text);
   else target.textContent = text;
 }
+// 2026-12-04: a question with Markdown (a code block, a list, a table) drawn the same safe way, and a code answer
+// box (Tab indents, Esc then Tab leaves) when the question has a code block.
+function questionText(target, text) {
+  const m = window.RecallSpringMath;
+  if (m && m.renderQuestion) m.renderQuestion(target, text);
+  else mathText(target, text);
+}
+function codeAnswer(box, prompt) {
+  const m = window.RecallSpringMath;
+  if (!m || !m.hasCode || !m.hasCode(prompt)) return false;
+  m.codeBox(box);
+  return true;
+}
+const CODE_HINT = "Code: Tab indents, Shift+Tab takes it back, Esc then Tab leaves the box.";
 </script>
 <script>
 (() => {
@@ -125,7 +153,13 @@ function mathText(target, text) {
     if (!q || !q.question_id) return;
     question = q;
     sessionId = q.session_id || null;
-    mathText(ui.prompt, q.prompt || "Question");
+    questionText(ui.prompt, q.prompt || "Question");
+    if (!ui.answer.classList.contains("code-answer") && codeAnswer(ui.answer, q.prompt || "")) {
+      ui.codeHint = ui.codeHint || document.createElement("p");
+      ui.codeHint.className = "hint";
+      ui.codeHint.textContent = CODE_HINT;
+      $("hint").after(ui.codeHint);
+    }
     ui.eyebrow.textContent = "RecallSpring · Bloom level " + (q.bloom_level || "?");
     if (q.already_answered) {
       saved = true;

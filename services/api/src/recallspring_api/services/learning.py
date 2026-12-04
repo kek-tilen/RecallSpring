@@ -26,9 +26,11 @@ NOT_STUDIED_MESSAGE = (
 
 
 def effective_status(concept: Concept, has_evidence: bool) -> str:
+    """Any practice evidence counts as studied, except for a concept asked about before it was studied (Learn first
+    off, 2026-12-04): that one waits for a Solid grade, a summary or the learner's word."""
     if concept.study_status != "not_studied":
         return concept.study_status
-    return "studied" if has_evidence else "not_studied"
+    return "studied" if has_evidence and not concept.practised_before_studied else "not_studied"
 
 
 def unstudied(db: Session, user_id: uuid.UUID, concept_ids: list[uuid.UUID]) -> list[Concept]:
@@ -46,11 +48,18 @@ def unstudied(db: Session, user_id: uuid.UUID, concept_ids: list[uuid.UUID]) -> 
             Concept.id.in_(concept_ids), Concept.user_id == user_id, Concept.study_status == "not_studied"
         )
     )
-    return [c for c in concepts if c.id not in practised]
+    return [c for c in concepts if c.id not in practised or c.practised_before_studied]
 
 
 def require_studied(db: Session, user_id: uuid.UUID, concept_ids: list[uuid.UUID]) -> None:
+    """Refuses practice on concepts not studied yet, unless the learner turned Learn first off (2026-12-04): then
+    the questions are allowed and the concepts stay not_studied until they are studied."""
     missing = unstudied(db, user_id, list(dict.fromkeys(concept_ids)))
+    user = db.get(User, user_id)
+    if user is not None and not user.learn_first:
+        for c in missing:
+            c.practised_before_studied = True
+        return
     if missing:
         raise ApiError(
             409,
@@ -58,6 +67,30 @@ def require_studied(db: Session, user_id: uuid.UUID, concept_ids: list[uuid.UUID
             NOT_STUDIED_MESSAGE,
             {"concepts": [{"id": str(c.id), "term": c.term} for c in missing]},
         )
+
+
+SOLID = 3
+
+
+def studied_by_grade(
+    db: Session, user: User, concept_ids: list[uuid.UUID], grade: int | None, request_id: str | None
+) -> None:
+    """A concept asked about before it was studied (Learn first off) becomes studied with a Solid or Transfer grade
+    on it (2026-12-04); lower grades leave it to be learned, so the plan still offers to explain it."""
+    if grade is None or grade < SOLID or not concept_ids:
+        return
+    early = list(
+        db.scalars(
+            select(Concept).where(
+                Concept.id.in_(concept_ids),
+                Concept.user_id == user.id,
+                Concept.study_status == "not_studied",
+                Concept.practised_before_studied.is_(True),
+            )
+        )
+    )
+    if early:
+        mark(db, user, early, "studied", "practice", request_id)
 
 
 def mark(

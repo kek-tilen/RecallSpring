@@ -187,6 +187,40 @@ describe("Results (2026-11-27)", () => {
     expect(within(detail).queryByRole("link", { name: "Open answers" })).toBeNull();
   });
 
+  it("shows a simulation's questions in full before Answer it, without starting it (2026-12-04)", async () => {
+    const calls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const path = new URL(typeof input === "string" ? input : (input as Request).url, "http://localhost").pathname.replace("/api/v1", "");
+      calls.push(`${init?.method ?? "GET"} ${path}`);
+      if (path === "/results/simulations")
+        return json({ items: [quiz("o1", { status: "open", submitted_at: null, earned_points: null, title: "XSD practice" })], matches: {}, total: 1, offset: 0, limit: 10 });
+      if (path === "/quizzes/o1")
+        return json({
+          quiz_id: "o1",
+          course_id: "k1",
+          title: "XSD practice",
+          status: "open",
+          comparison: null,
+          items: [
+            { position: 1, question_id: "q1", type: "open", prompt: "Fix this declaration:\n\n```xml\n<xs:element name=\"year\"/>\n```", options: null, points: 3 },
+            { position: 2, question_id: "q2", type: "mcq", prompt: "Which is a simple type?", options: [{ key: "A", text: "xs:string" }, { key: "B", text: "xs:sequence" }], points: 1 },
+          ],
+        });
+      return json([]);
+    });
+    show("/simulations");
+    const detail = await screen.findByRole("region", { name: "XSD practice" });
+    const toggle = await within(detail).findByRole("button", { name: "Show the 2 questions" });
+    expect(within(detail).queryByText("Which is a simple type?")).toBeNull();
+    fireEvent.click(toggle);
+    expect(within(detail).getByLabelText("xml code").textContent).toBe('<xs:element name="year"/>');
+    expect(within(detail).getByText("Which is a simple type?")).toBeTruthy();
+    expect(within(detail).getByText("A) xs:string")).toBeTruthy();
+    expect(within(detail).getByText("open · 3 pts")).toBeTruthy();
+    expect(within(detail).getByText("Reading the questions does not start the clock.")).toBeTruthy();
+    expect(calls.some((c) => c.startsWith("POST"))).toBe(false); // the form (and its clock) was never opened
+  });
+
   it("lists every answer with its concept, feedback and grade, filtered by course and grade", async () => {
     serve();
     show("/simulations?view=answers");

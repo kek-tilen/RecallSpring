@@ -105,6 +105,13 @@ def add_assessment(
         created_at=clock.now(),
     )
     db.add(row)
+    if evaluator_kind != "self":  # a concept asked about before it was studied: Solid makes it studied (2026-12-04)
+        from .learning import studied_by_grade
+        from .reviews import concept_ids_for_question
+
+        user = db.get(User, user_id)
+        if user is not None:
+            studied_by_grade(db, user, concept_ids_for_question(db, attempt.question_id), data["grade"], None)
     return row
 
 

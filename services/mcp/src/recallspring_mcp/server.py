@@ -105,7 +105,9 @@ Start of every study session in a course:
    material: say plainly what is correct, what is wrong and what is missing, with page citations (feedback, not a
    grade; never rewrite their note). Then 2-3 short check questions (Bloom 1-2, create_questions +
    open_answer_form). If the learner says they already know a topic (e.g. from lectures), ask and use
-   mark_concepts_known. RecallSpring refuses practice on unstudied concepts.
+   mark_concepts_known. RecallSpring refuses practice on unstudied concepts, unless get_study_context's
+   learn_first is false (the learner's choice in Settings): then you may also ask about concepts not studied yet
+   when the learner wants to practise early (they stay not studied); still teach new material first by default.
    PACE: get_study_context's explanation_pace sets the size of each part (step by step, balanced, larger chunks,
    or auto: you adapt; its how says what that means). Every pace explains completely and concretely; only the size
    changes. When the learner asks for another pace in the conversation, follow it for this conversation and offer
@@ -907,7 +909,12 @@ async def get_answer(question_id: str) -> str | list[str | Image]:
 class QuestionDraft(BaseModel):
     concept_ids: list[str] = Field(min_length=1, max_length=10, description="Concept IDs from get_course_outline")
     bloom_level: int = Field(ge=1, le=6, description="3 Apply, 4 Analyze, 5 Evaluate by default")
-    prompt: str = Field(min_length=1, max_length=4000, description="The question; no hints or answers")
+    prompt: str = Field(
+        min_length=1,
+        max_length=4000,
+        description="The question; no hints or answers. Markdown: code in a fenced block with its language "
+        "(```xml), `inline code`, lists, tables, **bold**; no HTML or images. A code block gives a code answer box.",
+    )
     expected_points: list[str] = Field(
         min_length=1,
         max_length=12,
@@ -1565,7 +1572,10 @@ class OptionDraft(BaseModel):
 
 class QuizItemDraft(BaseModel):
     type: Literal["mcq", "open"]
-    prompt: str
+    prompt: str = Field(
+        description="The question. Markdown: code in a fenced block with its language (```xml), `inline code`, "
+        "lists, tables, **bold**; no HTML or images. A code block gives a code answer box."
+    )
     concept_ids: list[str] = Field(min_length=1)
     bloom_level: int = Field(default=3, ge=1, le=6)
     points: int = Field(default=1, ge=1, le=20)

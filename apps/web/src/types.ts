@@ -561,6 +561,11 @@ export interface QuizItemView {
   correct_option?: string | null;
   expected_points?: string[];
   source_refs?: string[];
+  /** Grading with the learner's key (2026-12-04): the saved answer, its status, gradable in the app, the last failure. */
+  attempt_id?: string | null;
+  status?: string | null;
+  in_app?: boolean;
+  evaluation_error?: string | null;
 }
 
 export interface TimelineTarget extends Target {
@@ -1151,6 +1156,9 @@ export interface WaitingAnswer {
   in_app?: boolean;
   status?: string;
   evaluation_error?: string | null;
+  /** The learner's answer as sent (the web list only, first 2000 characters; 2026-12-04). */
+  answer?: string;
+  selected_option?: string | null;
 }
 
 /** Grading in the app with the learner's own key (Settings › Assistants, 2026-11-29). The key is never sent. */
@@ -1303,6 +1311,8 @@ export interface StudySettings {
   style_percent: number;
   /** Share of each day kept for interests; 0 = university first. */
   interest_percent: number;
+  /** Practice only on studied concepts (default on); off = assistants may ask about anything in the material. */
+  learn_first: boolean;
   focus: { course_id: string; course_title: string; kind: CourseKind; until: string } | null;
 }
 

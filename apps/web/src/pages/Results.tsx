@@ -10,7 +10,8 @@ import { isNewGrade, markGradeSeen } from "../grading";
 import { useAllAttempts } from "../components/JustGraded";
 import { courseTitles, useCourses, useQuiz } from "../queries";
 import { markParts, searchTerms } from "../search";
-import type { AnswerPage, AttemptRow, CourseColor, QuizComparison, QuizSummary, SimulationPage } from "../types";
+import type { AnswerPage, AttemptRow, CourseColor, QuizComparison, QuizItemView, QuizSummary, SimulationPage } from "../types";
+import { QuestionText } from "../components/QuestionText";
 import { AnswerDetail } from "./Course";
 
 // Results (UI direction, 2026-11-27): "How did I answer?" Two views: simulations with their versions side by side,
@@ -434,7 +435,13 @@ function FamilyDetail({ f, terms = [] }: { f: Family; terms?: string[] }) {
             ) : (
               <p className="muted small results-detail-note">{versionNote(f, quiz.comparison ?? null)}</p>
             )}
-            {quiz.comparison ? <Versions c={quiz.comparison} terms={terms} /> : <OneVersion items={quiz.items} terms={terms} />}
+            {quiz.comparison ? (
+              <Versions c={quiz.comparison} terms={terms} />
+            ) : last.status === "open" ? (
+              <QuestionPreview items={quiz.items} />
+            ) : (
+              <OneVersion items={quiz.items} terms={terms} />
+            )}
             {last.status !== "open" && (
               <div className="results-actions">
                 {last.status === "submitted" && last.mode === "practice" && <RetakeMissed f={f} c={quiz.comparison ?? null} />}
@@ -529,6 +536,51 @@ function Versions({ c, terms }: { c: QuizComparison; terms: string[] }) {
         ))}
       </tbody>
     </table>
+  );
+}
+
+/**
+ * A simulation not submitted yet: its questions in full, read only, before Answer it (2026-12-04). Only the
+ * questions, their type and points: no answers or expected points. Reading them does not start the clock (only
+ * opening the form does).
+ */
+function QuestionPreview({ items }: { items: QuizItemView[] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="results-preview">
+      <button type="button" className="linklike small" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        {open ? "Hide the questions" : `Show the ${plural(items.length, "question")}`}
+      </button>
+      {open && (
+        <>
+          <ol className="results-preview-list">
+            {items.map((i) => (
+              <li key={i.question_id}>
+                <span className="results-preview-n">{i.position}.</span>
+                <div className="results-preview-q">
+                  <QuestionText text={i.prompt} />
+                  {i.type === "mcq" && i.options && (
+                    <ul className="results-preview-options">
+                      {i.options.map((o) => (
+                        <li key={o.key}>
+                          {o.key}) {o.text}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+                <span className="chip small">
+                  {i.type === "mcq" ? "choice" : "open"} · {plural(i.points, "pt")}
+                </span>
+              </li>
+            ))}
+          </ol>
+          <p className="tiny muted" style={{ margin: 0 }}>
+            Reading the questions does not start the clock.
+          </p>
+        </>
+      )}
+    </div>
   );
 }
 

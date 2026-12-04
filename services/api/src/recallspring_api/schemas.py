@@ -1204,6 +1204,7 @@ class StudySettingsIn(BaseModel):
     maintenance_percent: int | None = Field(default=None, ge=0, le=50)
     style_percent: int | None = Field(default=None, ge=0, le=100)
     interest_percent: int | None = Field(default=None, ge=0, le=50)
+    learn_first: bool | None = None
 
 
 # ---------------------------------------------------------------- exam simulations (quizzes)

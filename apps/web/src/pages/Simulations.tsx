@@ -11,6 +11,7 @@ import { Async, Card, Empty, ErrorNote, GradeChip, HeadLoading, PageHead } from 
 import { ATTEMPT_KIND, GRADE_LABEL, dateLabel, dateTime, gradeLabel, gradedBy, plural } from "../format";
 import { courseTitles, keys, useCourses, useQuiz } from "../queries";
 import type { QuizComparison, QuizItemView, QuizSummary, QuizView } from "../types";
+import { QuestionText, richQuestion } from "../components/QuestionText";
 
 /** A retake answers seen questions; the first version stays the benchmark (2026-11-26). */
 export function VersionChips({ q }: { q: { version?: number; same_day_practice?: boolean } }) {
@@ -209,7 +210,7 @@ function Item({
     <li className="stack" style={{ gap: 10 }}>
       <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
         <strong id={titleId} tabIndex={titleId ? -1 : undefined}>
-          {item.position}. <MathText text={item.prompt} />
+          {richQuestion(item.prompt) ? <><span className="sr-only">Question </span>{item.position}.</> : <>{item.position}. <MathText text={item.prompt} /></>}
         </strong>
         {mark ? (
           <span className="row nowrap" style={{ gap: 8 }}>
@@ -225,6 +226,7 @@ function Item({
           </span>
         )}
       </div>
+      {richQuestion(item.prompt) && <QuestionText text={item.prompt} className="quiz-q-text" />}
       {item.type === "mcq" && item.options && (
         <ul className="options">
           {item.options.map((o) => {
