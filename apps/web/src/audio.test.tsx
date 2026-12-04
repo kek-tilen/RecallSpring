@@ -181,7 +181,7 @@ describe("Audio as material (2026-12-01)", () => {
   it("explains how to add a transcript and links one from the course", async () => {
     const { writes } = serve(null);
     show();
-    expect(await screen.findByText(/Choose the subtitles or text file of this recording/)).toBeTruthy();
+    expect(await screen.findByText(/Transcribe it here, or choose its subtitles or text file above/)).toBeTruthy();
     const select = await screen.findByRole("combobox", { name: "Transcript file" });
     await waitFor(() => expect(select.querySelectorAll("option").length).toBe(2));
     fireEvent.change(select, { target: { value: "t1" } });

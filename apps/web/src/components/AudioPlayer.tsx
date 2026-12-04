@@ -37,6 +37,7 @@ import {
   type Track,
 } from "./AudioEngine";
 import { Card, ErrorNote } from "./ui";
+import { Transcribe } from "./Transcription";
 
 export { nextSpeed } from "./AudioEngine";
 
@@ -1226,11 +1227,14 @@ function TranscriptCard({
     <Card id="audio-transcript" title="Transcript" action={picker}>
       {link.error && <ErrorNote error={link.error} />}
       {!s.transcript_source_id ? (
-        <p className="small muted">
-          {candidates.length > 0
-            ? "Choose the subtitles or text file of this recording. Your assistant can then read it and cite it by time."
-            : "No transcript yet. Add the recording's subtitles (.vtt, .srt) or a text transcript (.txt) to this course, then choose it here. RecallSpring does not transcribe audio."}
-        </p>
+        <div className="stack">
+          <p className="small muted" style={{ margin: 0 }}>
+            {candidates.length > 0
+              ? "No transcript yet. Transcribe it here, or choose its subtitles or text file above. Your assistant can then read it and cite it by time."
+              : "No transcript yet. With one you can follow the text, jump to a line, get chapters and ask your assistant about what was said. Transcribe it here, or add its subtitles (.vtt, .srt) or a text transcript (.txt) to this course and choose it above."}
+          </p>
+          <Transcribe s={s} />
+        </div>
       ) : transcript.isLoading ? (
         <p className="small muted">Loading the transcript…</p>
       ) : transcript.error ? (

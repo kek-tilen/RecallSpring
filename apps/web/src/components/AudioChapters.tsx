@@ -425,8 +425,8 @@ export function CheckWhatStuck({
             Check what stuck (3 questions)
           </button>
           <p className="tiny muted">
-            Your assistant cannot listen. Link a transcript (subtitles or
-            text) to check what stuck.
+            Your assistant cannot listen. Transcribe the recording or link a
+            transcript (subtitles or text) to check what stuck.
           </p>
         </>
       ) : (

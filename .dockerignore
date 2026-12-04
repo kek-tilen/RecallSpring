@@ -1,5 +1,5 @@
-# Only what infra/docker/Dockerfile needs goes into the build: never local data, settings files, virtual
-# environments or Git history.
+# Only what infra/docker/Dockerfile and transcriber.Dockerfile need go into a build: never local data, settings
+# files, virtual environments or Git history.
 *
 !LICENSE
 !apps/web/package.json
@@ -20,6 +20,8 @@
 !services/mcp/requirements.lock
 !packages/contracts/schemas
 !infra/docker/linux_lock.py
+!services/transcriber/src
+!services/transcriber/requirements.lock
 **/__pycache__
 **/*.egg-info
 **/.env

@@ -247,7 +247,7 @@ export function parseNoteLabel(note: string): string {
     case "image":
       return "Photo: no text is extracted. Your assistant can look at it on request.";
     case "audio":
-      return "Audio: nothing is transcribed. Your assistant reads the transcript you link to it.";
+      return "Audio: your assistant reads its transcript: one you link, or one RecallSpring makes when you transcribe it.";
     case "decoded_as":
       return "Read as Windows-1250 (Central European) text because the file is not UTF-8. If letters look wrong, save it as UTF-8 and upload it again.";
     case "includes_not_resolved": {

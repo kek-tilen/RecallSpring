@@ -12,6 +12,7 @@ import { AssistantsPanel } from "../components/Assistants";
 import { GradingInApp } from "../components/GradingInApp";
 import { ExplanationPaceDefault } from "../components/ExplanationPace";
 import { ServiceStatus } from "../components/ServiceStatus";
+import { TranscriberSettings } from "../components/Transcription";
 import { GettingItBack, RecentlyDeletedRow } from "../components/DataRows";
 import { CloudCopyRow } from "../components/CloudCopy";
 import { DriveRow } from "../components/DriveRow";
@@ -894,6 +895,7 @@ const CARD_SECTION: Record<string, SectionId> = {
   profile: "account",
   "sign-in": "account",
   service: "account",
+  transcription: "account",
 };
 
 function sectionOf(hash: string): SectionId {
@@ -1040,6 +1042,7 @@ export function SettingsPage() {
                   <ServiceStatus />
                 </Card>
               </div>
+              <TranscriberSettings />
             </Section>
           )}
         </div>

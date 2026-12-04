@@ -164,6 +164,11 @@ you are sure.
 - The image runs in production mode (no API docs page; the first account needs the setup link) and makes no model
   calls of its own: tutoring happens in your assistant (Claude, Codex, ...), as in every RecallSpring install.
 
+## Transcription
+
+Recordings can be transcribed on transcriber nodes you run yourself (faster-whisper, no outside service): see
+[transcription.md](transcription.md). The full image has the ffmpeg the server needs to cut recordings.
+
 ## Assistants
 
 The connector for Codex and Antigravity listens at `http://127.0.0.1:4319/mcp` (or your `--mcp-port`); Settings >

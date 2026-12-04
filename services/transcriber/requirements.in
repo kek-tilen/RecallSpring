@@ -1,4 +1,6 @@
 # Runtime dependencies. Compile with:
 #   pip-compile --generate-hashes --allow-unsafe --strip-extras -o requirements.lock requirements.in
 faster-whisper
+# PyAV 19 dropped the metadata_errors argument faster-whisper 1.2 passes when it decodes audio (2026-12-04).
+av<19
 httpx
