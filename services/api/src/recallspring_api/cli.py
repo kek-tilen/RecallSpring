@@ -18,7 +18,8 @@ recallspring shadow-report [--username <name>] [--save]
                                                  --save writes it under local-data/reports)
 recallspring setup-link [--url <address>] [--hours 24]
                                                  (a one-time link for the first account, e.g. in Docker)
-recallspring upgrade-db [--no-backup]            (backs up a database that holds data, then updates its structure)
+recallspring upgrade-db [--no-backup]            (backs up a database that holds data, then updates its structure;
+                                                 replays review states of an older scheduler policy)
 """
 
 from __future__ import annotations
@@ -265,10 +266,10 @@ def backup_restore(
     return 0
 
 
-def recompute_reviews() -> int:
-    """Replay every review state with the current scheduler policy, e.g. once after a new policy version (ADR-014:
-    the exam layer of rs-interval-v3 applies to concepts practised before it). Review states are a derived cache:
-    the evidence is not touched, and the same evidence always gives the same schedule. Audited per account."""
+def replay_reviews(only_older: bool, trigger: str) -> tuple[int, int, int]:
+    """Replay review states with the current scheduler policy: every state, or with ``only_older`` only those stored
+    by an older policy version (after an update). Review states are a derived cache: the evidence is not touched, and
+    the same evidence always gives the same schedule. Audited per account. Returns (replayed, changed, removed)."""
     from .learning.scheduler import POLICY_VERSION
     from .models import ReviewState
     from .services.reviews import recompute
@@ -277,14 +278,15 @@ def recompute_reviews() -> int:
     total = changed = removed = 0
     with new_session() as db:
         for user in db.scalars(select(User).order_by(User.created_at)).all():
-            before = {
-                r.concept_id: (r.due_at, r.due_reason.get("code"))
-                for r in db.scalars(select(ReviewState).where(ReviewState.user_id == user.id))
-            }
+            query = select(ReviewState).where(ReviewState.user_id == user.id)
+            if only_older:
+                query = query.where(ReviewState.policy_version != POLICY_VERSION)
+            before = {r.concept_id: (r.due_at, r.due_reason.get("code"), r.policy_version) for r in db.scalars(query)}
             if not before:
                 continue
+            older = sorted({v[2] for v in before.values() if v[2] != POLICY_VERSION})
             after = recompute(db, user, sorted(before, key=str), now)
-            moved = sum(1 for cid, s in after.items() if s is not None and (s.due_at, s.reason.code) != before[cid])
+            moved = sum(1 for cid, s in after.items() if s is not None and (s.due_at, s.reason.code) != before[cid][:2])
             gone = sum(1 for s in after.values() if s is None)
             audit(
                 db,
@@ -292,19 +294,50 @@ def recompute_reviews() -> int:
                 action="reviews.recomputed",
                 target_type="user",
                 target_id=user.id,
-                details={"policy_version": POLICY_VERSION, "states": len(before), "changed": moved, "removed": gone},
+                details={
+                    "policy_version": POLICY_VERSION,
+                    "from_versions": older,
+                    "trigger": trigger,
+                    "states": len(before),
+                    "changed": moved,
+                    "removed": gone,
+                },
             )
             total += len(before)
             changed += moved
             removed += gone
         db.commit()
+    return total, changed, removed
+
+
+def recompute_reviews() -> int:
+    """Replay every review state with the current scheduler policy (ADR-014: e.g. the exam layer of rs-interval-v3
+    applies to concepts practised before it). ``upgrade-db`` does this on its own for states of an older policy."""
+    from .learning.scheduler import POLICY_VERSION
+
+    total, changed, removed = replay_reviews(only_older=False, trigger="command")
     print(f"Replayed {total} review state(s) with {POLICY_VERSION}; {changed} got a new date or reason.")
+    _say_removed(removed)
+    return 0
+
+
+def _say_removed(removed: int) -> None:
     if removed:
         print(
             f"{removed} had no evidence left under the current rules (e.g. only Check first answers, which never "
             "schedule reviews) and were removed; their answers and grades are kept."
         )
-    return 0
+
+
+def replay_older_reviews() -> None:
+    """After an update (2026-12-05): review states stored by an older scheduler policy are replayed with the current
+    one, so a new policy applies without a manual recompute-reviews. Nothing happens when every state is current."""
+    from .learning.scheduler import POLICY_VERSION
+
+    total, changed, removed = replay_reviews(only_older=True, trigger="update")
+    if total:
+        print(f"Review schedule updated to {POLICY_VERSION}: {total} state(s) replayed, {changed} got a new date.")
+        _say_removed(removed)
 
 
 def reports_dir() -> Path:
@@ -395,6 +428,7 @@ def upgrade_db(no_backup: bool, ini: Path | None = None) -> int:
         current = MigrationContext.configure(conn).get_current_revision()
     if current == head:
         print(f"Database structure is up to date ({head}).")
+        replay_older_reviews()
         return 0
     if current is not None and not no_backup:
         print(f"Your data is backed up before the database changes ({current} -> {head}).")
@@ -403,6 +437,7 @@ def upgrade_db(no_backup: bool, ini: Path | None = None) -> int:
             return 1
     command.upgrade(config, "head")
     print(f"Database structure updated to {head}.")
+    replay_older_reviews()
     return 0
 
 

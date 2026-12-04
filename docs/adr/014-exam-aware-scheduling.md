@@ -348,6 +348,11 @@ to four days away (all at risk) got nothing, and reviews of that kolokvij had fa
 
 `recallspring recompute-reviews` applies v4 to existing review states once after the update.
 
+Since 2026-12-05 an update does this on its own: `recallspring upgrade-db` (the migrate step of every update, also
+when the database structure is already current) replays the review states stored by an older policy version with the
+current one, audited per account (`reviews.recomputed`, trigger `update`). States of the current policy are not
+touched. `recallspring recompute-reviews` still replays every state on demand.
+
 ## Key sources
 
 - FSRS: [The Algorithm](https://github.com/open-spaced-repetition/awesome-fsrs/wiki/The-Algorithm),

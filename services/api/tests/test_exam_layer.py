@@ -484,3 +484,32 @@ def test_recompute_reviews_replays_states_of_an_older_policy(
         assert event.details["policy_version"] == "rs-interval-v4"
         assert (event.details["changed"], event.details["removed"]) == (1, 1)
         assert db.get(ReviewState, (row.user_id, uuid.UUID(other["id"]))) is None
+
+
+def test_an_update_replays_only_states_of_an_older_policy(
+    owner_api: Api, conn: ConnectorApi, frozen: FrozenClock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """upgrade-db (every update) replays review states stored by an older policy on its own (2026-12-05); states of
+    the current policy are left as they are, and nothing is printed or audited when every state is current."""
+    ids = owner_api.course_with_question()
+    conn.post("/concepts/known", {"concept_ids": [ids["concept_id"]], "reason": "Covered in lectures."})
+    _solid(owner_api, conn, ids["question_id"])
+    cli.replay_older_reviews()
+    assert capsys.readouterr().out == ""
+    with new_session() as db:
+        assert db.scalars(select(AuditEvent).where(AuditEvent.action == "reviews.recomputed")).first() is None
+        row = db.scalars(select(ReviewState).where(ReviewState.concept_id == uuid.UUID(ids["concept_id"]))).one()
+        right = (row.due_at, row.due_reason["code"])
+        row.due_at = row.due_at + timedelta(days=40)
+        row.due_reason = {"code": "promoted", "message": "Old.", "policy_version": "rs-interval-v3"}
+        row.policy_version = "rs-interval-v3"
+        db.commit()
+
+    cli.replay_older_reviews()
+    out = capsys.readouterr().out
+    assert "Review schedule updated to rs-interval-v4: 1 state(s) replayed, 1 got a new date." in out
+    with new_session() as db:
+        row = db.scalars(select(ReviewState).where(ReviewState.concept_id == uuid.UUID(ids["concept_id"]))).one()
+        assert (row.due_at, row.due_reason["code"], row.policy_version) == (*right, "rs-interval-v4")
+        event = db.scalars(select(AuditEvent).where(AuditEvent.action == "reviews.recomputed")).one()
+        assert event.details["trigger"] == "update" and event.details["from_versions"] == ["rs-interval-v3"]
