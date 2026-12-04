@@ -32,6 +32,7 @@ from .api import (
     settings,
     sources,
     study,
+    transcription,
 )
 from .config import get_settings
 from .security import LoginRateLimiter
@@ -76,6 +77,7 @@ def create_app() -> FastAPI:
         focus,
         facts,
         learning,
+        transcription,
         connector,
     )
     for module in modules:

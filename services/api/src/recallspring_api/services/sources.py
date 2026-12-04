@@ -261,7 +261,7 @@ def create_source(
     kind: str,
     mime: str,
     origin: str,
-    request_id: str,
+    request_id: str | None,
     category: str = "material",
     folder_id: uuid.UUID | None = None,
 ) -> Source:

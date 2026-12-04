@@ -683,7 +683,8 @@ class Source(Base):
             "duration_seconds IS NULL OR (duration_seconds > 0 AND duration_seconds <= 86400)", name="duration"
         ),
         CheckConstraint("transcript_source_id IS NULL OR transcript_source_id <> id", name="not_own_transcript"),
-        CheckConstraint("origin IN ('upload','paste','import','web')", name="origin"),
+        # 'transcribed' (migration 0059): a transcript made by the server's own transcriber.
+        CheckConstraint("origin IN ('upload','paste','import','web','transcribed')", name="origin"),
         CheckConstraint("category IN ('material','notes','exercises','past_paper','chat','other')", name="category"),
         CheckConstraint(
             "parse_state IN ('pending','processing','ready','needs_attention','failed')", name="parse_state"
@@ -1652,4 +1653,92 @@ class FactAnswer(Base):
         CheckConstraint("result IS NULL OR result IN ('right','wrong','close')", name="result"),
         CheckConstraint("decision IS NULL OR decision IN ('right','wrong')", name="decision"),
         CheckConstraint("answer_seconds IS NULL OR answer_seconds BETWEEN 1 AND 3600", name="answer_seconds"),
+    )
+
+
+class TranscriberNode(Base):
+    """A machine of the server's owner that transcribes pieces of recordings (2026-12-04): it asks for work over
+    HTTPS with its own token. Only the token's hash is stored; a removed node's token stops working at once."""
+
+    __tablename__ = "transcriber_nodes"
+
+    id: Mapped[uuid.UUID] = _pk()
+    name: Mapped[str] = mapped_column(String(60), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    token_hint: Mapped[str] = mapped_column(String(12), nullable=False)
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
+    model: Mapped[str | None] = mapped_column(String(60))
+    device: Mapped[str | None] = mapped_column(String(20))
+    # Seconds of audio per second of work, as the node last reported (e.g. 18 = 18x real time).
+    speed: Mapped[float | None] = mapped_column(Float)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = _created()
+    updated_at: Mapped[datetime] = _updated()
+
+
+class Transcription(Base):
+    """A recording transcribed by the server's own transcriber (2026-12-04): cut into pieces at silence by the worker,
+    the pieces transcribed by nodes, the text joined into a linked timed transcript (a new .vtt source)."""
+
+    __tablename__ = "transcriptions"
+
+    id: Mapped[uuid.UUID] = _pk()
+    user_id: Mapped[uuid.UUID] = _owner()
+    source_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sources.id"), nullable=False, index=True)
+    transcript_source_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("sources.id"))
+    language: Mapped[str | None] = mapped_column(String(12))  # None = detect
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="preparing", default="preparing")
+    seconds: Mapped[float | None] = mapped_column(Float)
+    error: Mapped[str | None] = mapped_column(String(60))
+    models: Mapped[list[Any]] = _json_list()
+    created_at: Mapped[datetime] = _created()
+    updated_at: Mapped[datetime] = _updated()
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        CheckConstraint("status IN ('preparing','queued','running','done','stopped','failed')", name="status"),
+        Index(
+            "uq_transcriptions_open_source",
+            "source_id",
+            unique=True,
+            postgresql_where=text("status IN ('preparing','queued','running')"),
+        ),
+    )
+
+
+class TranscriptionPiece(Base):
+    """A few minutes of a recording, cut at silence with a little overlap. ``start``/``end`` is the audio the node
+    gets; the text from ``keep_from`` to ``keep_to`` is kept when the pieces are joined (the overlap counted once).
+    ``day`` is the day it counts against the daily limits (later days wait for their turn by themselves)."""
+
+    __tablename__ = "transcription_pieces"
+
+    id: Mapped[uuid.UUID] = _pk()
+    transcription_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("transcriptions.id"), nullable=False, index=True)
+    user_id: Mapped[uuid.UUID] = _owner()
+    seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    start: Mapped[float] = mapped_column(Float, nullable=False)
+    end: Mapped[float] = mapped_column(Float, nullable=False)
+    keep_from: Mapped[float] = mapped_column(Float, nullable=False)
+    keep_to: Mapped[float] = mapped_column(Float, nullable=False)
+    day: Mapped[date] = mapped_column(Date, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="queued", default="queued")
+    storage_key: Mapped[str | None] = mapped_column(String(200))
+    node_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("transcriber_nodes.id"))
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    tries: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0", default=0)
+    last_error: Mapped[str | None] = mapped_column(String(60))
+    segments: Mapped[list[Any]] = _json_list()
+    language: Mapped[str | None] = mapped_column(String(12))
+    model: Mapped[str | None] = mapped_column(String(60))
+    created_at: Mapped[datetime] = _created()
+    updated_at: Mapped[datetime] = _updated()
+    done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        CheckConstraint("status IN ('queued','leased','done','failed','dropped')", name="status"),
+        CheckConstraint('start >= 0 AND "end" > start AND keep_to > keep_from', name="times"),
+        Index("ix_transcription_pieces_queue", "status", "day"),
+        UniqueConstraint("transcription_id", "seq", name="uq_transcription_pieces_seq"),
     )

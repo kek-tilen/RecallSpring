@@ -36,6 +36,7 @@ log = logging.getLogger("recallspring.worker")
 EXTRACT_SOURCE = "extract_source"
 RENDER_PAGES = "render_pages"  # Office and OpenDocument files: LibreOffice makes the PDF the web app shows (pages.py)
 AUDIO_WAVEFORM = "audio_waveform"  # audio: ffmpeg draws the waveform and reads the exact length (waveform.py)
+TRANSCRIBE_PREPARE = "transcribe_prepare"  # audio: cut into pieces for the transcriber (services/transcription.py)
 
 
 class JobFailure(Exception):
@@ -198,7 +199,13 @@ def run_once() -> bool:
         work = _start_extract(db, job) if job.type == EXTRACT_SOURCE else None
         render = _start_render(db, job) if job.type == RENDER_PAGES else None
         audio = _start_waveform(db, job) if job.type == AUDIO_WAVEFORM else None
+        to_cut = job.payload.get("transcription_id") if job.type == TRANSCRIBE_PREPARE else None
         db.commit()
+
+    if to_cut is not None:  # the outcome is kept on the transcription (services/transcription.py)
+        from ..services import transcription
+
+        transcription.prepare(uuid.UUID(to_cut))
 
     if export_id is not None:  # an export reports its own outcome on its row (services/exports.py)
         exports.build(uuid.UUID(export_id))

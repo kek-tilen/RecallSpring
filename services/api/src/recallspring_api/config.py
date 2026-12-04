@@ -78,6 +78,15 @@ class Settings(BaseSettings):
     audio_tool: Literal["auto", "off"] = "auto"
     audio_tool_path: Path | None = None
     audio_waveform_timeout_seconds: int = 180
+    # Transcription by the server's own transcriber (services/transcription.py, 2026-12-04): nodes of the server's
+    # owner ask for pieces over HTTPS. Limits count a recording's length once: minutes per learner a day and for the
+    # whole server; what does not fit waits for the next day by itself. "off" hides the feature.
+    transcription: Literal["auto", "off"] = "auto"
+    transcription_learner_daily_minutes: int = Field(default=60, ge=1, le=1440)
+    transcription_server_daily_minutes: int = Field(default=480, ge=1, le=100_000)
+    transcription_lease_seconds: int = Field(default=300, ge=30, le=3600)
+    transcription_max_tries: int = Field(default=3, ge=1, le=10)
+    transcription_prepare_timeout_seconds: int = 1800
     job_lease_seconds: int = 300
     job_max_attempts: int = 3
 
