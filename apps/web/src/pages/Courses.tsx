@@ -2,7 +2,18 @@ import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useLocation } from "react-router";
 import { request } from "../api";
-import { CourseDot, GroupDialog, KIND_LABEL, NewInterestDialog, cc, isFocused, useInvalidateOrganisation } from "../components/organise";
+import {
+  CourseDot,
+  GroupDialog,
+  InterestGroupDialog,
+  KIND_LABEL,
+  NewInterestDialog,
+  cc,
+  courseGroups,
+  interestGroups,
+  isFocused,
+  useInvalidateOrganisation,
+} from "../components/organise";
 import { NewCourseDialog, RecentlyDeletedCourses } from "../components/CourseForms";
 import { StudyIn } from "../components/StudyIn";
 import { Async, Chevron, Confirm, Empty, ErrorNote, PageHead, SectionMenu, StudyMeter } from "../components/ui";
@@ -115,6 +126,130 @@ function CourseRows({ courses, label }: { courses: CourseSummary[]; label: strin
   );
 }
 
+/** One interest group inside Interests (2026-12-04): opens and closes, with Add interest, Rename, Move and Delete. */
+function InterestGroupBlock({ group, interests, index, total, onMove }: {
+  group: Group;
+  interests: CourseSummary[];
+  index: number;
+  total: number;
+  onMove: (from: number, to: number) => void;
+}) {
+  const refresh = useInvalidateOrganisation();
+  const [closed, toggle] = useCollapse(group.id);
+  const [renaming, setRenaming] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const remove = useMutation({
+    mutationFn: () => request(`/groups/${group.id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      setConfirm(false);
+      refresh();
+    },
+  });
+  const due = interests.reduce((n, c) => n + c.due_reviews, 0);
+  const count = plural(interests.length, "interest") + (closed && due > 0 ? ` · ${due} due` : "");
+  return (
+    <section className="group interest-group" aria-label={`Interest group ${group.name}`}>
+      <div className="group-head">
+        <h3>
+          {interests.length > 0 ? (
+            <SectionToggle open={!closed} onToggle={toggle} count={count}>
+              {group.name}
+            </SectionToggle>
+          ) : (
+            <span className="group-toggle">{group.name}</span>
+          )}
+        </h3>
+        <SectionMenu label={`Actions for ${group.name}`}>
+          <button type="button" className="btn small ghost" onClick={() => setAdding(true)}>
+            Add interest
+          </button>
+          <button type="button" className="btn small ghost" onClick={() => setRenaming(true)}>
+            Rename
+          </button>
+          {index > 0 && (
+            <button type="button" className="btn small ghost" onClick={() => onMove(index, index - 1)}>
+              Move up
+            </button>
+          )}
+          {index < total - 1 && (
+            <button type="button" className="btn small ghost" onClick={() => onMove(index, index + 1)}>
+              Move down
+            </button>
+          )}
+          <button type="button" className="btn small ghost danger-text" onClick={() => setConfirm(true)}>
+            Delete group…
+          </button>
+        </SectionMenu>
+      </div>
+      {interests.length > 0 ? (
+        !closed && <CourseRows courses={interests} label={`Interests in ${group.name}`} />
+      ) : (
+        <p className="small muted">Empty. Choose this group in an interest's settings, or add an interest here.</p>
+      )}
+      {renaming && <InterestGroupDialog group={group} open onClose={() => setRenaming(false)} />}
+      {adding && <NewInterestDialog groupId={group.id} open onClose={() => setAdding(false)} />}
+      <Confirm
+        open={confirm}
+        title={`Delete the group ${group.name}?`}
+        confirmLabel="Delete group"
+        danger
+        busy={remove.isPending}
+        onConfirm={() => remove.mutate()}
+        onClose={() => setConfirm(false)}
+      >
+        The interests in {group.name} stay; they move to Not in a group. Their material, notes and reviews are not touched.
+        {remove.error && <ErrorNote error={remove.error} />}
+      </Confirm>
+    </section>
+  );
+}
+
+function InterestsList({ interests, groups }: { interests: CourseSummary[]; groups: Group[] }) {
+  const refresh = useInvalidateOrganisation();
+  const ordered = interestGroups(groups);
+  const known = new Set(ordered.map((g) => g.id));
+  const loose = interests.filter((c) => !c.group_id || !known.has(c.group_id));
+  const move = useMutation({
+    // New positions 0..n-1 in the new order; only groups whose position changes are sent.
+    mutationFn: async ({ from, to }: { from: number; to: number }) => {
+      const next = [...ordered];
+      const [moved] = next.splice(from, 1);
+      next.splice(to, 0, moved!);
+      for (const [i, g] of next.entries()) {
+        if (g.position !== i) await request(`/groups/${g.id}`, { method: "PATCH", json: { position: i } });
+      }
+    },
+    onSettled: refresh,
+  });
+  if (ordered.length === 0) return <CourseRows courses={interests} label="Interests" />;
+  return (
+    <div className="group-children">
+      {ordered.map((g, i) => (
+        <InterestGroupBlock
+          key={g.id}
+          group={g}
+          interests={interests.filter((c) => c.group_id === g.id)}
+          index={i}
+          total={ordered.length}
+          onMove={(from, to) => move.mutate({ from, to })}
+        />
+      ))}
+      {move.error && <ErrorNote error={move.error} />}
+      {loose.length > 0 && (
+        <section className="group interest-group" aria-label="Interests not in a group">
+          <div className="group-head">
+            <h3>
+              <span className="group-toggle muted">Not in a group</span>
+            </h3>
+          </div>
+          <CourseRows courses={loose} label="Interests not in a group" />
+        </section>
+      )}
+    </div>
+  );
+}
+
 function GroupBlock({ group, groups, courses, showArchived, depth }: {
   group: Group;
   groups: Group[];
@@ -217,6 +352,7 @@ export function CoursesPage() {
   const archived = useArchived();
   const [creating, setCreating] = useState(false);
   const [addingInterest, setAddingInterest] = useState(false);
+  const [addingInterestGroup, setAddingInterestGroup] = useState(false);
   const location = useLocation();
   // The welcome page's Continue opens Courses with a new course started (2026-11-27).
   const [addingCourse, setAddingCourse] = useState(() => Boolean((location.state as { newCourse?: boolean } | null)?.newCourse));
@@ -250,7 +386,7 @@ export function CoursesPage() {
       </PageHead>
       <Async q={q} lines={6}>
         {(courses) => {
-          const all = groups.data ?? [];
+          const all = courseGroups(groups.data);
           const known = new Set(all.map((g) => g.id));
           const roots = all.filter((g) => (!g.parent_id || !known.has(g.parent_id)) && (showArchived || g.status === "active"));
           const visible = (c: CourseSummary) => showArchived || c.status !== "archived";
@@ -286,7 +422,7 @@ export function CoursesPage() {
               <section className="group" aria-label="Interests">
                 <div className="group-head">
                   <h2>
-                    {interests.length > 0 ? (
+                    {interests.length > 0 || interestGroups(groups.data).length > 0 ? (
                       <SectionToggle open={!interestsClosed} onToggle={toggleInterests} count={plural(interests.length, "interest")}>
                         Interests
                       </SectionToggle>
@@ -298,10 +434,13 @@ export function CoursesPage() {
                     <button type="button" className="btn small ghost" onClick={() => setAddingInterest(true)}>
                       Add interest
                     </button>
+                    <button type="button" className="btn small ghost" onClick={() => setAddingInterestGroup(true)}>
+                      New group
+                    </button>
                   </SectionMenu>
                 </div>
-                {interests.length > 0 ? (
-                  !interestsClosed && <CourseRows courses={interests} label="Interests" />
+                {interests.length > 0 || interestGroups(groups.data).length > 0 ? (
+                  !interestsClosed && <InterestsList interests={interests} groups={groups.data ?? []} />
                 ) : (
                   <p className="small muted">
                     Learn something in your free time, without an exam: data analysis, machine learning, a language.
@@ -340,6 +479,7 @@ export function CoursesPage() {
       <RecentlyDeletedCourses />
       {creating && <GroupDialog open onClose={() => setCreating(false)} />}
       {addingInterest && <NewInterestDialog open onClose={() => setAddingInterest(false)} />}
+      {addingInterestGroup && <InterestGroupDialog open onClose={() => setAddingInterestGroup(false)} />}
       {addingCourse && <NewCourseDialog open onClose={() => setAddingCourse(false)} />}
     </div>
   );

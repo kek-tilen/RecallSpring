@@ -224,7 +224,10 @@ def courses(ctx: Ctx = Depends(connector_ctx), db: Session = Depends(get_db)) ->
                 "goal": c.description if c.kind == "interest" else None,
                 "focus_until": c.focus_until.isoformat() if c.focus_until else None,
                 "status": c.status,
-                "semester": " › ".join(overview.group_path(db, c.group_id)) or None,
+                "semester": (" › ".join(overview.group_path(db, c.group_id)) or None) if c.kind != "interest" else None,
+                "interest_group": (" › ".join(overview.group_path(db, c.group_id)) or None)
+                if c.kind == "interest"
+                else None,
                 "concepts": concept_count,
                 "due_reviews": due,
                 "sources": sources,
@@ -1467,9 +1470,12 @@ def mark_known(
 def organise_courses(
     payload: OrganiseCoursesIn, ctx: WriteCtx = Depends(connector_write_ctx), db: Session = Depends(get_db)
 ) -> JSONResponse:
-    """File courses under university → faculty → semester by name; missing levels are created. Audited."""
+    """File courses under university → faculty → semester by name, or interests in an interest group by name;
+    missing levels or groups are created. Audited."""
     if replay := replay_if_seen(db, ctx, payload):
         return replay
+    if payload.interest_group is not None:
+        return _group_interests(db, ctx, payload)
     parent_id = None
     created = []
     for kind, name in (
@@ -1512,6 +1518,49 @@ def organise_courses(
     )
     path = " › ".join(n for n in (payload.university, payload.faculty, payload.semester) if n)
     return commit_with_response(db, ctx, payload, 200, {"placed_in": path, "courses": moved, "created": created})
+
+
+def _group_interests(db: Session, ctx: WriteCtx, payload: OrganiseCoursesIn) -> JSONResponse:
+    name = (payload.interest_group or "").strip()
+    group = db.scalar(
+        select(CourseGroup)
+        .where(
+            CourseGroup.user_id == ctx.user.id,
+            CourseGroup.kind == "interest",
+            func.lower(CourseGroup.name) == name.lower(),
+            CourseGroup.deleted_at.is_(None),
+        )
+        .limit(1)
+    )
+    created = []
+    if group is None:
+        position = db.scalar(
+            select(func.coalesce(func.max(CourseGroup.position) + 1, 0)).where(
+                CourseGroup.user_id == ctx.user.id, CourseGroup.kind == "interest", CourseGroup.deleted_at.is_(None)
+            )
+        )
+        group = CourseGroup(user_id=ctx.user.id, kind="interest", name=name, position=position or 0)
+        db.add(group)
+        db.flush()
+        created.append({"kind": "interest", "name": group.name})
+    moved = []
+    for course_id in payload.course_ids:
+        course = owned(db, Course, course_id, ctx.user.id, for_update=True)
+        interest_svc.check_filing(course, group)
+        course.group_id = group.id
+        course.revision += 1
+        moved.append(course.title)
+    db.flush()
+    audit(
+        db,
+        actor_id=ctx.user.id,
+        action="courses.organised",
+        target_type="course_group",
+        target_id=group.id,
+        details={"created": created, "courses": moved, "origin": "connector"},
+        request_id=ctx.request_id,
+    )
+    return commit_with_response(db, ctx, payload, 200, {"placed_in": group.name, "courses": moved, "created": created})
 
 
 @router.get("/quizzes")

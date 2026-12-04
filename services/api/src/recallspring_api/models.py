@@ -197,7 +197,8 @@ class CourseGroup(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
-        CheckConstraint("kind IN ('university','faculty','semester','other')", name="kind"),
+        # 'interest' (migration 0058): a top-level group of personal interests only.
+        CheckConstraint("kind IN ('university','faculty','semester','other','interest')", name="kind"),
         CheckConstraint("status IN ('active','archived')", name="status"),
         CheckConstraint("parent_id IS NULL OR parent_id <> id", name="not_own_parent"),
     )

@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from .. import clock
 from ..errors import ApiError
-from ..models import Course, StudyTarget, User
+from ..models import Course, CourseGroup, StudyTarget, User
 from .events import audit
 from .ownership import owned
 
@@ -55,11 +55,30 @@ def refuse_interest_filing(course: Course) -> None:
         )
 
 
+def check_filing(course: Course, group: CourseGroup | None) -> None:
+    """Interest groups hold only interests; universities, faculties and semesters only courses (2026-12-04)."""
+    if group is None:
+        return
+    if course.kind == "interest" and group.kind != "interest":
+        refuse_interest_filing(course)
+    if course.kind != "interest" and group.kind == "interest":
+        raise ApiError(
+            422,
+            "course_in_interest_group",
+            f"{group.name} is a group of personal interests; {course.title} is a university course. File it under "
+            "a semester instead.",
+        )
+
+
 def change_kind(db: Session, course: Course, kind: str) -> dict[str, Any] | None:
     """Turn a course into an interest or back. An interest leaves its semester; a course with upcoming exams can
     not become an interest (the exams would lose their meaning)."""
     if kind == course.kind:
         return None
+    if kind == "course" and course.group_id is not None:
+        group = db.get(CourseGroup, course.group_id)
+        if group is not None and group.kind == "interest":
+            course.group_id = None  # a course leaves its interest group
     if kind == "interest":
         upcoming = db.scalar(
             select(StudyTarget.name)

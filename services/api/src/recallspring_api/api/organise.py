@@ -50,7 +50,10 @@ def _group(db: Session, group_id: uuid.UUID, user_id: uuid.UUID, *, lock: bool =
 
 
 def _check_parent(db: Session, user_id: uuid.UUID, group_id: uuid.UUID | None, parent_id: uuid.UUID | None) -> None:
-    """The parent must be the learner's own group and must not be the group itself or one of its descendants."""
+    """The parent must be the learner's own group and must not be the group itself or one of its descendants.
+    Interest groups stay at the top level and hold no groups."""
+    if parent_id is not None and _group(db, parent_id, user_id).kind == "interest":
+        raise ApiError(422, "invalid_parent", "An interest group holds interests only, not other groups.")
     depth = 0
     current = parent_id
     while current is not None:
@@ -96,6 +99,8 @@ def create_group(payload: GroupIn, ctx: WriteCtx = Depends(write_ctx), db: Sessi
         return replay
     if payload.starts_on and payload.ends_on and payload.starts_on > payload.ends_on:
         raise ApiError(422, "invalid_dates", "The start date must be before the end date.")
+    if payload.kind == "interest" and payload.parent_id is not None:
+        raise ApiError(422, "invalid_parent", "Interest groups are not nested: they stay at the top level.")
     _check_parent(db, ctx.user.id, None, payload.parent_id)
     group = CourseGroup(user_id=ctx.user.id, **payload.model_dump())
     db.add(group)
@@ -120,6 +125,12 @@ def update_group(
         return replay
     group = _group(db, group_id, ctx.user.id, lock=True)
     sent = payload.model_fields_set
+    if payload.kind is not None and (payload.kind == "interest") != (group.kind == "interest"):
+        raise ApiError(
+            422, "invalid_kind", "A group of interests stays a group of interests (and a semester stays for courses)."
+        )
+    if "parent_id" in sent and payload.parent_id is not None and group.kind == "interest":
+        raise ApiError(422, "invalid_parent", "Interest groups are not nested: they stay at the top level.")
     if "parent_id" in sent:
         _check_parent(db, ctx.user.id, group.id, payload.parent_id)
     changes: dict[str, Any] = {}
@@ -196,6 +207,40 @@ def archive_group(
     )
 
 
+@router.delete("/groups/{group_id}")
+def delete_group(
+    group_id: uuid.UUID, ctx: WriteCtx = Depends(write_ctx), db: Session = Depends(get_db)
+) -> JSONResponse:
+    """Delete an interest group (2026-12-04) after the learner confirmed it: its interests stay and are no longer in
+    a group; nothing else changes. Soft delete, audited. Semesters and other groups are archived instead."""
+    key = {"delete_group": str(group_id)}
+    if replay := replay_if_seen(db, ctx, key):
+        return replay
+    group = _group(db, group_id, ctx.user.id, lock=True)
+    if group.kind != "interest":
+        raise ApiError(422, "group_not_deletable", "Only interest groups can be deleted; archive other groups instead.")
+    moved = []
+    for course in db.scalars(
+        select(Course).where(Course.user_id == ctx.user.id, Course.group_id == group.id).with_for_update()
+    ):
+        course.group_id = None
+        course.revision += 1
+        moved.append(str(course.id))
+    group.deleted_at = clock.now()
+    group.revision += 1
+    db.flush()
+    audit(
+        db,
+        actor_id=ctx.user.id,
+        action="group.deleted",
+        target_type="course_group",
+        target_id=group.id,
+        details={"kind": group.kind, "name": group.name, "interests_ungrouped": moved},
+        request_id=ctx.request_id,
+    )
+    return commit_with_response(db, ctx, key, 200, {"deleted": str(group.id), "interests_ungrouped": len(moved)})
+
+
 # ---------------------------------------------------------------- courses
 
 
@@ -211,8 +256,7 @@ def update_course(
     if payload.kind is not None and (kind_change := interests.change_kind(db, course, payload.kind)):
         changes["kind"] = kind_change
     if "group_id" in sent and payload.group_id is not None:
-        interests.refuse_interest_filing(course)
-        _group(db, payload.group_id, ctx.user.id)
+        interests.check_filing(course, _group(db, payload.group_id, ctx.user.id))
     for key in ("title", "description", "color", "group_id", "long_term_retention"):
         if key not in sent:
             continue

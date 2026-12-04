@@ -2,7 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { API, request } from "../api";
-import { CourseDot, cc, groupPath, useInvalidateOrganisation } from "../components/organise";
+import { CourseDot, cc, courseGroups, groupPath, useInvalidateOrganisation } from "../components/organise";
 import { DuplicatesPanel, RecentlyDeleted } from "../components/ExamCleanup";
 import { StudyIn } from "../components/StudyIn";
 import { TargetDialog } from "../components/TargetDialog";
@@ -295,7 +295,7 @@ export function ExamsPage() {
   }, [deleted]);
 
   const archivedCourses = new Set((courses.data ?? []).filter((c) => c.status === "archived").map((c) => c.id));
-  const semesters = (groups.data ?? []).filter((g) => g.status === "active");
+  const semesters = courseGroups(groups.data).filter((g) => g.status === "active");
 
   return (
     <div className="page exams-page">

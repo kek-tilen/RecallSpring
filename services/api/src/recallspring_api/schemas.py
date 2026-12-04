@@ -7,7 +7,7 @@ import uuid
 from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator, model_validator
 
 Grade = int
 
@@ -132,16 +132,31 @@ class InterestGoalIn(BaseModel):
 
 
 class OrganiseCoursesIn(BaseModel):
-    """Names of the levels to file courses under, e.g. university "UM", faculty "FERI", semester "5. semester"."""
+    """Names of the levels to file courses under, e.g. university "UM", faculty "FERI", semester "5. semester";
+    or, for personal interests, the name of an interest group (e.g. "Programming"). One of the two."""
 
     course_ids: list[uuid.UUID] = Field(min_length=1, max_length=30)
-    semester: str = Field(min_length=1, max_length=200)
+    semester: str | None = Field(default=None, min_length=1, max_length=200)
     faculty: str | None = Field(default=None, min_length=1, max_length=200)
     university: str | None = Field(default=None, min_length=1, max_length=200)
+    interest_group: str | None = Field(default=None, min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def _one_place(self) -> OrganiseCoursesIn:
+        if (self.semester is None) == (self.interest_group is None):
+            raise ValueError("Give either semester (for courses) or interest_group (for interests).")
+        if self.interest_group is not None and (self.faculty or self.university):
+            raise ValueError("An interest group has no university or faculty.")
+        return self
+
+
+GroupKind = Literal["university", "faculty", "semester", "other", "interest"]
 
 
 class GroupIn(BaseModel):
-    kind: Literal["university", "faculty", "semester", "other"]
+    """``kind`` 'interest' (2026-12-04) is a top-level group of personal interests (no parent, no nested groups)."""
+
+    kind: GroupKind
     name: str = Field(min_length=1, max_length=200)
     parent_id: uuid.UUID | None = None
     starts_on: date | None = None
@@ -152,7 +167,7 @@ class GroupPatch(BaseModel):
     """Only the fields sent are changed; send ``null`` for ``parent_id`` to move a group to the top level."""
 
     name: str | None = Field(default=None, min_length=1, max_length=200)
-    kind: Literal["university", "faculty", "semester", "other"] | None = None
+    kind: GroupKind | None = None
     parent_id: uuid.UUID | None = None
     starts_on: date | None = None
     ends_on: date | None = None

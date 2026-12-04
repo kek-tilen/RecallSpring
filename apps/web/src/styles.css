@@ -6903,6 +6903,20 @@ dialog.sheet::backdrop {
   margin: 0;
 }
 
+/* Interest groups (2026-12-04): one level inside Interests, named a little stronger than the section. */
+.courses-page .interest-group {
+  padding-left: 0.75rem;
+}
+
+.courses-page .interest-group .group-head h3 {
+  color: inherit;
+  font-weight: 600;
+}
+
+.courses-page .interest-group .group-head h3 .muted {
+  font-weight: 400;
+}
+
 .group-count {
   margin-left: auto;
   font-size: 0.85rem;

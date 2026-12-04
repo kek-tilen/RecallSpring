@@ -5,7 +5,7 @@ import { request } from "../api";
 import { dateLabel } from "../format";
 import { useGroups } from "../queries";
 import type { CourseColor, CourseInfo } from "../types";
-import { ColorPicker, CourseDot, groupPath, useInvalidateOrganisation } from "./organise";
+import { ColorPicker, CourseDot, courseGroups, groupPath, useInvalidateOrganisation } from "./organise";
 import { Async, ErrorNote, Modal } from "./ui";
 
 type Contents = {
@@ -65,7 +65,7 @@ export function NewCourseDialog({ open, onClose }: { open: boolean; onClose: () 
       navigate(`/courses/${course.id}`);
     },
   });
-  const all = groups.data ?? [];
+  const all = courseGroups(groups.data);
   return (
     <Modal open={open} title="New course" onClose={onClose}>
       <form

@@ -484,8 +484,22 @@ async def test_simulations_to_grade_and_organising_courses(api: FakeApi) -> None
         )
     assert "q1" in text_of(listed) and api.requests[0].url.params["needs_grading"] == "true"
     sent = json.loads(api.requests[1].content)
-    assert sent == {"course_ids": ["c1"], "semester": "5. semester", "faculty": "FERI", "university": "UM"}
+    assert sent == {
+        "course_ids": ["c1"],
+        "semester": "5. semester",
+        "faculty": "FERI",
+        "university": "UM",
+        "interest_group": None,
+    }
     assert "5. semester" in text_of(organised)
+
+
+async def test_interests_go_into_an_interest_group_by_name(api: FakeApi) -> None:
+    api.route("POST", "/courses/organise", body={"placed_in": "Programming", "courses": ["Rust"]})
+    async with Client(mcp) as client:
+        await client.call_tool("organise_courses", {"course_ids": ["i1"], "interest_group": "Programming"})
+    sent = json.loads(api.requests[0].content)
+    assert sent.get("interest_group") == "Programming" and sent.get("semester") is None
 
 
 # ---------------------------------------------------------------- learning first

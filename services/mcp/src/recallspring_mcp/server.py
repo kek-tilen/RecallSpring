@@ -1668,11 +1668,23 @@ async def mark_concepts_known(concept_ids: list[str], reason: str) -> str:
 
 @mcp.tool(annotations=APPEND)
 async def organise_courses(
-    course_ids: list[str], semester: str, faculty: str | None = None, university: str | None = None
+    course_ids: list[str],
+    semester: str | None = None,
+    faculty: str | None = None,
+    university: str | None = None,
+    interest_group: str | None = None,
 ) -> str:
     """File courses under university > faculty > semester (by name; missing levels are created), e.g. semester
-    "5. semester", faculty "FERI", university "Univerza v Mariboru". Use the learner's own names; ask if unclear."""
-    payload = {"course_ids": course_ids, "semester": semester, "faculty": faculty, "university": university}
+    "5. semester", faculty "FERI", university "Univerza v Mariboru". Use the learner's own names; ask if unclear.
+    Personal interests go into an interest group instead (interest_group, e.g. "Programming"; created if missing,
+    one level, no semester). Only when the learner asks; a group only orders their list, never the plan."""
+    payload = {
+        "course_ids": course_ids,
+        "semester": semester,
+        "faculty": faculty,
+        "university": university,
+        "interest_group": interest_group,
+    }
     return as_json(await get_client().post("/courses/organise", payload))
 
 

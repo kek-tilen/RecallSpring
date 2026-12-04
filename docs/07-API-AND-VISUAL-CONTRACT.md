@@ -99,6 +99,7 @@ Prefix `/api/v1`. JSON UTF-8; bearer app session via secure HttpOnly cookie, CSR
 | POST | `/folders/{id}/archive` | `{archived: bool}` archive or restore a folder; its files are hidden with it, not changed |
 | DELETE | `/folders/{id}` | Remove an **empty** folder (soft delete, audited); `409 folder_not_empty` |
 | GET | `/library/archived` | Everything archived: groups (semesters…), courses, folders, files, each with what restoring needs |
+| DELETE | `/groups/{id}` | Delete an interest group (kind `interest`, 2026-12-04) after the learner confirmed it: its interests stay and are in no group; `422 group_not_deletable` for other groups (archive them instead); audited `group.deleted`. Interest groups are created with `POST /groups {kind: "interest", name}` (top level only, `422 invalid_parent`); an interest is filed with `PATCH /courses/{id} {group_id}` (`422 course_in_interest_group` / `interest_not_filed` for the wrong kind). `POST /connector/courses/organise` takes `interest_group` instead of `semester` for interests |
 | GET | `/sources?course_id=&archived=` | Material with `folder` and `folder_path`; archived (or inside an archived folder) only with `archived=true` |
 | POST | `/sources/move` | `{source_ids ≤ 200, folder_id \| null}` file material into a folder of the same course or back to its top level |
 | POST | `/sources/archive` | `{source_ids ≤ 200, archived}` archive or restore material; audited |

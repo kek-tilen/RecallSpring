@@ -52,3 +52,17 @@ university work is done, or decide to work on an interest now.
 - The owner's existing courses are unchanged (migration `0009` is additive; all rows become `course`, share 0, no
   focus); the downgrade refuses while interests exist.
 - "University first" is judged by the deterministic capacity check, which is an estimate, not a guarantee.
+
+## Amendment 2026-12-04: interest groups
+
+- The learner may put interests into groups they name (e.g. "Programming", "Languages"): a course group of kind
+  `interest` (migration `0058`), top level only, holding only interests; an interest is in at most one group.
+  Universities, faculties and semesters still hold only courses. Turning an interest into a course (or back) takes it
+  out of its group.
+- Groups only order the list on Courses (each opens and closes; a closed group shows how many reviews are due
+  inside). The plan, the share of the day and the focus are unchanged; groups have no colour of their own.
+- Deleting an interest group (`DELETE /groups/{id}`, after confirming in the app) keeps its interests, which are then
+  in no group; soft delete, audited `group.deleted`. Other groups are archived, not deleted.
+- Claude may put interests into a group by name only when the learner asks (`organise_courses interest_group`;
+  a missing group is created). The connector course list shows `interest_group` for interests.
+

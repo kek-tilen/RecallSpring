@@ -66,7 +66,8 @@ export interface CourseInfo {
 export interface Group {
   id: string;
   parent_id: string | null;
-  kind: "university" | "faculty" | "semester" | "other";
+  /** "interest" (2026-12-04): a top-level group of personal interests only. */
+  kind: "university" | "faculty" | "semester" | "other" | "interest";
   name: string;
   position: number;
   status: "active" | "archived";
