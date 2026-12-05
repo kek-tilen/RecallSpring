@@ -11243,3 +11243,165 @@ input.switch:checked {
 .focus-timer .timer-stage:not(.instrument-stage) {
   border-radius: var(--r-l);
 }
+
+/* Settings: minutes a day as a week of bars with one day stepper, saved by itself (2026-12-05). */
+.saved {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 1em;
+  font-size: var(--fs-1);
+  font-weight: 500;
+  color: var(--muted);
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+
+.saved.on {
+  opacity: 1;
+}
+
+.saved.on::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ramp-2);
+}
+
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--card);
+}
+
+.stepper button {
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink);
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+
+.stepper button:hover:not(:disabled) {
+  background: var(--surface);
+}
+
+.stepper button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.stepper output {
+  min-width: 70px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  font-size: var(--fs-2);
+}
+
+.week-minutes {
+  display: grid;
+  gap: 10px;
+  font-weight: 400;
+}
+
+.week-chart {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 8px;
+  height: 160px;
+  align-items: end;
+}
+
+.week-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  height: 100%;
+  min-width: 0;
+}
+
+.week-track {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-height: 0;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.week-v {
+  font-size: var(--fs-1);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.week-bar {
+  position: relative;
+  width: 100%;
+  max-width: 46px;
+  border-radius: 10px 10px 4px 4px;
+  background: color-mix(in srgb, var(--primary) 30%, var(--card));
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.week-bar.weekend {
+  background: color-mix(in srgb, var(--primary) 45%, var(--card));
+}
+
+.week-bar::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 5px;
+  width: 16px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--primary);
+  transform: translateX(-50%);
+}
+
+.week-bar:focus-visible,
+.week-col.on .week-bar {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.week-d {
+  font-size: var(--fs-1);
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.week-col.on .week-d {
+  color: var(--tint-ink);
+}
+
+.week-day {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: var(--r-m);
+  background: var(--surface);
+}
+
+.week-day b {
+  min-width: 90px;
+}

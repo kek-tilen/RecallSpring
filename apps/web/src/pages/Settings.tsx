@@ -12,6 +12,7 @@ import { AssistantsPanel } from "../components/Assistants";
 import { GradingInApp } from "../components/GradingInApp";
 import { ExplanationPaceDefault } from "../components/ExplanationPace";
 import { ServiceStatus } from "../components/ServiceStatus";
+import { WeekMinutes } from "../components/WeekMinutes";
 import { TranscriberSettings } from "../components/Transcription";
 import { GettingItBack, RecentlyDeletedRow } from "../components/DataRows";
 import { CloudCopyRow } from "../components/CloudCopy";
@@ -21,8 +22,9 @@ import { SignInRows } from "../components/SignInRows";
 import { readTheme, saveTheme, THEMES, type ThemeId } from "../theme";
 import type { BackupFolderCheck, BackupKey, BackupStatus, StudySettings } from "../types";
 
-const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+type StudyValues = Pick<StudySettings, "weekly_minutes" | "maintenance_percent" | "style_percent" | "interest_percent" | "learn_first">;
 
+/** Study settings save themselves a moment after a change (2026-12-05); a small "Saved" says so. */
 function StudyForm({ initial }: { initial: StudySettings }) {
   const qc = useQueryClient();
   const [minutes, setMinutes] = useState(initial.weekly_minutes);
@@ -31,50 +33,61 @@ function StudyForm({ initial }: { initial: StudySettings }) {
   const [interest, setInterest] = useState(initial.interest_percent);
   const [learnFirst, setLearnFirst] = useState(initial.learn_first);
   const save = useMutation({
-    mutationFn: () =>
-      request<StudySettings>("/settings/study", {
-        method: "PUT",
-        json: { weekly_minutes: minutes, maintenance_percent: maintenance, style_percent: style, interest_percent: interest, learn_first: learnFirst },
-      }),
+    mutationFn: (v: StudyValues) => request<StudySettings>("/settings/study", { method: "PUT", json: v }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.studySettings });
       void qc.invalidateQueries({ queryKey: keys.dashboard });
     },
   });
-  const dirty =
-    minutes.join() !== initial.weekly_minutes.join() ||
-    maintenance !== initial.maintenance_percent ||
-    style !== initial.style_percent ||
-    interest !== initial.interest_percent ||
-    learnFirst !== initial.learn_first;
-
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    save.mutate();
-  }
+  const values: StudyValues = { weekly_minutes: minutes, maintenance_percent: maintenance, style_percent: style, interest_percent: interest, learn_first: learnFirst };
+  const key = JSON.stringify(values);
+  const saved = useRef(
+    JSON.stringify({
+      weekly_minutes: initial.weekly_minutes,
+      maintenance_percent: initial.maintenance_percent,
+      style_percent: initial.style_percent,
+      interest_percent: initial.interest_percent,
+      learn_first: initial.learn_first,
+    }),
+  );
+  const pending = useRef<string | null>(null);
+  const mutate = save.mutate;
+  useEffect(() => {
+    if (key === saved.current) return;
+    pending.current = key;
+    const id = window.setTimeout(() => {
+      pending.current = null;
+      saved.current = key;
+      mutate(JSON.parse(key) as StudyValues);
+    }, 700);
+    return () => window.clearTimeout(id);
+  }, [key, mutate]);
+  // Leaving the page right after a change still saves it.
+  useEffect(
+    () => () => {
+      if (pending.current) void request("/settings/study", { method: "PUT", json: JSON.parse(pending.current) });
+    },
+    [],
+  );
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (!save.isSuccess) return;
+    setShown(true);
+    const id = window.setTimeout(() => setShown(false), 1800);
+    return () => window.clearTimeout(id);
+  }, [save.isSuccess, save.submittedAt]);
 
   return (
-    <form className="stack" onSubmit={submit}>
-      <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
-        <legend className="small" style={{ fontWeight: 600, marginBottom: 8 }}>
-          Minutes per day
-        </legend>
-        <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(84px, 1fr))", gap: 8 }}>
-          {DAYS.map((d, i) => (
-            <label key={d} className="field">
-              {d}
-              <input
-                type="number"
-                min={0}
-                max={720}
-                step={5}
-                value={minutes[i]}
-                onChange={(e) => setMinutes(minutes.map((m, j) => (j === i ? Math.max(0, Math.min(720, Number(e.target.value) || 0)) : m)))}
-              />
-            </label>
-          ))}
-        </div>
-      </fieldset>
+    <div className="stack">
+      <div className="field">
+        <span className="row" style={{ justifyContent: "space-between" }}>
+          <span id="study-minutes-label">Minutes a day</span>
+          <span className={shown ? "saved on" : "saved"} role="status">
+            {shown ? "Saved" : ""}
+          </span>
+        </span>
+        <WeekMinutes value={minutes} onChange={setMinutes} />
+      </div>
       <label className="field">
         Maintenance share: {maintenance}%
         <span className="hint">Time kept for material of a passed midterm so it is not forgotten.</span>
@@ -120,13 +133,7 @@ function StudyForm({ initial }: { initial: StudySettings }) {
         </div>
       )}
       {save.error && <ErrorNote error={save.error} />}
-      <div className="row">
-        <button type="submit" className="btn primary" disabled={!dirty || save.isPending}>
-          Save study settings
-        </button>
-        {save.isSuccess && !dirty && <span className="small muted">Saved.</span>}
-      </div>
-    </form>
+    </div>
   );
 }
 
