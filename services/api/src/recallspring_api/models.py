@@ -1616,6 +1616,8 @@ class Fact(Base):
     answer: Mapped[str] = mapped_column(String(200), nullable=False)
     accepted: Mapped[list[Any]] = _json_list()
     pair_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("facts.id"))
+    # The Anki note and card it came from (``<guid>:<n>``, migration 0062): a deck imported again updates it.
+    anki_key: Mapped[str | None] = mapped_column(String(120))
     source_refs: Mapped[list[Any]] = _json_list()
     provenance: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     state: Mapped[str] = mapped_column(String(10), nullable=False, server_default="new", default="new")
@@ -1634,6 +1636,7 @@ class Fact(Base):
     __table_args__ = (
         CheckConstraint("state IN ('new','learning','recalled')", name="state"),
         Index("ix_facts_user_due", "user_id", "due_on"),
+        Index("ix_facts_user_anki_key", "user_id", "anki_key"),
     )
 
 
@@ -1661,7 +1664,7 @@ class FactAnswer(Base):
 
     __table_args__ = (
         UniqueConstraint("user_id", "client_request_id", name="uq_fact_answers_user_client_request"),
-        CheckConstraint("mode IN ('typed','shown')", name="mode"),
+        CheckConstraint("mode IN ('typed','shown','anki')", name="mode"),
         CheckConstraint("result IS NULL OR result IN ('right','wrong','close')", name="result"),
         CheckConstraint("decision IS NULL OR decision IN ('right','wrong')", name="decision"),
         CheckConstraint("answer_seconds IS NULL OR answer_seconds BETWEEN 1 AND 3600", name="answer_seconds"),

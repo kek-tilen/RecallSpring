@@ -155,6 +155,15 @@ option) or shown ("Select 2"). The score in [0, 1] gives the points (`points × 
 Each grade keeps the rule it was made with; changing the rule or editing a question never regrades. Check first counts
 a select-all question as known only when fully right. See `learning/select_all.py`.
 
+### Implemented: facts from Anki (F1, 2026-12-05)
+
+An Anki deck is read without a model. A card whose answer is short (at most 8 words on one line, no list or table)
+becomes a fact; a cloze note becomes one fact per gap, with the other gaps filled in. Longer answers are kept as a
+source the learner's assistant can turn into concepts; nothing becomes a concept automatically. Facts start new
+unless the learner asks to keep their own Anki review history: then each review day's first answer is replayed through
+the same FSRS-6 schedule (Again = miss; Hard, Good and Easy = pass, since facts have only two outcomes). The same deck
+imported again is recognised by Anki's note ids and offered as an update that keeps every schedule.
+
 ## Long-term learning
 
 Review should persist after exams to address owner's reported forgetting. Long-term targets prioritize fundamentals and inter-topic transfer. Default schedule and concept importance can be adjusted by user with natural-language commands, but modifications always pass through typed server actions and audit.

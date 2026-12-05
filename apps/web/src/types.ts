@@ -1641,7 +1641,7 @@ export interface Fact {
   pair_id: string | null;
   source_refs: string[];
   sources: string[];
-  created_by: "learner" | "assistant";
+  created_by: "learner" | "assistant" | "anki";
   state: FactState;
   status: FactState | "due";
   due_on: string | null;
@@ -1687,4 +1687,37 @@ export interface FactOutcome {
 
 export interface FactsDue {
   items: { course_id: string; due: number; new_today: number; minutes: number }[];
+}
+
+/** A staged Anki deck (F1, 2026-12-05): what RecallSpring will make, with examples, and an earlier import. */
+export interface AnkiExample {
+  prompt: string;
+  answer: string;
+}
+export interface AnkiImportView {
+  id: string;
+  filename: string;
+  deck: string;
+  notes: number;
+  images: number;
+  sounds: number;
+  has_history: boolean;
+  subdecks: { name: string; notes: number; suggested_course_id: string | null }[];
+  suggested_course_id: string | null;
+  counts: { short: number; cloze_notes: number; cloze: number; long: number; skipped: number; reversed: number };
+  facts: number;
+  skipped_reasons: { reason: string; notes: number }[];
+  examples: { short: AnkiExample[]; cloze: AnkiExample[]; long: AnkiExample[]; skipped: AnkiExample[] };
+  previous: { imported_on: string; course_id: string; course_title: string | null; changed: number; new: number; removed: number } | null;
+  expires_at: string;
+}
+export interface AnkiImportResult {
+  created: number;
+  updated: number;
+  duplicates: number;
+  with_history: number;
+  sources: { id: string; filename: string; course_id: string; notes: number }[];
+  skipped: number;
+  courses: { id: string; title: string; kind: CourseKind }[];
+  update: boolean;
 }

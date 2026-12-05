@@ -253,7 +253,7 @@ BACKUP_CHECK_SECONDS = 600
 def run_worker(poll_seconds: float = 2.0, should_stop: Callable[[], bool] = lambda: False) -> None:
     """Process jobs and write a heartbeat every 30 seconds (runtime.py); every 10 minutes also make a backup when
     one is due (backup.py) and remove staged imports past their retention (chatgpt_import.py); neither raises."""
-    from ..services import chatgpt_import, my_drive
+    from ..services import anki_import, chatgpt_import, my_drive
 
     log.info("worker started")
     next_backup_check = next_heartbeat = next_drive_check = 0.0
@@ -265,6 +265,7 @@ def run_worker(poll_seconds: float = 2.0, should_stop: Callable[[], bool] = lamb
             backup.run_if_due()
             cloud.copy_if_due()  # the encrypted backups to Google Drive, when connected (cloud.py)
             chatgpt_import.expire_all()
+            anki_import.expire_all()  # staged Anki decks (services/anki_import.py)
             exports.expire_all()  # finished exports are kept 24 hours
             next_backup_check = time.monotonic() + BACKUP_CHECK_SECONDS
         if time.monotonic() >= next_drive_check:

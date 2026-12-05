@@ -7,7 +7,7 @@ import uuid
 from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 Grade = int
 
@@ -1606,3 +1606,16 @@ class FactsPaceIn(BaseModel):
     no_limit: bool = False
     boost_per_day: int | None = Field(default=None, ge=1, le=200)
     boost_until: date | None = None
+
+
+class AnkiImportIn(BaseModel):
+    """Import a staged Anki deck (F1): into one course (``course_id``), per sub-deck (``decks``: sub-deck name ->
+    course), or as an update of the deck imported before (``update``)."""
+
+    course_id: uuid.UUID | None = None
+    decks: dict[Annotated[str, StringConstraints(min_length=1, max_length=300)], uuid.UUID] | None = Field(
+        default=None, max_length=200
+    )
+    reverse: bool = False
+    history: bool = False
+    update: bool = False

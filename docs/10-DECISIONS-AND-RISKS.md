@@ -213,3 +213,13 @@ Agents may make reversible local implementation choices. They must create a ligh
 - Decision: grades keep the rule and display they were made with; changes apply to answers from then on.
 - Risk: the rule the assistant reads from a paper may be wrong. Mitigation: the evidence is shown next to the suggestion and nothing applies without the learner's confirmation.
 - Risk: with the count hidden, the question's points could reveal the number of correct options. Mitigation: points are shown only after answering; via points requires one point per correct option.
+
+## Import from Anki (2026-12-05)
+
+- Decision: only short answers become facts; long answers are kept as one source per course for the learner's assistant (no model call during the import). Turning long answers into self-check facts is left for discussion.
+- Decision: imported facts start new by default; the learner's own Anki history is kept only on request, mapped to the two fact outcomes (Again = miss, Hard/Good/Easy = pass).
+- Decision: every card belongs to a course or interest (new ones can be made on the same screen); a deck with sub-decks goes into one, or each sub-deck into its own. Reversed notes are asked one way unless the learner asks for both.
+- Decision: the import is one-time; the same deck again is recognised by note ids and offered as an update that keeps schedules. Export to Anki is not planned yet.
+- Decision: a new pinned dependency, `zstandard` (BSD-3-Clause), reads the compressed collection in decks from Anki 2.1.50 and later; Python 3.12 has no zstd in its standard library.
+- Risk: a deck is an untrusted SQLite file. Mitigation: it is opened read-only with `trusted_schema` off and `query_only`, size and note limits apply, card HTML is turned into plain text (scripts and styles dropped, nothing rendered), and the uploaded file is deleted right after reading.
+- Limitation: pictures, sounds and Image Occlusion cards are not imported yet; the preview counts them.

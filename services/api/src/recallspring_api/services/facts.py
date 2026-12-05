@@ -251,7 +251,7 @@ def view(
         "pair_id": str(fact.pair_id) if fact.pair_id else None,
         "source_refs": list(fact.source_refs),
         "sources": [labels[r] for r in fact.source_refs if labels and r in labels],
-        "created_by": "learner" if fact.provenance.get("origin") == "learner" else "assistant",
+        "created_by": {"learner": "learner", "anki": "anki"}.get(fact.provenance.get("origin") or "", "assistant"),
         "state": fact.state,
         "status": status(fact, due if due is not None else fact.due_on, today) if today else fact.state,
         "due_on": (due or fact.due_on).isoformat() if (due or fact.due_on) else None,

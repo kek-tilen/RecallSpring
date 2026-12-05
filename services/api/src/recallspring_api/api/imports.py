@@ -19,8 +19,8 @@ from ..deps import Ctx, WriteCtx, commit_with_response, current_ctx, replay_if_s
 from ..errors import ApiError
 from ..ingest.storage import StorageError, spool
 from ..models import Course
-from ..schemas import ChatImportSaveIn, MaterialCategory
-from ..services import bulk
+from ..schemas import AnkiImportIn, ChatImportSaveIn, MaterialCategory
+from ..services import anki_import, bulk
 from ..services import chatgpt_import as svc
 from ..services.ownership import owned
 
@@ -124,6 +124,69 @@ def discard_chatgpt_import(
     if replay := replay_if_seen(db, ctx, fingerprint):
         return replay
     svc.discard(db, ctx.user, import_id, ctx.request_id)
+    return commit_with_response(db, ctx, fingerprint, 200, {"discarded": True})
+
+
+@router.post("/imports/anki", status_code=201)
+def stage_anki_deck(
+    request: Request,
+    file: UploadFile = File(...),
+    ctx: WriteCtx = Depends(write_ctx),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    """Read an Anki deck (.apkg, .colpkg or Anki's text export) and say what it would make; nothing is added yet.
+    The file itself is not kept, only the text of its cards until the learner imports or discards it (F1)."""
+    declared = _check_upload(request, staging_factor=3)
+    fingerprint = {"anki": file.filename, "declared": declared}
+    if replay := replay_if_seen(db, ctx, fingerprint):
+        return replay
+    view = anki_import.stage(db, ctx.user, file.file, file.filename or "deck.apkg", ctx.request_id)
+    return commit_with_response(db, ctx, fingerprint, 201, view)
+
+
+@router.get("/imports/anki/{import_id}")
+def get_anki_import(
+    import_id: uuid.UUID, ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    return anki_import.get_view(db, ctx.user, import_id)
+
+
+@router.post("/imports/anki/{import_id}/import")
+def import_anki_deck(
+    import_id: uuid.UUID,
+    payload: AnkiImportIn,
+    ctx: WriteCtx = Depends(write_ctx),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    """Facts from the short answers and cloze gaps, a source from the long answers; or an update of the facts a
+    previous import of this deck made (their schedules stay)."""
+    fingerprint = {"anki_import": str(import_id), **payload.model_dump(mode="json")}
+    if replay := replay_if_seen(db, ctx, fingerprint):
+        return replay
+    result = anki_import.run(
+        db,
+        ctx.user,
+        import_id,
+        course_id=payload.course_id,
+        decks=payload.decks,
+        reverse=payload.reverse,
+        history=payload.history,
+        update=payload.update,
+        request_id=ctx.request_id,
+    )
+    response = commit_with_response(db, ctx, fingerprint, 200, result)
+    anki_import.finish(ctx.user, import_id)
+    return response
+
+
+@router.delete("/imports/anki/{import_id}")
+def discard_anki_import(
+    import_id: uuid.UUID, ctx: WriteCtx = Depends(write_ctx), db: Session = Depends(get_db)
+) -> JSONResponse:
+    fingerprint = {"anki_discard": str(import_id)}
+    if replay := replay_if_seen(db, ctx, fingerprint):
+        return replay
+    anki_import.discard(db, ctx.user, import_id, ctx.request_id)
     return commit_with_response(db, ctx, fingerprint, 200, {"discarded": True})
 
 

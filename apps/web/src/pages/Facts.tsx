@@ -864,6 +864,9 @@ export function CourseFactsTab({ courseId, concepts }: { courseId: string; conce
                   <button type="button" className="btn" onClick={() => setAdding(true)}>
                     + Add a fact
                   </button>
+                  <Link to={`/library/import?anki=1&course=${courseId}`} className="btn ghost">
+                    Import from Anki
+                  </Link>
                   {today > 0 && (
                     <Link to={`/review/facts/${courseId}`} className="btn primary">
                       Learn facts

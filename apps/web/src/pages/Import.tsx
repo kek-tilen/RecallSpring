@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import { get, request } from "../api";
+import { AnkiImport } from "../components/AnkiImport";
 import { ImportSummary, Upload } from "../components/Upload";
 import { Async, Card, Confirm, ErrorNote, Modal, PageHead } from "../components/ui";
 import { bytes, dateLabel, plural } from "../format";
@@ -467,14 +468,27 @@ function ChatPicker({ view, onBack }: { view: ChatImport; onBack: () => void }) 
 export function ImportPage() {
   const [params, setParams] = useSearchParams();
   const open = params.get("chatgpt");
+  const anki = params.get("anki");
+  const preset = params.get("course") ?? undefined;
   return (
     <div className="page">
       <PageHead
         title="Move in"
-        sub="Bring what you studied elsewhere into RecallSpring: chats from ChatGPT, folders and ZIPs of material, and how you like to study."
+        sub="Bring what you studied elsewhere into RecallSpring: Anki decks, chats from ChatGPT, folders and ZIPs of material, and how you like to study."
         crumbs={[{ to: "/library", label: "Library" }]}
       />
-      {open ? (
+      {anki ? (
+        <div style={{ maxWidth: 760 }}>
+          <Card title="Import from Anki">
+            <AnkiImport
+              presetCourse={preset}
+              stagedId={anki === "1" ? undefined : anki}
+              onStaged={(id) => setParams(preset ? { anki: id, course: preset } : { anki: id })}
+              onClose={() => setParams({})}
+            />
+          </Card>
+        </div>
+      ) : open ? (
         <ChatImportView id={open} onBack={() => setParams({})} />
       ) : (
         <div className="grid cols-2" style={{ alignItems: "start" }}>
@@ -482,6 +496,15 @@ export function ImportPage() {
             <ChatGptStart onOpen={(id) => setParams({ chatgpt: id })} />
           </Card>
           <div className="stack" style={{ gap: 16 }}>
+            <Card title="Decks from Anki">
+              <p className="small muted" style={{ marginTop: 0 }}>
+                Short answers and cloze gaps become facts; long answers become a source your assistant can read. You
+                see what it will make before anything is added.
+              </p>
+              <Link to="?anki=1" className="btn">
+                Import from Anki
+              </Link>
+            </Card>
             <Card title="A folder or ZIP of material">
               <p className="small muted" style={{ marginTop: 0 }}>
                 Files from a ChatGPT project, a shared drive or your downloads: choose a folder or a ZIP and its
