@@ -11,12 +11,12 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #111916;
-    --ink: #e4eeea;
-    --muted: #a3b8b0;
-    --line: #2c3934;
-    --surface: #18211e;
-    --accent: #5fc4b4;
+    --bg: #161718;
+    --ink: #ececea;
+    --muted: #a4a7a9;
+    --line: #2f3133;
+    --surface: #1e1f21;
+    --accent: #4fc7b6;
   }
 }
 

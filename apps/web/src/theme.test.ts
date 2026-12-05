@@ -48,8 +48,8 @@ describe("Themes", () => {
     saveTheme("system");
     expect(metas()).toEqual([
       ["(prefers-color-scheme: light)", "#ffffff"],
-      ["(prefers-color-scheme: dark)", "#1d2a25"],
+      ["(prefers-color-scheme: dark)", "#26282a"],
     ]);
-    expect(barColors("dark")).toEqual([{ color: "#1d2a25" }]);
+    expect(barColors("dark")).toEqual([{ color: "#26282a" }]);
   });
 });

@@ -14,8 +14,8 @@
   }
   :root[data-theme="dark"] {
     color-scheme: dark;
-    --bg: #14201D; --surface: #1C2B27; --ink: #E3EEEA; --muted: #A7BAB2; --border: #33463F;
-    --primary: #5EC4B6; --primary-hover: #7FD3C7; --on-primary: #0B1A17; --danger: #F59A8F; --focus: #5EC4B6;
+    --bg: #1E1F21; --surface: #26282A; --ink: #ECECEA; --muted: #A4A7A9; --border: #3A3C3E;
+    --primary: #4FC7B6; --primary-hover: #74D6C8; --on-primary: #062320; --danger: #F08A80; --focus: #74D6C8;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink); font-size: 16px; line-height: 1.5; }
@@ -37,6 +37,15 @@
   :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
   #status { min-height: 1.5em; margin: 12px 0 0; }
   #status.error { color: var(--danger); }
+  /* Dark C (2026-12-05): the form takes the chat's own background, text, borders and font when the chat gives them
+     (MCP Apps host context); otherwise a neutral graphite or white. Teal stays only as the accent. */
+  :root { --field: color-mix(in srgb, var(--ink) 4%, var(--bg)); --field-border: #8A9490; }
+  :root[data-theme="dark"] { --field: color-mix(in srgb, var(--ink) 6%, var(--bg)); --field-border: #6B6F72; }
+  textarea, input:not([type]), input[type="text"], input[type="number"], select {
+    background: var(--field); border-color: var(--field-border); }
+  button { border-radius: 999px; }
+  .eyebrow::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+    background: var(--primary); margin-right: 7px; vertical-align: 1px; }
 </style>
 </head>
 <body>
@@ -82,8 +91,20 @@
     if (result && result.structuredContent) return result.structuredContent;
     try { return JSON.parse(result.content[0].text); } catch (e) { return null; }
   }
+  // Dark C (2026-12-05): only these host variables, and only values that look like a colour or a font list.
+  const HOST_VARS = { "--color-background-primary": "--bg", "--color-background-secondary": "--surface",
+    "--color-text-primary": "--ink", "--color-text-secondary": "--muted", "--color-border-primary": "--border",
+    "--font-sans": "--font-sans" };
+  function applyHostVars(vars) {
+    if (!vars || typeof vars !== "object") return;
+    for (const [from, to] of Object.entries(HOST_VARS)) {
+      const v = vars[from];
+      if (typeof v === "string" && v.length <= 200 && /^[#\w\s(),.%"'-]+$/.test(v)) document.documentElement.style.setProperty(to, v);
+    }
+  }
   function applyContext(ctx) {
     if (ctx && (ctx.theme === "dark" || ctx.theme === "light")) document.documentElement.dataset.theme = ctx.theme;
+    applyHostVars(ctx && ctx.styles && ctx.styles.variables);
   }
   function show(data) {
     if (!data || !data.concept_ids) return;

@@ -19,7 +19,7 @@ export interface ThemeInfo {
 
 export const THEMES: ThemeInfo[] = [
   { id: "light", name: "RecallSpring White", note: "Quiet cool paper with sage, the default", dark: false, swatch: ["#f6f8f9", "#ffffff", "#1f2d29", "#0f766e", "#0b4a44"], bar: "#ffffff" },
-  { id: "dark", name: "RecallSpring Dark", note: "Dark sage", dark: true, swatch: ["#111916", "#18231f", "#e4eeea", "#5fc4b4", "#c3ede4"], bar: "#1d2a25" },
+  { id: "dark", name: "RecallSpring Dark", note: "Neutral graphite with teal accents", dark: true, swatch: ["#161718", "#1e1f21", "#ececea", "#4fc7b6", "#bff0e6"], bar: "#26282a" },
   { id: "solarized-light", name: "Solarized Light", note: "Warm cream, low glare", dark: false, swatch: ["#fdf6e3", "#eee8d5", "#073642", "#1f6a9e", "#0d4f4a"], bar: "#fffbf0" },
   { id: "snow-storm", name: "Snow Storm", note: "Nord light: cool arctic white and blue", dark: false, swatch: ["#eceff4", "#e5e9f0", "#2e3440", "#4a6a93", "#3b4f6b"], bar: "#ffffff" },
   { id: "blossom", name: "Blossom", note: "Soft pink with berry accents", dark: false, swatch: ["#fdf7f8", "#f7e9ee", "#3a2630", "#9c3d68", "#6e2442"], bar: "#ffffff" },
@@ -49,7 +49,7 @@ export function readTheme(): ThemeId {
  */
 const SYSTEM_BARS = [
   ["(prefers-color-scheme: light)", "#ffffff"],
-  ["(prefers-color-scheme: dark)", "#1d2a25"],
+  ["(prefers-color-scheme: dark)", "#26282a"],
 ] as const;
 
 export function barColors(theme: ThemeId): { media?: string; color: string }[] {

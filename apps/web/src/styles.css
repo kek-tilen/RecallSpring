@@ -37,52 +37,52 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
     color-scheme: dark;
-    --bg: #111916;
-    --surface: #18231f;
-    --surface-elevated: #1d2a25;
-    --primary: #5fc4b4;
-    --primary-hover: #82d5c8;
-    --on-primary: #0b1f1b;
-    --ink: #e4eeea;
-    --muted: #a3b8b0;
-    --border: #2f423b;
-    --border-strong: #466057;
-    --warning: #e0a874;
-    --warning-bg: #2c2117;
-    --danger: #f2877d;
-    --danger-bg: #2f1715;
-    --focus: #82d5c8;
-    --ramp-0: #34514b;
-    --ramp-1: #4e9c8d;
-    --ramp-2: #7ccfc0;
-    --ramp-3: #c3ede4;
-    --gap: #111916;
+    --bg: #161718;
+    --surface: #1e1f21;
+    --surface-elevated: #26282a;
+    --primary: #4fc7b6;
+    --primary-hover: #74d6c8;
+    --on-primary: #062320;
+    --ink: #ececea;
+    --muted: #a4a7a9;
+    --border: #2f3133;
+    --border-strong: #6b6f72;
+    --warning: #e3ad72;
+    --warning-bg: #2a2118;
+    --danger: #f08a80;
+    --danger-bg: #2c1817;
+    --focus: #74d6c8;
+    --ramp-0: #2c4a45;
+    --ramp-1: #3f9486;
+    --ramp-2: #6fcfbe;
+    --ramp-3: #bff0e6;
+    --gap: #161718;
     --shadow: none;
   }
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #111916;
-  --surface: #18231f;
-  --surface-elevated: #1d2a25;
-  --primary: #5fc4b4;
-  --primary-hover: #82d5c8;
-  --on-primary: #0b1f1b;
-  --ink: #e4eeea;
-  --muted: #a3b8b0;
-  --border: #2f423b;
-  --border-strong: #466057;
-  --warning: #e0a874;
-  --warning-bg: #2c2117;
-  --danger: #f2877d;
-  --danger-bg: #2f1715;
-  --focus: #82d5c8;
-  --ramp-0: #34514b;
-  --ramp-1: #4e9c8d;
-  --ramp-2: #7ccfc0;
-  --ramp-3: #c3ede4;
-  --gap: #111916;
+  --bg: #161718;
+  --surface: #1e1f21;
+  --surface-elevated: #26282a;
+  --primary: #4fc7b6;
+  --primary-hover: #74d6c8;
+  --on-primary: #062320;
+  --ink: #ececea;
+  --muted: #a4a7a9;
+  --border: #2f3133;
+  --border-strong: #6b6f72;
+  --warning: #e3ad72;
+  --warning-bg: #2a2118;
+  --danger: #f08a80;
+  --danger-bg: #2c1817;
+  --focus: #74d6c8;
+  --ramp-0: #2c4a45;
+  --ramp-1: #3f9486;
+  --ramp-2: #6fcfbe;
+  --ramp-3: #bff0e6;
+  --gap: #161718;
   --shadow: none;
 }
 

@@ -14,9 +14,9 @@
   }
   :root[data-theme="dark"] {
     color-scheme: dark;
-    --bg: #14201D; --surface: #1C2B27; --ink: #E3EEEA; --muted: #A7BAB2; --border: #33463F;
-    --primary: #5EC4B6; --primary-hover: #7FD3C7; --on-primary: #0B1A17; --danger: #F59A8F; --ok: #7DD3A8;
-    --focus: #5EC4B6;
+    --bg: #1E1F21; --surface: #26282A; --ink: #ECECEA; --muted: #A4A7A9; --border: #3A3C3E;
+    --primary: #4FC7B6; --primary-hover: #74D6C8; --on-primary: #062320; --danger: #F08A80; --ok: #7DD3A8;
+    --focus: #74D6C8;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink); font-size: 16px; line-height: 1.5; }
@@ -73,6 +73,15 @@
   .q-md th, .q-md td { border: 1px solid var(--border); padding: 4px 8px; text-align: left; }
   textarea.code-answer { font-family: ui-monospace, Consolas, monospace; font-size: 14px; line-height: 1.45;
     tab-size: 2; white-space: pre; overflow-x: auto; }
+  /* Dark C (2026-12-05): the form takes the chat's own background, text, borders and font when the chat gives them
+     (MCP Apps host context); otherwise a neutral graphite or white. Teal stays only as the accent. */
+  :root { --field: color-mix(in srgb, var(--ink) 4%, var(--bg)); --field-border: #8A9490; }
+  :root[data-theme="dark"] { --field: color-mix(in srgb, var(--ink) 6%, var(--bg)); --field-border: #6B6F72; }
+  textarea, input:not([type]), input[type="text"], input[type="number"], select {
+    background: var(--field); border-color: var(--field-border); }
+  button { border-radius: 999px; }
+  .eyebrow::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+    background: var(--primary); margin-right: 7px; vertical-align: 1px; }
 </style>
 </head>
 <body>
@@ -140,10 +149,20 @@ const CODE_HINT = "Code: Tab indents, Shift+Tab takes it back, Esc then Tab leav
     if (result && result.structuredContent) return result.structuredContent;
     try { return JSON.parse(result.content[0].text); } catch (e) { return null; }
   }
+  // Dark C (2026-12-05): only these host variables, and only values that look like a colour or a font list.
+  const HOST_VARS = { "--color-background-primary": "--bg", "--color-background-secondary": "--surface",
+    "--color-text-primary": "--ink", "--color-text-secondary": "--muted", "--color-border-primary": "--border",
+    "--font-sans": "--font-sans" };
+  function applyHostVars(vars) {
+    if (!vars || typeof vars !== "object") return;
+    for (const [from, to] of Object.entries(HOST_VARS)) {
+      const v = vars[from];
+      if (typeof v === "string" && v.length <= 200 && /^[#\w\s(),.%"'-]+$/.test(v)) document.documentElement.style.setProperty(to, v);
+    }
+  }
   function applyContext(ctx) {
     if (ctx && (ctx.theme === "dark" || ctx.theme === "light")) document.documentElement.dataset.theme = ctx.theme;
-    const vars = ctx && ctx.styles && ctx.styles.variables;
-    if (vars && vars["--font-sans"]) document.documentElement.style.setProperty("--font-sans", vars["--font-sans"]);
+    applyHostVars(ctx && ctx.styles && ctx.styles.variables);
   }
 
   function collect() {
