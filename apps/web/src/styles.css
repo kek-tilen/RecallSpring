@@ -11201,3 +11201,45 @@ input.switch:checked {
     padding: 14px 16px 0;
   }
 }
+
+/* Review: one card per course with its colour as a thin band on the left (2026-12-05). */
+.review-courses {
+  display: grid;
+  gap: 10px;
+}
+
+.review-course,
+.review-course:first-child {
+  position: relative;
+  padding: 14px 16px 14px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--card);
+  box-shadow: var(--elev-1);
+}
+
+.review-course::before {
+  content: "";
+  position: absolute;
+  left: 7px;
+  top: 12px;
+  bottom: 12px;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--cc, var(--border-strong));
+}
+
+.review-course-name {
+  font-size: var(--fs-4);
+}
+
+/* Focus: the clock as an instrument card on the page (2026-12-05). */
+.focus-timer .timer-stage.instrument-stage {
+  border-radius: var(--r-l);
+  padding: 22px 16px 24px;
+  box-shadow: 0 14px 34px var(--player-glow, transparent);
+}
+
+.focus-timer .timer-stage:not(.instrument-stage) {
+  border-radius: var(--r-l);
+}

@@ -444,10 +444,11 @@ function FamilyDetail({ f, terms = [] }: { f: Family; terms?: string[] }) {
             )}
             {last.status !== "open" && (
               <div className="results-actions">
-                {last.status === "submitted" && last.mode === "practice" && <RetakeMissed f={f} c={quiz.comparison ?? null} />}
-                <Link to={`/simulations/${last.id}`} className="btn small">
+                {/* Open answers first and primary, Retake beside it (2026-12-05). */}
+                <Link to={`/simulations/${last.id}`} className="btn small primary">
                   Open answers
                 </Link>
+                {last.status === "submitted" && last.mode === "practice" && <RetakeMissed f={f} c={quiz.comparison ?? null} />}
               </div>
             )}
           </>
@@ -476,7 +477,7 @@ function RetakeMissed({ f, c }: { f: Family; c: QuizComparison | null }) {
     <>
       <button
         type="button"
-        className="btn small primary"
+        className="btn small"
         disabled={go.isPending || waiting || missed === 0}
         title={waiting ? "Waits until every answer is graded." : missed === 0 ? "Every question has full points." : undefined}
         onClick={() => go.mutate()}

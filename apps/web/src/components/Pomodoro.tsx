@@ -634,11 +634,30 @@ export function useBackgroundImage(enabled: boolean): string | null {
 
 /** The chosen background behind the timer: colours, or the learner's image darkened by `dim`. Used by focus
  * mode and as the live preview on the Focus page, so a choice is visible at once. */
-export function FocusStage({ settings, className, children }: { settings: PomodoroSettings; className: string; children: ReactNode }) {
+/** The Theme background in the page's preview is an instrument card like the audio player (2026-12-05); focus mode
+ * and the other backgrounds stay as chosen. */
+const INSTRUMENT = "linear-gradient(160deg, var(--player-1), var(--player-2) 55%, var(--player-3))";
+
+export function FocusStage({
+  settings,
+  className,
+  instrument = false,
+  children,
+}: {
+  settings: PomodoroSettings;
+  className: string;
+  instrument?: boolean;
+  children: ReactNode;
+}) {
   const bg = BACKGROUNDS.find((b) => b.id === settings.background) ?? BACKGROUNDS[0]!;
   const image = useBackgroundImage(bg.id === "image");
+  const card = instrument && bg.id === "theme";
   return (
-    <div className={`focus-stage ${className}`} data-tone={bg.tone} style={{ background: bg.css }}>
+    <div
+      className={`focus-stage ${className}${card ? " instrument-stage" : ""}`}
+      data-tone={card ? "dark" : bg.tone}
+      style={{ background: card ? INSTRUMENT : bg.css }}
+    >
       {bg.id === "image" && image && <img className="focus-stage-bg" src={image} alt="" />}
       {bg.id === "image" && <div className="focus-stage-scrim" style={{ opacity: settings.dim / 100 }} />}
       <div className="focus-stage-body">{children}</div>

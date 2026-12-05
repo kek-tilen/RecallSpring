@@ -150,6 +150,27 @@ function show(path: string) {
 
 const dot = (n: number) => screen.getByRole("button", { name: new RegExp(`^Question ${n}:`) });
 
+describe("Review cards (2026-12-05)", () => {
+  it("puts the most overdue course first and makes only its Review now primary", async () => {
+    const due = (concept: string, course: string, at: string) => ({ concept_id: concept, course_id: course, term: concept, due_at: at, is_due: true, step: 1, evidence_count: 1, lapse_count: 0, last_review_at: null, due_reason: {} });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const path = new URL(typeof input === "string" ? input : (input as Request).url, "http://localhost").pathname.replace("/api/v1", "");
+      if (path === "/reviews/due") return json({ items: [due("c1", "k1", "2026-11-30T08:00:00Z"), due("c2", "k2", "2026-11-20T08:00:00Z"), due("c3", "k2", "2026-11-21T08:00:00Z")], note: "" });
+      if (path === "/courses") return json([{ id: "k1", title: "Cell Biology", color: "green" }, { id: "k2", title: "Linear Algebra", color: "blue" }]);
+      if (path === "/reviews/runs") return json({ items: [] });
+      if (path === "/answers/waiting") return json({ items: [], total: 0 });
+      if (path === "/settings/assistants") return json({ items: [], in_use: null, chosen: null });
+      if (path === "/auth/session") return json({ user: { assistant: null } });
+      return json({ items: [] });
+    });
+    show("/review");
+    await screen.findByText("Linear Algebra");
+    const links = await screen.findAllByRole("link", { name: "Review now" });
+    expect(links.map((l) => l.getAttribute("href"))).toEqual(["/review/now/k2", "/review/now/k1"]);
+    expect(links.map((l) => l.className.includes("primary"))).toEqual([true, false]);
+  });
+});
+
 describe("Review now (2026-11-27)", () => {
   it("offers Review now beside Review in… per course, and the answers waiting for a grade", async () => {
     serve({ waiting: WAITING });

@@ -74,7 +74,7 @@ function Timer() {
         {course ? course.title : "No course"} · block {Math.min(run.round, settings.rounds)} of {settings.rounds} · {PHASE_LABEL[run.phase].toLowerCase()}{" "}
         {length} min
       </p>
-      <FocusStage settings={settings} className="timer-stage">
+      <FocusStage settings={settings} className="timer-stage" instrument>
         <p className="sr-only">Now: {PHASE_LABEL[run.phase]}</p>
         <div className="timer-face">
           <ClockFace face={settings.face} ms={left} total={run.totalMs} />

@@ -7,7 +7,7 @@ import { dateLabel, daysFromToday, nextDays, plural, relativeDay, shortDay, time
 import { courseTitles, keys, useCourses, useFactsDue, useReviews } from "../queries";
 import type { CourseColor, FactsDue, OpenReviewRun, ReviewItem } from "../types";
 import { factsWords } from "./Facts";
-import { CourseDot } from "../components/organise";
+import { CourseDot, cc } from "../components/organise";
 import { StudyIn } from "../components/StudyIn";
 import { WaitingForGrade } from "../components/WaitingForGrade";
 
@@ -263,11 +263,11 @@ export function useOpenReviewRuns() {
   return useQuery({ queryKey: keys.reviewRuns, queryFn: () => get<{ items: OpenReviewRun[] }>("/reviews/runs") });
 }
 
-function ContinueRun({ run }: { run: OpenReviewRun }) {
+function ContinueRun({ run, main }: { run: OpenReviewRun; main: boolean }) {
   const at = (run.next_position ?? 0) + 1;
   return (
     <>
-      <Link to={`/review/now/${run.course_id}`} className="btn small primary">
+      <Link to={`/review/now/${run.course_id}`} className={main ? "btn small primary" : "btn small"}>
         Continue review · {at} of {run.total}
       </Link>
       <span className="tiny muted review-run-progress">
@@ -315,7 +315,11 @@ function DueNow({
   for (const courseId of runs.keys()) if (!due.has(courseId)) due = new Map([[courseId, []], ...due]);
   // a course with only facts for today is listed too, after the others
   for (const courseId of facts.keys()) if (!due.has(courseId)) due = new Map([...due, [courseId, []]]);
-  const order = [...due.entries()].sort(([a], [b]) => Number(runs.has(b)) - Number(runs.has(a)));
+  // A started review first, then the most overdue course: only the first card's button is primary (2026-12-05).
+  const overdue = (list: ReviewItem[]) => list.filter((i) => daysFromToday(i.due_at) < 0).length;
+  const order = [...due.entries()].sort(
+    ([a, x], [b, y]) => Number(runs.has(b)) - Number(runs.has(a)) || overdue(y) - overdue(x) || y.length - x.length,
+  );
   return (
     <section className="review-now" aria-labelledby="review-now-title">
       <h2 id="review-now-title" className="sr-only">
@@ -325,13 +329,13 @@ function DueNow({
         <p className="muted">Nothing is due now. The next reviews are listed beside this.</p>
       ) : (
         <ul className="review-courses">
-          {order.map(([courseId, list]) => {
+          {order.map(([courseId, list], index) => {
             const title = titles[courseId] ?? "Course";
             const run = runs.get(courseId);
             const f = facts.get(courseId);
             const concepts = list.length > 0 || !!run;
             return (
-              <li key={courseId} className="review-course">
+              <li key={courseId} className={`review-course ${cc(colors.get(courseId))}`}>
                 <div className="review-course-head">
                   <CourseDot color={colors.get(courseId)} />
                   <span className="review-course-name">{title}</span>
@@ -339,9 +343,9 @@ function DueNow({
                 </div>
                 {concepts && <div className="review-course-actions">
                   {run ? (
-                    <ContinueRun run={run} />
+                    <ContinueRun run={run} main={index === 0} />
                   ) : (
-                    <Link to={`/review/now/${courseId}`} className="btn small primary">
+                    <Link to={`/review/now/${courseId}`} className={index === 0 ? "btn small primary" : "btn small"}>
                       Review now
                     </Link>
                   )}
