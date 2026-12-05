@@ -272,7 +272,7 @@ footer a { color: var(--muted); }
         <img class="diagram" src="assets/diagrams/how-it-works-light.svg" alt="You study in your own assistant, which talks to RecallSpring on your computer through the MCP connector; RecallSpring schedules your reviews, plans up to the exam and keeps every grade, next to your material, notes, answers and history. Optionally, answers can also be graded in the app with your own key">
       </picture>
       <ol class="steps">
-        <li><strong>Add your course and material</strong><span>Slides, PDFs, Office files, photos of your notes. Set the date of your exam and add an old paper if you have one.</span></li>
+        <li><strong>Add your course and material</strong><span>Slides, PDFs, Office files, photos of your notes, recorded lectures. Or move in from Anki, a ChatGPT export or a folder. Set the date of your exam and add an old paper if you have one.</span></li>
         <li><strong>Study with your assistant</strong><span>It reads today's plan, teaches from your material with page citations, and asks you to summarise before any question.</span></li>
         <li><strong>Answer, get graded, move on</strong><span>Every answer is saved before it is graded, with its reasons and sources. RecallSpring decides what to review and when.</span></li>
       </ol>
@@ -303,7 +303,7 @@ footer a { color: var(--muted); }
         are planned from them, with or without an assistant.</p>
       <div class="gallery" data-gallery>
         <figure><a href="assets/screenshots/results.webp"><img src="assets/screenshots/results.webp" width="1600" height="1270" loading="lazy" alt="The simulation in RecallSpring: 10.5 of 25 points, each question with the answer as written, its grade and the assistant's feedback"></a><figcaption><b>Results.</b> Each answer as you wrote it, its grade and feedback, and what a full answer covers.</figcaption></figure>
-        <figure><a href="assets/screenshots/review.webp"><img src="assets/screenshots/review.webp" width="1600" height="1210" loading="lazy" alt="Review: ten concepts due across five courses; Cell Biology expanded with each concept's due date and why, such as Solid last time, next review in three days"></a><figcaption><b>Review.</b> What is due in each course and why. Review now asks your saved questions from memory.</figcaption></figure>
+        <figure><a href="assets/screenshots/review.webp"><img src="assets/screenshots/review.webp" width="1600" height="1210" loading="lazy" alt="Review: a card per course with what is due, the one to start with first"></a><figcaption><b>Review.</b> A card per course with what is due, the one to start with first. Review now asks your saved questions from memory.</figcaption></figure>
       </div>
     </div>
   </section>
@@ -313,12 +313,15 @@ footer a { color: var(--muted); }
       <h2>More to it</h2>
       <p class="sub">Besides studying with your assistant, RecallSpring has a few things of its own for the weeks before an exam.</p>
       <div class="grid">
-        <div class="card"><h3>Review now</h3><p>Answer your saved questions from memory, right in RecallSpring. Leave and continue later, look back and change an answer.</p></div>
+        <div class="card"><h3>Review now</h3><p>Answer your saved questions from memory, right in RecallSpring. Leave and continue later, look back and change an answer. On the exam day, an optional warm-up of five short questions.</p></div>
         <div class="card"><h3>Facts to learn by heart</h3><p>Ports, abbreviations, dates. Short typed answers, checked without a model and spaced so each comes up on several days before the exam. They never count toward a concept's grade.</p></div>
-        <div class="card"><h3>Exam simulations</h3><p>Timed, in the style of your old paper. One question at a time or all on one page; what you write is saved as a draft and never lost.</p></div>
+        <div class="card"><h3>Exam simulations</h3><p>Timed, in the style of your old paper, with open questions, closed ones and select all that apply, scored by the rule your course uses. What you write is saved as a draft and never lost.</p></div>
+        <div class="card"><h3>Lectures and podcasts</h3><p>Upload a recording and listen with a transcript that follows along, chapters and your place kept on every device. A computer of your own can transcribe it; nothing goes to an outside service.</p></div>
+        <div class="card"><h3>Move in from Anki</h3><p>Bring an Anki deck: short answers become facts, long ones material your assistant can turn into concepts. One screen shows what you will get first. ChatGPT exports and whole folders work too.</p></div>
+        <div class="card"><h3>See a file as it looks</h3><p>PDF, Word and PowerPoint pages as they are, next to the text. A citation or a search result opens the right page.</p></div>
         <div class="card"><h3>A cheat sheet per exam</h3><p>Key points and formulas from your material with page references, plus your own mistakes if you like. Print it on one A4 side or longer.</p></div>
         <div class="card"><h3>Grading in the app, if you want it</h3><p>Add your own key (Azure OpenAI, Claude or another compatible service) to grade what you answer in RecallSpring. It stops at the monthly limit you set.</p></div>
-        <div class="card"><h3>On your phone</h3><p>Install the web app from the browser. Review now and Results are laid out for a small screen; reach it over HTTPS when it runs on a computer at home.</p></div>
+        <div class="card"><h3>On your phone</h3><p>Install the web app from the browser. Review now, Results and the Focus timer are laid out for a small screen, and the timer runs in sync on all your devices.</p></div>
       </div>
       <div class="gallery more-shots" data-gallery>
         <figure><a href="assets/screenshots/facts-tab.webp"><img src="assets/screenshots/facts-tab.webp" width="1600" height="1190" loading="lazy" alt="A course's Facts tab: nine facts in three groups, each with its state (recalled, due today or new) and next date"></a><figcaption><b>The course's facts</b> by group, with what is due today and what is new.</figcaption></figure>
@@ -343,7 +346,7 @@ footer a { color: var(--muted); }
           <div class="cmd"><code id="cmd-ps">irm https://recallspring.org/install.ps1 | iex</code><button type="button" data-copy="cmd-ps">Copy</button></div>
         </div>
       </div>
-      <p class="note">Prefer to read it first? Download the script from the <a href="https://github.com/kek-tilen/RecallSpring/releases">releases</a>, read it, then run it. A Windows version without Docker is on the way.</p>
+      <p class="note">For Word and PowerPoint pages as they look, choose the full image (about 1 GB instead of 500 MB): <a href="https://github.com/kek-tilen/RecallSpring/blob/main/docs/install-docker.md#2-install">see the options</a>. Prefer to read it first? Download the script from the <a href="https://github.com/kek-tilen/RecallSpring/releases">releases</a>, read it, then run it. A Windows version without Docker is on the way.</p>
       <ul class="checks">
         <li>Checks every file against the release's SHA-256 hashes</li>
         <li>Reachable from your own computer only (127.0.0.1)</li>
@@ -360,10 +363,12 @@ footer a { color: var(--muted); }
     <div class="wrap">
       <h2>A look inside</h2>
       <div class="gallery" data-gallery>
+        <figure><a href="assets/screenshots/course.webp"><img src="assets/screenshots/course.webp" width="1600" height="1000" loading="lazy" alt="A course: where you stand for the midterm exam, and every concept with its state and next review"></a><figcaption>A course and where you stand for the next exam.</figcaption></figure>
         <figure><a href="assets/screenshots/courses.webp"><img src="assets/screenshots/courses.webp" width="1600" height="749" loading="lazy" alt="Courses, each with its next midterm exam and progress"></a><figcaption>Courses, each with its next exam and progress.</figcaption></figure>
         <figure><a href="assets/screenshots/exams.webp"><img src="assets/screenshots/exams.webp" width="1600" height="749" loading="lazy" alt="Exams on one timeline, with readiness and the weakest topics first"></a><figcaption>Exams on one timeline, weakest topics first.</figcaption></figure>
-        <figure><a href="assets/screenshots/answer.webp"><img src="assets/screenshots/answer.webp" width="1600" height="1000" loading="lazy" alt="A graded answer with the reasons, the sources it was checked against and the next review date"></a><figcaption>A graded answer with its reasons, sources and next review.</figcaption></figure>
+        <figure><a href="assets/screenshots/answer.webp"><img src="assets/screenshots/answer.webp" width="1600" height="1000" loading="lazy" alt="A concept's page: your answers with their grades and feedback, why it is due for review, and where it is in your material"></a><figcaption>A concept: every answer with its grade and feedback, and why it is due.</figcaption></figure>
         <figure><a href="assets/screenshots/focus.webp"><img src="assets/screenshots/focus.webp" width="1600" height="1000" loading="lazy" alt="Focus: a Pomodoro timer with the Dot Matrix clock face, block 2 of 4 for Cell Biology, and focus time for the last seven days"></a><figcaption>Focus timer with six clock faces; time counts toward the course.</figcaption></figure>
+        <figure><a href="assets/screenshots/settings.webp"><img src="assets/screenshots/settings.webp" width="1600" height="1000" loading="lazy" alt="Settings: minutes a day as a week of bars you drag, saved by itself"></a><figcaption>Your week of study minutes, dragged into shape.</figcaption></figure>
       </div>
       <h3 class="row">Ten themes, light by default</h3>
       <div class="themes" data-gallery>

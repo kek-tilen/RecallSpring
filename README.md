@@ -139,7 +139,7 @@ A full study session, from a lesson with a diagram to an exam simulation and its
     <td align="center"><sub>Exams on one timeline, weakest topics first</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="assets/screenshots/answer.webp" alt="A graded answer with the reasons, the sources it was checked against and the next review date" /></td>
+    <td width="50%"><img src="assets/screenshots/answer.webp" alt="A concept's page: your answers with their grades and feedback, why it is due for review, and where it is in your material" /></td>
     <td width="50%"><img src="assets/screenshots/assistants.webp" alt="Settings: the assistants you study with, side by side" /></td>
   </tr>
   <tr>
