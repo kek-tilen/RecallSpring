@@ -113,6 +113,38 @@ describe("Exams as drawn (2026-11-27)", () => {
   });
 });
 
+describe("Waiting for your result (2026-12-05)", () => {
+  it("moves a past date without an answer out of Coming up and asks how it went", async () => {
+    const patches: unknown[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const path = new URL(typeof input === "string" ? input : (input as Request).url, "http://localhost").pathname.replace("/api/v1", "");
+      if (path === "/targets/w1" && init?.method === "PATCH") {
+        patches.push(JSON.parse(String(init.body)));
+        return json({});
+      }
+      if (path === "/targets") return json([target("t1", "Midterm 1", 10), target("w1", "Midterm 0", -6)]);
+      if (path.startsWith("/targets/") && path.endsWith("/readiness")) return json(readiness(path.split("/")[2]!));
+      if (path === "/courses") return json([{ id: "k1", title: "Cell Biology", status: "active" }]);
+      if (path === "/groups") return json([]);
+      if (path === "/settings/assistants") return json({ items: [], in_use: null, chosen: null });
+      if (path === "/targets/deleted") return json([]);
+      return json({});
+    });
+    show();
+    const waiting = await screen.findByRole("list", { name: "Waiting for your result" });
+    const row = within(waiting).getByRole("button");
+    expect(row.textContent).toContain("Midterm 0");
+    expect(row.textContent).toContain("date passed");
+    expect(row.textContent).toContain("How did it go?");
+    expect(within(screen.getByRole("list", { name: "Coming up" })).queryByText("Midterm 0")).toBeNull();
+    fireEvent.click(row);
+    const ask = await screen.findByRole("group", { name: "How did Midterm 0 go?" });
+    expect(within(ask).getByRole("link", { name: "The date moved" }).getAttribute("href")).toBe("/courses/k1?tab=targets");
+    fireEvent.click(within(ask).getByRole("button", { name: "Passed" }));
+    await vi.waitFor(() => expect(patches).toEqual([{ status: "passed" }]));
+  });
+});
+
 describe("Exam timeline labels", () => {
   it("never lets labels touch when exams cluster in one week, and shortens long course names", () => {
     const long = "History of European political thought and institutions";

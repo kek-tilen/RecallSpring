@@ -1,4 +1,4 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { API, request } from "../api";
@@ -19,6 +19,8 @@ import { MiniReadiness } from "./Readiness";
 const SHORT = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 const shortDate = (iso: string) => SHORT.format(new Date(`${iso}T00:00:00Z`));
 const isBehind = (t: Target) => t.status === "passed" || t.status === "cancelled";
+/** The date is past and the learner has not said how it went (2026-12-05): its own group, not "Coming up". */
+export const waitsForResult = (t: Target) => !isBehind(t) && t.status !== "failed" && t.days_left < 0;
 const STATUS_WORD: Record<string, string> = { passed: "passed", failed: "not passed yet", cancelled: "cancelled" };
 const CAPACITY = {
   ok: { tone: "chip tint-chip", label: "On track" },
@@ -32,7 +34,7 @@ function shorten(s: string, max: number): string {
 }
 
 function daysWord(n: number): string {
-  if (n < 0) return "passed";
+  if (n < 0) return "date passed";
   if (n === 0) return "today";
   return plural(n, "day");
 }
@@ -119,7 +121,8 @@ export function Timeline({ targets }: { targets: TimelineTarget[] }) {
             )}
           </g>
         ))}
-        <line x1={x(today)} y1={axis - 30 - top} x2={x(today)} y2={axis + 8} className="tl-today-line" />
+        {/* Only around the axis: a line up through the labels made them hard to read (2026-12-05). */}
+        <line x1={x(today)} y1={axis - 12} x2={x(today)} y2={axis + 8} className="tl-today-line" />
         <text x={x(today)} y={axis + 20} className="tl-today-label" textAnchor="middle">
           Today
         </text>
@@ -176,6 +179,7 @@ function ExamRow({ t, on, pick }: { t: TimelineTarget; on: boolean; pick: () => 
         <span className="row" style={{ gap: 6 }}>
           {(t.duplicates?.length ?? 0) > 0 && <span className="chip warn">Possible duplicate</span>}
           {t.status === "failed" && <span className="chip warn">Retake</span>}
+          {waitsForResult(t) && <span className="chip">How did it go?</span>}
           {cap && <span className={cap.tone}>{cap.label}</span>}
         </span>
       </button>
@@ -206,6 +210,32 @@ function countsLine(s: ExamReadiness["summary"]): string {
     .join(" · ");
 }
 
+/** Passed, not passed, or the date moved: the same three answers as on Today. */
+function HowDidItGo({ t }: { t: TimelineTarget }) {
+  const qc = useQueryClient();
+  const change = useMutation({
+    mutationFn: (status: "passed" | "failed") => request(`/targets/${t.id}`, { method: "PATCH", json: { status } }),
+    onSuccess: () => void qc.invalidateQueries(),
+  });
+  return (
+    <div className="notice small exam-outcome" role="group" aria-label={`How did ${t.name} go?`}>
+      <strong>How did it go?</strong> The date has passed. Your answer sets what happens to its reviews.
+      <div className="home-notice-actions">
+        <button type="button" className="btn small" disabled={change.isPending} onClick={() => change.mutate("passed")}>
+          Passed
+        </button>
+        <button type="button" className="btn small" disabled={change.isPending} onClick={() => change.mutate("failed")}>
+          Not passed
+        </button>
+        <Link to={`/courses/${t.course_id}?tab=targets`} className="btn small">
+          The date moved
+        </Link>
+      </div>
+      {change.error && <ErrorNote error={change.error} />}
+    </div>
+  );
+}
+
 function ExamDetail({ t, onEdit }: { t: TimelineTarget; onEdit: () => void }) {
   const q = useReadiness(t.id);
   const course = { id: t.course_id, title: t.course_title };
@@ -229,6 +259,7 @@ function ExamDetail({ t, onEdit }: { t: TimelineTarget; onEdit: () => void }) {
           </Link>
         </span>
       </div>
+      {waitsForResult(t) && <HowDidItGo t={t} />}
       <Async q={q} lines={4}>
         {(r) => {
           const first = weakestFirst(r);
@@ -325,9 +356,10 @@ export function ExamsPage() {
       <Async q={q} lines={5}>
         {(all) => {
           const mine = all.filter((t) => !archivedCourses.has(t.course_id));
-          const coming = mine.filter((t) => !isBehind(t)).sort((a, b) => a.due_date.localeCompare(b.due_date));
+          const coming = mine.filter((t) => !isBehind(t) && !waitsForResult(t)).sort((a, b) => a.due_date.localeCompare(b.due_date));
+          const waiting = mine.filter(waitsForResult).sort((a, b) => a.due_date.localeCompare(b.due_date));
           const behind = mine.filter(isBehind).sort((a, b) => b.due_date.localeCompare(a.due_date));
-          const picked = mine.find((t) => t.id === params.get("exam")) ?? coming[0] ?? behind[0];
+          const picked = mine.find((t) => t.id === params.get("exam")) ?? coming[0] ?? waiting[0] ?? behind[0];
           const pick = (t: TimelineTarget) => setParams({ exam: t.id }, { replace: true });
           if (mine.length === 0) {
             return (
@@ -352,6 +384,16 @@ export function ExamsPage() {
                         <ExamRow key={t.id} t={t} on={t.id === picked?.id} pick={() => pick(t)} />
                       ))}
                     </ul>
+                  )}
+                  {waiting.length > 0 && (
+                    <>
+                      <div className="exams-label">Waiting for your result</div>
+                      <ul className="exam-rows" aria-label="Waiting for your result">
+                        {waiting.map((t) => (
+                          <ExamRow key={t.id} t={t} on={t.id === picked?.id} pick={() => pick(t)} />
+                        ))}
+                      </ul>
+                    </>
                   )}
                   {behind.length > 0 && (
                     <>
