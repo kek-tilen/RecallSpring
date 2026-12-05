@@ -10795,3 +10795,120 @@ textarea.code-answer {
 .anki-switch > span > span { display: block; }
 .anki-update { border: 1.5px solid var(--primary); background: var(--surface); border-radius: var(--radius-control); padding: 12px 14px; }
 .anki-select, .anki-new { font: inherit; padding: 7px 10px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); width: 100%; }
+
+/* ------------------------------------------------------------------ component kit (2026-12-05)
+   One type scale, three radii, very soft shadows, a quieter aside surface and a tint for every theme. Later page
+   work moves the hard-coded sizes onto these tokens step by step. */
+
+:root {
+  --fs-1: 0.75rem;
+  --fs-2: 0.85rem;
+  --fs-3: 0.95rem;
+  --fs-4: 1.05rem;
+  --fs-5: 1.25rem;
+  --fs-6: 1.6rem;
+  --fs-7: 2.1rem;
+  --r-s: 8px;
+  --r-m: 14px;
+  --r-l: 20px;
+  --card: var(--surface-elevated);
+  --line: color-mix(in srgb, var(--border) 85%, transparent);
+  --aside: color-mix(in srgb, var(--surface) 55%, var(--page, var(--bg)));
+  --elev-1: 0 1px 2px rgb(20 30 28 / 4%), 0 4px 14px rgb(20 30 28 / 4%);
+  --elev-2: 0 2px 4px rgb(20 30 28 / 5%), 0 10px 28px rgb(20 30 28 / 7%);
+  --tint: color-mix(in srgb, var(--primary) 14%, var(--page, var(--bg)));
+  --tint-ink: var(--primary);
+}
+
+/* Dark themes: shadows need more weight to be seen at all; the aside sits closer to the page. */
+:root[data-theme="dark"],
+:root[data-theme="oled"],
+:root[data-theme="nord"],
+:root[data-theme="dracula"],
+:root[data-theme="gruvbox"],
+:root[data-theme="blossom-dark"] {
+  --elev-1: 0 1px 2px rgb(0 0 0 / 22%), 0 6px 16px rgb(0 0 0 / 14%);
+  --elev-2: 0 2px 4px rgb(0 0 0 / 26%), 0 12px 30px rgb(0 0 0 / 22%);
+  --aside: color-mix(in srgb, var(--surface) 45%, var(--page, var(--bg)));
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --elev-1: 0 1px 2px rgb(0 0 0 / 22%), 0 6px 16px rgb(0 0 0 / 14%);
+    --elev-2: 0 2px 4px rgb(0 0 0 / 26%), 0 12px 30px rgb(0 0 0 / 22%);
+    --aside: color-mix(in srgb, var(--surface) 45%, var(--page, var(--bg)));
+  }
+}
+
+/* Very soft shadows replace "none" in every theme (2026-12-05). */
+:root,
+:root[data-theme] {
+  --shadow: var(--elev-1);
+}
+
+/* Active place (navigation option b, 2026-12-05): light themes use the tint; dark themes an accent pill, because
+   the tint is too close to the rail there (1.1-1.3:1). A short bar marks the item in both. */
+.rail nav a,
+.rail-foot a {
+  position: relative;
+}
+
+.rail nav a.active,
+.rail-foot a.active {
+  background: var(--tint);
+  color: var(--tint-ink);
+  font-weight: 650;
+}
+
+.rail nav a.active::before,
+.rail-foot a.active::before {
+  content: "";
+  position: absolute;
+  left: -12px;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--primary);
+}
+
+.settings-page .settings-toc a[aria-current="page"] {
+  background: var(--tint);
+  color: var(--tint-ink);
+  font-weight: 650;
+}
+
+:root[data-theme="dark"] :is(.rail nav a.active, .rail-foot a.active, .settings-page .settings-toc a[aria-current="page"]),
+:root[data-theme="oled"] :is(.rail nav a.active, .rail-foot a.active, .settings-page .settings-toc a[aria-current="page"]),
+:root[data-theme="nord"] :is(.rail nav a.active, .rail-foot a.active, .settings-page .settings-toc a[aria-current="page"]),
+:root[data-theme="dracula"] :is(.rail nav a.active, .rail-foot a.active, .settings-page .settings-toc a[aria-current="page"]),
+:root[data-theme="gruvbox"] :is(.rail nav a.active, .rail-foot a.active, .settings-page .settings-toc a[aria-current="page"]),
+:root[data-theme="blossom-dark"] :is(.rail nav a.active, .rail-foot a.active, .settings-page .settings-toc a[aria-current="page"]) {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+:root[data-theme="dark"] :is(.rail nav a.active, .rail-foot a.active)::before,
+:root[data-theme="oled"] :is(.rail nav a.active, .rail-foot a.active)::before,
+:root[data-theme="nord"] :is(.rail nav a.active, .rail-foot a.active)::before,
+:root[data-theme="dracula"] :is(.rail nav a.active, .rail-foot a.active)::before,
+:root[data-theme="gruvbox"] :is(.rail nav a.active, .rail-foot a.active)::before,
+:root[data-theme="blossom-dark"] :is(.rail nav a.active, .rail-foot a.active)::before {
+  background: var(--ink);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) :is(.rail nav a.active, .rail-foot a.active, .settings-page .settings-toc a[aria-current="page"]) {
+    background: var(--primary);
+    color: var(--on-primary);
+  }
+
+  :root:not([data-theme]) :is(.rail nav a.active, .rail-foot a.active)::before {
+    background: var(--ink);
+  }
+}
+
+.rail nav a.active .count,
+.rail nav a.active svg {
+  color: inherit;
+}
