@@ -9,9 +9,11 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import io
 import json
 import os
 import uuid
+import zipfile
 from importlib import resources
 from pathlib import Path
 from typing import Any, Literal
@@ -1170,6 +1172,16 @@ def import_roots() -> list[Path]:
     return [home / "Documents", home / "Downloads", home / "Desktop"]
 
 
+def _local_only(course_id: str) -> None:
+    """The remote connector runs on the server: it cannot see the learner's computer (2026-12-06)."""
+    if _remote:
+        raise ToolError(
+            "This connector runs on the RecallSpring server and cannot read files on the learner's computer. Ask "
+            f"the learner to add them in RecallSpring instead: {web_link(f'/library/course/{course_id}')} (files, "
+            "a ZIP or a whole folder by drag and drop), or paste the text into the chat for add_text_source."
+        )
+
+
 def _allowed_file(path: str) -> Path:
     try:
         resolved = Path(path).expanduser().resolve(strict=True)
@@ -1251,6 +1263,7 @@ async def import_file(
     folder: optional library folder inside the course, as a path ("Lectures / Week 3"); missing folders are
     created. Use the learner's own folder names (get_course_outline lists them); leave empty when they have none.
     Returns the extraction status and the citable section IDs/labels."""
+    _local_only(course_id)
     file = _allowed_file(path)
     data = await asyncio.to_thread(file.read_bytes)
     digest = hashlib.sha256(data).hexdigest()
@@ -1258,6 +1271,114 @@ async def import_file(
     fields = {"course_id": course_id, "category": category, **({"folder": folder} if folder else {})}
     source = await get_client().post_file("/sources", fields, (file.name, data), idempotency_key=key)
     return as_json(await _wait_for_extraction(source["id"]))
+
+
+MAX_FOLDER_FILES = 500
+MAX_FOLDER_BYTES = 300 * 1024 * 1024
+
+
+def _pack_folder(path: str) -> tuple[bytes, str, list[str]]:
+    """Every importable file below an allowed folder, packed as a ZIP that keeps the folder's own name and its
+    sub-folders. Hidden files and folders are left out; returns the ZIP, the folder's name and what was skipped."""
+    try:
+        root = Path(path).expanduser().resolve(strict=True)
+    except OSError as exc:
+        raise ToolError(f"Folder not found: {path}") from exc
+    roots = [r.resolve() for r in import_roots() if r.exists()]
+    if not root.is_dir() or not any(root.is_relative_to(r) and root != r for r in roots):
+        raise ToolError("Only folders inside these folders can be imported: " + ", ".join(str(r) for r in roots))
+    files: list[Path] = []
+    skipped: list[str] = []
+    total = 0
+    for f in sorted(root.rglob("*")):
+        rel = f.relative_to(root)
+        if any(part.startswith(".") for part in rel.parts) or not f.is_file():
+            continue
+        if f.resolve().parent != f.parent.resolve() or not f.resolve().is_relative_to(root):
+            skipped.append(f"{rel.as_posix()} (a link outside the folder)")
+            continue
+        if f.suffix.lower() not in IMPORT_EXTENSIONS:
+            skipped.append(f"{rel.as_posix()} (this kind of file is not supported)")
+            continue
+        size = f.stat().st_size
+        if size > MAX_IMPORT_BYTES or total + size > MAX_FOLDER_BYTES or len(files) >= MAX_FOLDER_FILES:
+            skipped.append(f"{rel.as_posix()} (too large or too many files for one import)")
+            continue
+        files.append(f)
+        total += size
+    if not files:
+        raise ToolError(
+            "No supported files in this folder. " + (f"Skipped: {', '.join(skipped[:10])}" if skipped else "")
+        )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in files:
+            z.write(f, f"{root.name}/{f.relative_to(root).as_posix()}")
+    return buf.getvalue(), root.name, skipped
+
+
+@mcp.tool(annotations=APPEND)
+async def import_folder(
+    course_id: str,
+    path: str,
+    category: Literal["material", "notes", "exercises", "past_paper", "other"] = "material",
+    folder: str | None = None,
+) -> str:
+    """Import a whole folder from this computer into a course, keeping its name and sub-folders as library folders
+    (e.g. "Lectures/Week 3/slides.pdf"). Only when the learner asks for a folder; for one file use import_file.
+    Every file import_file accepts is taken; hidden files, other kinds and anything over 500 files or 300 MB are
+    listed as skipped. folder: optional library folder path to put it under. The files go straight to RecallSpring,
+    not through the chat; text extraction runs afterwards (check with get_source_status)."""
+    _local_only(course_id)
+    data, name, skipped = await asyncio.to_thread(_pack_folder, path)
+    digest = hashlib.sha256(data).hexdigest()
+    key = str(uuid.uuid5(uuid.NAMESPACE_URL, f"folder:{course_id}:{category}:{folder or ''}:{digest}"))
+    fields = {"course_id": course_id, "category": category, **({"folder": folder} if folder else {})}
+    result = await get_client().post_file("/sources/zip", fields, (f"{name}.zip", data), idempotency_key=key)
+    if skipped:
+        result = {**result, "skipped_on_this_computer": skipped[:50]}
+    return as_json(result)
+
+
+@mcp.tool(annotations=APPEND)
+async def transcription(
+    source_id: str,
+    action: Literal["status", "start", "stop"] = "status",
+    language: str | None = None,
+) -> str:
+    """Turn a recorded lecture or podcast (an audio source) into timed text with the server's own transcriber.
+    status: whether it can be transcribed now (a transcriber online, the learner's minutes left today) and the
+    progress. start: only when the learner asks for it; language as a code ("sl", "en") when they know it, else it
+    is detected; never translated. stop: ends it early, the text so far is kept. Nothing is sent to an outside
+    service and no model is used. When it is done, read it through transcript_source_id (get_source_status)."""
+    if action == "status":
+        return as_json(await get_client().get(f"/sources/{source_id}/transcription"))
+    if action == "start":
+        payload = {"language": language} if language else {}
+        return as_json(await get_client().post(f"/sources/{source_id}/transcription", payload))
+    current = await get_client().get(f"/sources/{source_id}/transcription")
+    running = current.get("transcription")
+    if not running or running.get("status") not in ("queued", "running", "preparing"):
+        return as_json({"stopped": False, "reason": "Nothing is being transcribed for this recording.", **current})
+    return as_json(await get_client().post(f"/transcriptions/{running['id']}/stop", {}))
+
+
+@mcp.tool(annotations=APPEND)
+async def focus_timer(
+    action: Literal["status", "start", "pause", "resume", "stop"] = "status",
+    course_id: str | None = None,
+) -> str:
+    """The learner's Focus timer (Pomodoro), shared by all their devices. status: phase, minutes left, focus so
+    far and today's focused minutes. start: a focus block now (a break ends early); with course_id it counts for
+    that course. pause, resume, stop: only when the learner asks. Stop goes back to the first block and keeps a
+    focus block of at least a minute as focus time. Their open devices follow within moments."""
+    if action == "status":
+        return as_json(await get_client().get("/focus-timer"))
+    payload: dict[str, Any] = {
+        "action": action,
+        **({"course_id": course_id} if course_id and action == "start" else {}),
+    }
+    return as_json(await get_client().post("/focus-timer", payload))
 
 
 @mcp.tool(annotations=APPEND)

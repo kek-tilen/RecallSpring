@@ -1469,6 +1469,16 @@ class FocusTimerState(BaseModel):
     lengths: FocusTimerLengths
 
 
+class ConnectorFocusTimerIn(BaseModel):
+    """An assistant starting, pausing, resuming or stopping the shared timer (2026-12-06). ``course_id`` only
+    with start: the block counts for that course."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["start", "pause", "resume", "stop"]
+    course_id: uuid.UUID | None = None
+
+
 class FocusTimerIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

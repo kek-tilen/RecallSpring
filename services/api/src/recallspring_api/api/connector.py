@@ -56,6 +56,7 @@ from ..schemas import (
     ConnectorAudioChaptersIn,
     ConnectorConceptsIn,
     ConnectorFactsIn,
+    ConnectorFocusTimerIn,
     ConnectorPaceIn,
     ConnectorQuestionsIn,
     ConnectorSessionIn,
@@ -96,6 +97,7 @@ from ..services import (
     exam_style,
     explanation_pace,
     focus,
+    focus_timer,
     overview,
     readiness,
     relearn,
@@ -113,6 +115,7 @@ from ..services import rationale as rationale_svc
 from ..services import self_assessment as self_svc
 from ..services import sources as source_svc
 from ..services import targets as target_svc
+from ..services import transcription as transcription_svc
 from ..services.courses import ensure_new_title
 from ..services.events import audit, learning_event
 from ..services.learning import effective_status, mark, require_studied, save_summary
@@ -131,10 +134,12 @@ from ..services.targets import (
 )
 from ..services.targets import confirm_profile as confirm_exam_profile
 from .attempts import save_attempt
+from .imports import zip_into_course
 from .questions import _add_question, _course_concepts, question_view
 from .reviews import _item as review_item
 from .settings import apply_study_settings
 from .sources import handle_paste, handle_upload, handle_web
+from .transcription import TranscribeIn
 
 router = APIRouter(prefix="/connector", tags=["connector"])
 
@@ -857,8 +862,9 @@ def source_status(
             "and cite them by time. When the learner asks for chapters, propose them from the timed transcript with "
             "suggest_audio_chapters; the learner accepts them."
             if view["transcript_source_id"]
-            else "Audio without a transcript: you cannot know what it says. Ask the learner for its subtitles or "
-            "transcript (import_file), then they choose it on the file's page in RecallSpring."
+            else "Audio without a transcript: you cannot know what it says. Offer the learner the server's own "
+            "transcription (transcription, action status, then start on their yes), or ask for its subtitles or "
+            "transcript (import_file), which they choose on the file's page in RecallSpring."
         )
     else:
         view = {k: v for k, v in view.items() if k not in ("duration_seconds", "transcript_source_id")}
@@ -1780,3 +1786,85 @@ def write_cheat_sheet(
         request_id=ctx.request_id,
     )
     return commit_with_response(db, ctx, payload, 201, body)
+
+
+# ---------------------------------------------------------------- folders, transcription, Focus timer (2026-12-06)
+
+
+@router.post("/sources/zip", status_code=201)
+def import_folder(
+    request: Request,
+    course_id: uuid.UUID = Form(...),
+    file: UploadFile = File(...),
+    category: MaterialCategory = Form("material"),
+    folder: str | None = Form(None, max_length=600),
+    ctx: WriteCtx = Depends(connector_write_ctx),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    """A folder on the learner's computer, packed by the connector as a ZIP: every supported file with its
+    sub-folders, optionally below a library folder path. Same checks and limits as the web's ZIP import."""
+    target = folder_svc.resolve_path(db, ctx.user, course_id, folder, ctx.request_id)
+    return zip_into_course(request, course_id, file, category, target.id if target else None, ctx, db)
+
+
+def _transcription_view(db: Session, user: User, source_id: uuid.UUID) -> dict[str, Any]:
+    """The recording page's view without the lines (read the transcript's sections once it is done)."""
+    body = transcription_svc.view(db, user, source_id)
+    if body["transcription"]:
+        body["transcription"] = {k: v for k, v in body["transcription"].items() if k not in ("lines", "models")}
+    return body
+
+
+@router.get("/sources/{source_id}/transcription")
+def transcription_status(
+    source_id: uuid.UUID, ctx: Ctx = Depends(connector_ctx), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """Whether the recording can be transcribed (a transcriber online, minutes left today) and the progress."""
+    return _transcription_view(db, ctx.user, source_id)
+
+
+@router.post("/sources/{source_id}/transcription", status_code=201)
+def request_transcription(
+    source_id: uuid.UUID,
+    payload: TranscribeIn,
+    ctx: WriteCtx = Depends(connector_write_ctx),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    """Queue a recording for the server's own transcriber, on the learner's request. No model call and nothing
+    sent outside; counts toward the learner's daily transcription minutes."""
+    if replay := replay_if_seen(db, ctx, payload):
+        return replay
+    transcription_svc.start(db, ctx.user, source_id, payload.language, ctx.request_id)
+    db.flush()
+    return commit_with_response(db, ctx, payload, 201, _transcription_view(db, ctx.user, source_id))
+
+
+@router.post("/transcriptions/{transcription_id}/stop")
+def stop_transcription(
+    transcription_id: uuid.UUID, ctx: WriteCtx = Depends(connector_write_ctx), db: Session = Depends(get_db)
+) -> JSONResponse:
+    """Stop a transcription on the learner's request; the text so far is kept as the transcript."""
+    key = {"stop": str(transcription_id)}
+    if replay := replay_if_seen(db, ctx, key):
+        return replay
+    t = transcription_svc.stop(db, ctx.user, transcription_id, ctx.request_id)
+    db.flush()
+    return commit_with_response(db, ctx, key, 200, _transcription_view(db, ctx.user, t.source_id))
+
+
+@router.get("/focus-timer")
+def focus_timer_status(ctx: Ctx = Depends(connector_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """The shared Focus timer in words, and today's focused minutes."""
+    timer = focus_timer.get(db, ctx.user)
+    return focus_timer.status_view(db, ctx.user, timer.state if timer else None, clock.now())
+
+
+@router.post("/focus-timer")
+def focus_timer_action(
+    payload: ConnectorFocusTimerIn, ctx: WriteCtx = Depends(connector_write_ctx), db: Session = Depends(get_db)
+) -> JSONResponse:
+    """Start, pause, resume or stop the shared timer on the learner's request; their devices follow."""
+    if replay := replay_if_seen(db, ctx, payload):
+        return replay
+    body = focus_timer.act(db, ctx.user, payload.action, payload.course_id, clock.now(), ctx.request_id)
+    return commit_with_response(db, ctx, payload, 200, body)

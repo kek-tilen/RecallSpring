@@ -1127,3 +1127,80 @@ async def test_create_facts_sends_both_ways_and_sources(api: FakeApi) -> None:
     assert body["course_id"] == "c1" and body["facts"][0]["reverse"]["answer"] == "HTTPS"
     assert body["facts"][0]["source_refs"] == ["s1"] and body["facts"][0]["accepted"] == []
     assert api.requests[1].url.params["course_id"] == "c1"
+
+
+# ---------------------------------------------------------------- folders, transcription, Focus timer (2026-12-06)
+
+
+async def test_import_folder_packs_supported_files_with_their_folders(
+    api: FakeApi, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import io
+    import zipfile
+
+    course = tmp_path / "Biology"
+    (course / "Week 1").mkdir(parents=True)
+    (course / "Week 1" / "slides.md").write_text("# Cells", encoding="utf-8")
+    (course / "notes.txt").write_text("mine", encoding="utf-8")
+    (course / "setup.exe").write_bytes(b"MZ")
+    (course / ".hidden").mkdir()
+    (course / ".hidden" / "secret.md").write_text("no", encoding="utf-8")
+    monkeypatch.setenv("RS_IMPORT_ROOTS", str(tmp_path))
+    api.route("POST", "/sources/zip", 201, {"imported": 2, "skipped": []})
+    async with Client(mcp) as client:
+        result = await client.call_tool("import_folder", {"course_id": "c1", "path": str(course), "folder": "Lectures"})
+        refused = await client.call_tool("import_folder", {"course_id": "c1", "path": str(tmp_path)})
+    body = json.loads(text_of(result))
+    assert body["imported"] == 2 and any("setup.exe" in s for s in body["skipped_on_this_computer"])
+    upload = api.requests[0]
+    assert b'name="folder"' in upload.content and b"Lectures" in upload.content
+    start = upload.content.index(b"PK\x03\x04")
+    names = zipfile.ZipFile(io.BytesIO(upload.content[start:])).namelist()
+    assert sorted(names) == ["Biology/Week 1/slides.md", "Biology/notes.txt"]
+    assert refused.is_error  # a whole import root (e.g. all of Documents) is never packed
+    assert len([r for r in api.requests if r.method == "POST"]) == 1
+
+
+async def test_remote_connector_cannot_read_the_learners_files(
+    api: FakeApi, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "a.md").write_text("x", encoding="utf-8")
+    monkeypatch.setenv("RS_IMPORT_ROOTS", str(tmp_path))
+    reset = server.request_client.set(server.get_client())  # remote mode: the client of the request's own token
+    monkeypatch.setattr(server, "_remote", True)
+    try:
+        async with Client(mcp) as client:
+            one = await client.call_tool("import_file", {"course_id": "c1", "path": str(tmp_path / "a.md")})
+            many = await client.call_tool("import_folder", {"course_id": "c1", "path": str(tmp_path)})
+    finally:
+        server.request_client.reset(reset)
+    assert one.is_error and many.is_error
+    assert "cannot read files on the learner's computer" in text_of(one)
+    assert "/library/course/c1" in text_of(one)
+    assert api.requests == []
+
+
+async def test_transcription_status_start_and_stop(api: FakeApi) -> None:
+    running = {"available": True, "minutes_left_today": 55, "transcription": {"id": "t1", "status": "running"}}
+    api.route("GET", "/sources/a1/transcription", 200, running)
+    api.route("POST", "/sources/a1/transcription", 201, running)
+    api.route("POST", "/transcriptions/t1/stop", 200, {"transcription": {"id": "t1", "status": "stopped"}})
+    async with Client(mcp) as client:
+        await client.call_tool("transcription", {"source_id": "a1", "action": "start", "language": "sl"})
+        stopped = await client.call_tool("transcription", {"source_id": "a1", "action": "stop"})
+    posts = [r for r in api.requests if r.method == "POST"]
+    assert json.loads(posts[0].content) == {"language": "sl"}
+    assert posts[1].url.path.endswith("/transcriptions/t1/stop")
+    assert json.loads(text_of(stopped))["transcription"]["status"] == "stopped"
+
+
+async def test_focus_timer_sends_the_action_and_course_only_with_start(api: FakeApi) -> None:
+    api.route("POST", "/focus-timer", 200, {"status": "running", "phase": "focus", "minutes_left": 45.0})
+    api.route("GET", "/focus-timer", 200, {"status": "idle"})
+    async with Client(mcp) as client:
+        await client.call_tool("focus_timer", {"action": "start", "course_id": "c1"})
+        await client.call_tool("focus_timer", {"action": "pause", "course_id": "c1"})
+        status = await client.call_tool("focus_timer", {})
+    posts = [json.loads(r.content) for r in api.requests if r.method == "POST"]
+    assert posts == [{"action": "start", "course_id": "c1"}, {"action": "pause"}]
+    assert json.loads(text_of(status))["status"] == "idle"

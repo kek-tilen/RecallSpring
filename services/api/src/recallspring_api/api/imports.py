@@ -202,6 +202,19 @@ def import_zip(
 ) -> JSONResponse:
     """Every supported file in a ZIP, with its folders, into a course (below ``folder_id`` when given). Files
     that do not fit are listed as skipped; the rest is imported."""
+    return zip_into_course(request, course_id, file, category, folder_id, ctx, db)
+
+
+def zip_into_course(
+    request: Request,
+    course_id: uuid.UUID,
+    file: UploadFile,
+    category: MaterialCategory,
+    folder_id: uuid.UUID | None,
+    ctx: WriteCtx,
+    db: Session,
+) -> JSONResponse:
+    """The ZIP import behind the web upload and the connector's import_folder (2026-12-06)."""
     _check_upload(request, staging_factor=2)
     owned(db, Course, course_id, ctx.user.id)
     try:
