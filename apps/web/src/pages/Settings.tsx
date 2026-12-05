@@ -103,7 +103,7 @@ function StudyForm({ initial }: { initial: StudySettings }) {
         />
       </label>
       <label className="check-row">
-        <input type="checkbox" checked={learnFirst} onChange={(e) => setLearnFirst(e.target.checked)} />
+        <input type="checkbox" role="switch" className="switch" checked={learnFirst} onChange={(e) => setLearnFirst(e.target.checked)} />
         <span className="stack" style={{ gap: 2 }}>
           <strong>Learn first</strong>
           <span className="hint">
@@ -782,7 +782,7 @@ function ThemePicker() {
         ))}
       </div>
       <label className="row small" style={{ gap: 8 }}>
-        <input type="checkbox" checked={theme === "system"} onChange={(e) => pick(e.target.checked ? "system" : "light")} />
+        <input type="checkbox" role="switch" className="switch" checked={theme === "system"} onChange={(e) => pick(e.target.checked ? "system" : "light")} />
         Match my computer (RecallSpring White or RecallSpring Dark)
       </label>
       <p className="tiny muted" style={{ margin: 0 }}>

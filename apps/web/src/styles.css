@@ -10912,3 +10912,145 @@ textarea.code-answer {
 .rail nav a.active svg {
   color: inherit;
 }
+
+/* Controls of the kit (2026-12-05): every button is a pill; native selects keep their behaviour but get the kit
+   look with a chevron; checkboxes (kept for lists and one-off choices) get one drawn style; on/off settings use
+   input.switch with role="switch". */
+.btn {
+  border-radius: 999px;
+  transition: background 0.15s, box-shadow 0.15s, transform 0.05s;
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.btn.primary {
+  box-shadow: 0 1px 2px rgb(0 0 0 / 10%);
+}
+
+.btn.danger {
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+}
+
+.btn.small {
+  padding: 4px 12px;
+}
+
+select:not([multiple]) {
+  appearance: none;
+  padding-right: 34px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position:
+    calc(100% - 17px) 50%,
+    calc(100% - 12px) 50%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+
+select:not([multiple]):disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+input[type="checkbox"]:not(.switch, [role="switch"]) {
+  appearance: none;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border-radius: 5px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--card);
+  display: inline-grid;
+  place-items: center;
+  vertical-align: -3px;
+  cursor: pointer;
+}
+
+input[type="checkbox"]:not(.switch, [role="switch"]):checked,
+input[type="checkbox"]:not(.switch, [role="switch"]):indeterminate {
+  background: var(--primary);
+  border-color: var(--primary);
+}
+
+input[type="checkbox"]:not(.switch, [role="switch"]):checked::after {
+  content: "";
+  width: 9px;
+  height: 5px;
+  border: 2px solid var(--on-primary);
+  border-top: 0;
+  border-right: 0;
+  transform: translateY(-1px) rotate(-45deg);
+}
+
+input[type="checkbox"]:not(.switch, [role="switch"]):indeterminate::after {
+  content: "";
+  width: 8px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--on-primary);
+}
+
+input[type="checkbox"]:not(.switch, [role="switch"]):disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+input.switch {
+  width: 40px;
+  height: 24px;
+}
+
+input.switch::after {
+  width: 18px;
+  height: 18px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 25%);
+  transition: transform 0.18s;
+}
+
+input.switch:checked {
+  background: var(--primary);
+}
+
+/* One chip shape (2026-12-05): a soft pill without a border; chips that carry a meaning get a dot. */
+.chip:not(.chip-filter) {
+  border-color: transparent;
+  background: var(--surface);
+  font-size: var(--fs-1);
+  font-weight: 650;
+  min-height: 24px;
+}
+
+.chip.good,
+.chip.solid {
+  background: color-mix(in srgb, var(--ramp-2) 18%, var(--card));
+  border-color: transparent;
+  color: var(--tint-ink);
+}
+
+.chip.warn {
+  background: var(--warning-bg);
+  border-color: transparent;
+}
+
+.chip.bad {
+  background: var(--danger-bg);
+  border-color: transparent;
+}
+
+.chip:is(.good, .solid, .warn, .bad):not(:has(.dot))::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}

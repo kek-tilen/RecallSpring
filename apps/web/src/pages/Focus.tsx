@@ -441,13 +441,13 @@ function TimerSettings() {
           )}
         </p>
         <label className="row small" style={{ gap: 8 }}>
-          <input type="checkbox" checked={s.autoStart} onChange={(e) => set({ autoStart: e.target.checked })} />
+          <input type="checkbox" role="switch" className="switch" checked={s.autoStart} onChange={(e) => set({ autoStart: e.target.checked })} />
           Start the next phase automatically
         </label>
         {p.syncOn && <h3 className="focus-settings-h">On this device</h3>}
         <div className="row small" style={{ gap: 8 }}>
           <label className="row" style={{ gap: 8 }}>
-            <input type="checkbox" checked={s.sound} onChange={(e) => set({ sound: e.target.checked })} />
+            <input type="checkbox" role="switch" className="switch" checked={s.sound} onChange={(e) => set({ sound: e.target.checked })} />
             Play a chime when a phase ends
           </label>
           <button type="button" className="btn small ghost" onClick={() => chime("rest")}>
@@ -457,6 +457,8 @@ function TimerSettings() {
         <label className="row small" style={{ gap: 8 }}>
           <input
             type="checkbox"
+            role="switch"
+            className="switch"
             checked={s.notify && permission === "granted"}
             disabled={!support || permission === "denied"}
             onChange={(e) => void toggleNotify(e.target.checked)}
