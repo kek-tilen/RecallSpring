@@ -31,7 +31,7 @@
   "isAccessibleForFree": true,
   "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
   "image": "https://recallspring.org/assets/brand/social-preview.png",
-  "screenshot": "https://recallspring.org/assets/screenshots/today.png",
+  "screenshot": "https://recallspring.org/assets/screenshots/today.webp",
   "codeRepository": "https://github.com/kek-tilen/RecallSpring",
   "sameAs": ["https://github.com/kek-tilen/RecallSpring"]
 }
@@ -76,19 +76,19 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #111916;
-    --surface: #18231f;
-    --surface-elevated: #1d2a25;
-    --primary: #5fc4b4;
-    --primary-hover: #82d5c8;
-    --on-primary: #0b1f1b;
-    --ink: #e4eeea;
-    --muted: #a3b8b0;
-    --border: #2f423b;
-    --code-bg: #0b120f;
+    --bg: #161718;
+    --surface: #1e1f21;
+    --surface-elevated: #26282a;
+    --primary: #4fc7b6;
+    --primary-hover: #74d6c8;
+    --on-primary: #062320;
+    --ink: #ececea;
+    --muted: #a4a7a9;
+    --border: #2f3133;
+    --code-bg: #101112;
     --code-ink: #e4eeea;
-    --badge-bg: #2c2117;
-    --badge-ink: #e0a874;
+    --badge-bg: #2a2118;
+    --badge-ink: #e3ad72;
   }
 }
 * { box-sizing: border-box; }
@@ -169,7 +169,7 @@ ol.steps span { color: var(--muted); font-size: 16px; }
 .more-shots figure { grid-column: span 3; }
 .more-shots figure.wide { grid-column: span 4; }
 .more-shots figure.tall { grid-column: span 2; }
-.themes { display: grid; gap: 16px; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 16px; }
+.themes { display: grid; gap: 16px; grid-template-columns: repeat(5, minmax(0, 1fr)); margin-top: 16px; }
 .themes figure { margin: 0; }
 .themes img { display: block; width: 100%; height: auto; border: 1px solid var(--border); border-radius: 10px; }
 .themes figcaption { color: var(--muted); font-size: 14px; margin-top: 6px; }
@@ -245,7 +245,7 @@ footer a { color: var(--muted); }
       <a class="btn" href="https://github.com/kek-tilen/RecallSpring">Source on GitHub</a>
     </div>
     <div class="shot">
-      <img src="assets/screenshots/today.png" width="1600" height="775" alt="Today: the next step with one button, this week at a glance, and today's plan with the midterm exam coming up">
+      <img src="assets/screenshots/today.webp" width="1600" height="775" alt="Today: about how many minutes today and what they are made of, with the next step, this week and the coming midterm exams">
     </div>
   </div>
 
@@ -360,20 +360,22 @@ footer a { color: var(--muted); }
     <div class="wrap">
       <h2>A look inside</h2>
       <div class="gallery" data-gallery>
-        <figure><a href="assets/screenshots/courses.png"><img src="assets/screenshots/courses.png" width="1600" height="750" loading="lazy" alt="Courses, each with its next midterm exam and progress"></a><figcaption>Courses, each with its next exam and progress.</figcaption></figure>
-        <figure><a href="assets/screenshots/exams.png"><img src="assets/screenshots/exams.png" width="1600" height="750" loading="lazy" alt="Exams on one timeline, with readiness and the weakest topics first"></a><figcaption>Exams on one timeline, weakest topics first.</figcaption></figure>
-        <figure><a href="assets/screenshots/answer.png"><img src="assets/screenshots/answer.png" width="1600" height="1000" loading="lazy" alt="A graded answer with the reasons, the sources it was checked against and the next review date"></a><figcaption>A graded answer with its reasons, sources and next review.</figcaption></figure>
+        <figure><a href="assets/screenshots/courses.webp"><img src="assets/screenshots/courses.webp" width="1600" height="749" loading="lazy" alt="Courses, each with its next midterm exam and progress"></a><figcaption>Courses, each with its next exam and progress.</figcaption></figure>
+        <figure><a href="assets/screenshots/exams.webp"><img src="assets/screenshots/exams.webp" width="1600" height="749" loading="lazy" alt="Exams on one timeline, with readiness and the weakest topics first"></a><figcaption>Exams on one timeline, weakest topics first.</figcaption></figure>
+        <figure><a href="assets/screenshots/answer.webp"><img src="assets/screenshots/answer.webp" width="1600" height="1000" loading="lazy" alt="A graded answer with the reasons, the sources it was checked against and the next review date"></a><figcaption>A graded answer with its reasons, sources and next review.</figcaption></figure>
         <figure><a href="assets/screenshots/focus.webp"><img src="assets/screenshots/focus.webp" width="1600" height="1000" loading="lazy" alt="Focus: a Pomodoro timer with the Dot Matrix clock face, block 2 of 4 for Cell Biology, and focus time for the last seven days"></a><figcaption>Focus timer with six clock faces; time counts toward the course.</figcaption></figure>
       </div>
-      <h3 class="row">Eight themes, light by default</h3>
+      <h3 class="row">Ten themes, light by default</h3>
       <div class="themes" data-gallery>
         <figure><a href="assets/screenshots/theme-light.webp"><img src="assets/screenshots/theme-light.webp" width="1600" height="775" loading="lazy" alt="Today in RecallSpring White"></a><figcaption>RecallSpring White</figcaption></figure>
         <figure><a href="assets/screenshots/theme-dark.webp"><img src="assets/screenshots/theme-dark.webp" width="1600" height="775" loading="lazy" alt="Today in RecallSpring Dark"></a><figcaption>RecallSpring Dark</figcaption></figure>
         <figure><a href="assets/screenshots/theme-solarized.webp"><img src="assets/screenshots/theme-solarized.webp" width="1600" height="775" loading="lazy" alt="Today in Solarized Light"></a><figcaption>Solarized Light</figcaption></figure>
         <figure><a href="assets/screenshots/theme-snow-storm.webp"><img src="assets/screenshots/theme-snow-storm.webp" width="1600" height="775" loading="lazy" alt="Today in Snow Storm"></a><figcaption>Snow Storm</figcaption></figure>
+        <figure><a href="assets/screenshots/theme-blossom.webp"><img src="assets/screenshots/theme-blossom.webp" width="1600" height="775" loading="lazy" alt="Today in Blossom"></a><figcaption>Blossom</figcaption></figure>
         <figure><a href="assets/screenshots/theme-nord.webp"><img src="assets/screenshots/theme-nord.webp" width="1600" height="775" loading="lazy" alt="Today in Nord"></a><figcaption>Nord</figcaption></figure>
         <figure><a href="assets/screenshots/theme-dracula.webp"><img src="assets/screenshots/theme-dracula.webp" width="1600" height="775" loading="lazy" alt="Today in Dracula"></a><figcaption>Dracula</figcaption></figure>
         <figure><a href="assets/screenshots/theme-gruvbox.webp"><img src="assets/screenshots/theme-gruvbox.webp" width="1600" height="775" loading="lazy" alt="Today in Gruvbox Dark"></a><figcaption>Gruvbox Dark</figcaption></figure>
+        <figure><a href="assets/screenshots/theme-blossom-dark.webp"><img src="assets/screenshots/theme-blossom-dark.webp" width="1600" height="775" loading="lazy" alt="Today in Blossom Dark"></a><figcaption>Blossom Dark</figcaption></figure>
         <figure><a href="assets/screenshots/theme-oled.webp"><img src="assets/screenshots/theme-oled.webp" width="1600" height="775" loading="lazy" alt="Today in OLED Dark"></a><figcaption>OLED Dark</figcaption></figure>
       </div>
     </div>

@@ -27,7 +27,7 @@
 <br/>
 
 <p align="center">
-  <img src="assets/screenshots/today.png" alt="Today: the next step with one button, this week at a glance, and today's plan with the midterm exam coming up" width="100%" />
+  <img src="assets/screenshots/today.webp" alt="Today: about how many minutes today and what they are made of, with the next step, this week and the coming midterm exams" width="100%" />
 </p>
 
 ## Why RecallSpring
@@ -94,7 +94,20 @@ A full study session, from a lesson with a diagram to an exam simulation and its
   them one question at a time or all on one page; what you have written is saved as a draft and never lost.
 - **A cheat sheet per exam.** Key points and formulas from your material, with page references, plus your own
   mistakes if you like. Print it on one A4 side or as long as you need.
+- **Select all that apply.** Closed questions with several correct options, scored the way your exam scores them.
+- **On the exam day,** an optional warm-up of five short questions instead of a list of weak spots; the day after,
+  RecallSpring asks how it went.
 - **Say how sure you are.** `Unsure` and `I'm guessing` keep a lucky guess from counting as known.
+
+**Your material**
+
+- **See a file as it looks.** PDF, Word, PowerPoint and OpenDocument pages next to the extracted text; citations
+  open the right page.
+- **Recorded lectures and podcasts.** A player that keeps your place on every device, chapters, and a transcript
+  that follows along. Optionally, transcribe recordings on a computer of your own with a spare CPU or GPU.
+- **Move in.** Import Anki decks (short answers become facts, long ones material), chats from a ChatGPT data
+  export, or a folder or ZIP of material.
+- **A Focus timer** that runs on all your devices at once.
 
 **Own your data**
 
@@ -110,16 +123,24 @@ A full study session, from a lesson with a diagram to an exam simulation and its
 
 <table>
   <tr>
-    <td width="50%"><img src="assets/screenshots/courses.png" alt="Courses, each with its next midterm exam and progress" /></td>
-    <td width="50%"><img src="assets/screenshots/exams.png" alt="Exams on one timeline, with readiness and the weakest topics first" /></td>
+    <td width="50%"><img src="assets/screenshots/course.webp" alt="A course: where you stand for the midterm exam, and every concept with its state and next review" /></td>
+    <td width="50%"><img src="assets/screenshots/review.webp" alt="Review: a card per course with what is due, the one to start with first" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>A course and where you stand</sub></td>
+    <td align="center"><sub>Review, one card per course</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="assets/screenshots/courses.webp" alt="Courses, each with its next midterm exam and progress" /></td>
+    <td width="50%"><img src="assets/screenshots/exams.webp" alt="Exams on one timeline, with readiness and the weakest topics first" /></td>
   </tr>
   <tr>
     <td align="center"><sub>Your courses and progress</sub></td>
     <td align="center"><sub>Exams on one timeline, weakest topics first</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="assets/screenshots/answer.png" alt="A graded answer with the reasons, the sources it was checked against and the next review date" /></td>
-    <td width="50%"><img src="assets/screenshots/assistants.png" alt="Settings: the assistants you study with, side by side" /></td>
+    <td width="50%"><img src="assets/screenshots/answer.webp" alt="A graded answer with the reasons, the sources it was checked against and the next review date" /></td>
+    <td width="50%"><img src="assets/screenshots/assistants.webp" alt="Settings: the assistants you study with, side by side" /></td>
   </tr>
   <tr>
     <td align="center"><sub>Every grade with its reasons and sources</sub></td>
@@ -133,9 +154,17 @@ A full study session, from a lesson with a diagram to an exam simulation and its
     <td align="center"><sub>Facts to learn by heart, apart from concepts</sub></td>
     <td align="center"><sub>A printable cheat sheet per exam</sub></td>
   </tr>
+  <tr>
+    <td width="50%"><img src="assets/screenshots/settings.webp" alt="Settings: minutes a day as a week of bars you drag, saved by itself" /></td>
+    <td width="50%"><img src="assets/screenshots/theme-dark.webp" alt="Today in the RecallSpring Dark theme" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Your week, dragged into shape</sub></td>
+    <td align="center"><sub>RecallSpring Dark</sub></td>
+  </tr>
 </table>
 
-<sub>Screenshots from demo data in the default RecallSpring White theme (one of eight in Settings → Appearance).</sub>
+<sub>Screenshots from demo data in the default RecallSpring White theme (one of ten in Settings → Appearance).</sub>
 
 
 ## Assistants
