@@ -74,6 +74,7 @@ function serve() {
       return json([group("s1", "semester", "5th semester"), group("g1", "interest", "Programming", 0), group("g2", "interest", "Languages", 1)]);
     if (path === "/library/archived") return json({ groups: [], courses: [], folders: [], sources: [] });
     if (path === "/courses/deleted") return json([]);
+    if (path === "/sources" || path === "/notes") return json([]);
     if (path === "/settings/assistants") return json({ items: [], in_use: null, chosen: null });
     return json({});
   });

@@ -6,10 +6,11 @@ import { CourseDot, cc, groupPath } from "../components/organise";
 import { useArrowSteps } from "../components/OneSwitch";
 import { PhotoViewer } from "../components/PhotoViewer";
 import { SourceViews } from "../components/SourceViews";
-import { Async, Card, Empty, ErrorNote, Highlighted, PageHead } from "../components/ui";
+import { Async, Card, Empty, ErrorNote, Highlighted, PageHead, SectionMenu } from "../components/ui";
 import { Upload } from "../components/Upload";
 import { CATEGORY_LABEL, COUNT_LABEL, SOURCE_KIND, bytes, dateLabel, dateTime, lengthLabel, parseNoteLabel, plural } from "../format";
 import { AudioBody } from "../components/AudioPlayer";
+import { CoursesAreaNav } from "../components/AreaNav";
 import { LIBRARY_KEYS, useCourses, useFolders, useGroups, useSources } from "../queries";
 import type { Course, Folder, Group, MaterialCategory, SearchHit, Source } from "../types";
 import type { ConceptRow } from "../types";
@@ -524,13 +525,19 @@ export function LibraryPage() {
         title="Library"
         sub="Your material by semester and course, in your own folders if you like. Your assistant cites the extracted text and can look at your photos."
       >
+        <a href="#add-material" className="btn primary">
+          + Add material
+        </a>
         <Link to="/library/import" className="btn">
           Move in
         </Link>
-        <Link to="/library/archived" className="btn">
-          Archived
-        </Link>
+        <SectionMenu label="More">
+          <Link to="/library/archived" className="btn small ghost">
+            Archived
+          </Link>
+        </SectionMenu>
       </PageHead>
+      <CoursesAreaNav />
       <Async q={courses} lines={4}>
         {(all) => {
           const list = activeCourses(all, groups.data ?? []);
@@ -572,9 +579,11 @@ export function LibraryPage() {
       </Async>
       <div className="grid cols-2" style={{ alignItems: "start" }}>
         <Search />
-        <Card title="Add material">
-          <Upload />
-        </Card>
+        <div id="add-material" tabIndex={-1}>
+          <Card title="Add material">
+            <Upload />
+          </Card>
+        </div>
       </div>
     </div>
   );

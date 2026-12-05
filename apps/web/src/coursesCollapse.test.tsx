@@ -49,6 +49,7 @@ function serve(archived: { groups: unknown[]; courses: unknown[] }) {
     if (path === "/groups") return json([group("u1", "university", "Example University", null), group("s1", "semester", "5th semester", "u1")]);
     if (path === "/library/archived") return json({ ...archived, folders: [], sources: [] });
     if (path === "/courses/deleted") return json([]);
+    if (path === "/sources" || path === "/notes") return json([]);
     if (path === "/settings/assistants") return json({ items: [], in_use: null, chosen: null });
     return json({});
   });

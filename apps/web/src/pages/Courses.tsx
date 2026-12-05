@@ -14,6 +14,7 @@ import {
   isFocused,
   useInvalidateOrganisation,
 } from "../components/organise";
+import { CoursesAreaNav } from "../components/AreaNav";
 import { NewCourseDialog, RecentlyDeletedCourses } from "../components/CourseForms";
 import { StudyIn } from "../components/StudyIn";
 import { Async, Chevron, Confirm, Empty, ErrorNote, PageHead, SectionMenu, StudyMeter } from "../components/ui";
@@ -376,14 +377,9 @@ export function CoursesPage() {
           <Link to="/library/import" className="btn small ghost">
             Move in
           </Link>
-          <Link to="/library" className="btn small ghost">
-            All material
-          </Link>
-          <Link to="/notes" className="btn small ghost">
-            All notes
-          </Link>
         </SectionMenu>
       </PageHead>
+      <CoursesAreaNav />
       <Async q={q} lines={6}>
         {(courses) => {
           const all = courseGroups(groups.data);

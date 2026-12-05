@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { ApiError, get, newKey, request } from "../api";
 import { Markdown, SOURCE_REF, SourceRef, type Refs } from "../components/Markdown";
 import { NoteAttachDialog, refText, type PickedFile } from "../components/NoteAttach";
+import { CoursesAreaNav } from "../components/AreaNav";
 import { Async, Card, Confirm, Empty, ErrorNote, HeadLoading, PageHead } from "../components/ui";
 import { dateLabel, dateTime, plural, relativeDay } from "../format";
 import { courseTitles, useCourses, useNotes } from "../queries";
@@ -130,6 +131,7 @@ export function NotesPage() {
         )}
         <NewNoteButton courseId={chosen} />
       </PageHead>
+      <CoursesAreaNav />
       <NoteList titles={titles} />
       <DeletedNotes titles={titles} />
     </div>
