@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { get, request } from "../api";
 import { AnkiImport } from "../components/AnkiImport";
@@ -87,18 +87,22 @@ function ChatGptStart({ onOpen }: { onOpen: (id: string) => void }) {
   });
   return (
     <div className="stack">
-      <ol className="small" style={{ margin: 0, paddingLeft: 20 }}>
-        <li>
-          In ChatGPT open <strong>Settings → Data controls → Export data</strong> and confirm.
-        </li>
-        <li>ChatGPT emails you a link. Download the ZIP; there is no need to unpack it.</li>
-        <li>
-          Upload it here. RecallSpring keeps it privately for a few days while you pick the chats that belong to your
-          courses. Nothing goes into your library until you save it.
-        </li>
-      </ol>
+      <p className="small muted move-line">
+        Upload your ChatGPT data export and pick the chats that belong to your courses. Nothing goes into your library
+        until you save it.
+      </p>
+      <details className="move-how">
+        <summary className="small">How to export</summary>
+        <ol className="small" style={{ margin: "6px 0 0", paddingLeft: 20 }}>
+          <li>
+            In ChatGPT open <strong>Settings → Data controls → Export data</strong> and confirm.
+          </li>
+          <li>ChatGPT emails you a link. Download the ZIP; there is no need to unpack it.</li>
+          <li>Upload it here. RecallSpring keeps it privately for a few days while you pick the chats.</li>
+        </ol>
+      </details>
       <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-        <button type="button" className="btn primary" onClick={() => input.current?.click()} disabled={upload.isPending}>
+        <button type="button" className="btn small primary" onClick={() => input.current?.click()} disabled={upload.isPending}>
           {upload.isPending ? "Reading the export…" : "Upload ChatGPT export"}
         </button>
         <input
@@ -465,6 +469,18 @@ function ChatPicker({ view, onBack }: { view: ChatImport; onBack: () => void }) 
   );
 }
 
+function MoveCard({ sign, title, children }: { sign: string; title: string; children: ReactNode }) {
+  return (
+    <section className="card move-card" aria-label={title}>
+      <span className="move-sign" aria-hidden="true">
+        {sign}
+      </span>
+      <h2 className="move-title">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
 export function ImportPage() {
   const [params, setParams] = useSearchParams();
   const open = params.get("chatgpt");
@@ -491,31 +507,34 @@ export function ImportPage() {
       ) : open ? (
         <ChatImportView id={open} onBack={() => setParams({})} />
       ) : (
-        <div className="grid cols-2" style={{ alignItems: "start" }}>
-          <Card title="Chats from ChatGPT">
-            <ChatGptStart onOpen={(id) => setParams({ chatgpt: id })} />
-          </Card>
-          <div className="stack" style={{ gap: 16 }}>
-            <Card title="Decks from Anki">
-              <p className="small muted" style={{ marginTop: 0 }}>
+        // Three ways in, built the same: a sign, a title, one line and one action (2026-12-05).
+        <div className="stack" style={{ gap: 16 }}>
+          <div className="move-cards">
+            <MoveCard sign="✦" title="Chats from ChatGPT">
+              <ChatGptStart onOpen={(id) => setParams({ chatgpt: id })} />
+            </MoveCard>
+            <MoveCard sign="A" title="Decks from Anki">
+              <p className="small muted move-line">
                 Short answers and cloze gaps become facts; long answers become a source your assistant can read. You
                 see what it will make before anything is added.
               </p>
-              <Link to="?anki=1" className="btn">
-                Import from Anki
-              </Link>
-            </Card>
-            <Card title="A folder or ZIP of material">
-              <p className="small muted" style={{ marginTop: 0 }}>
-                Files from a ChatGPT project, a shared drive or your downloads: choose a folder or a ZIP and its
-                folders become library folders of the course.
+              <div>
+                <Link to="?anki=1" className="btn small">
+                  Import from Anki
+                </Link>
+              </div>
+            </MoveCard>
+            <MoveCard sign="▤" title="A folder or ZIP of material">
+              <p className="small muted move-line">
+                Files from a ChatGPT project, a shared drive or your downloads: its folders become library folders of the
+                course.
               </p>
               <Upload />
-            </Card>
-            <Card title="Study preferences">
-              <PreferencesEditor />
-            </Card>
+            </MoveCard>
           </div>
+          <Card title="Study preferences">
+            <PreferencesEditor />
+          </Card>
         </div>
       )}
     </div>

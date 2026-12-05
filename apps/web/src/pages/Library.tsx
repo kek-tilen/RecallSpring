@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { API, get, request } from "../api";
-import { CourseDot, groupPath } from "../components/organise";
+import { CourseDot, cc, groupPath } from "../components/organise";
 import { useArrowSteps } from "../components/OneSwitch";
 import { PhotoViewer } from "../components/PhotoViewer";
 import { SourceViews } from "../components/SourceViews";
@@ -107,6 +107,37 @@ export function ReadAgain({ sources, compact }: { sources: Source[]; compact?: b
   );
 }
 
+const BADGE: Record<string, { text: string; tone: string }> = {
+  pdf: { text: "PDF", tone: "pdf" },
+  docx: { text: "DOC", tone: "doc" },
+  pptx: { text: "PPT", tone: "ppt" },
+  xlsx: { text: "XLS", tone: "xls" },
+  odt: { text: "ODT", tone: "doc" },
+  odp: { text: "ODP", tone: "ppt" },
+  ods: { text: "ODS", tone: "xls" },
+  csv: { text: "CSV", tone: "xls" },
+  markdown: { text: "MD", tone: "md" },
+  text: { text: "TXT", tone: "md" },
+  subtitles: { text: "SUB", tone: "aud" },
+  notebook: { text: "NB", tone: "doc" },
+  code: { text: "</>", tone: "doc" },
+  latex: { text: "TEX", tone: "doc" },
+  html: { text: "WEB", tone: "md" },
+  audio: { text: "♪", tone: "aud" },
+  image: { text: "IMG", tone: "img" },
+};
+
+/** A small type badge before a file's name (2026-12-05); the kind is also in its own column, so it is hidden from
+ * screen readers. */
+export function KindBadge({ kind }: { kind: string }) {
+  const b = BADGE[kind] ?? { text: kind.slice(0, 3).toUpperCase(), tone: "md" };
+  return (
+    <span className={`kind-badge ${b.tone}`} aria-hidden="true">
+      {b.text}
+    </span>
+  );
+}
+
 export function SourceTable({
   sources,
   titles,
@@ -171,6 +202,7 @@ export function SourceTable({
                 </td>
               )}
               <td style={{ minWidth: 200, overflowWrap: "anywhere" }}>
+                <KindBadge kind={s.kind} />
                 <Link to={`/library/${s.id}`} style={{ fontWeight: 600 }}>
                   {s.filename}
                 </Link>
@@ -1010,22 +1042,35 @@ export function CourseLibraryPage() {
   const course = courses.data?.find((c) => c.id === courseId);
   const folderId = params.get("folder");
   const path = course ? groupPath(groups.data, course.group_id) : "";
+  // "+ Add material" is the page's one primary button; the drop zone stays under the list (2026-12-05).
+  const toUpload = () => {
+    const box = document.getElementById("add-material");
+    box?.scrollIntoView({ block: "start", behavior: "smooth" });
+    box?.querySelector<HTMLElement>("button, input")?.focus({ preventScroll: true });
+  };
   return (
     <div className="page">
-      <PageHead
-        title={
-          <span className="row" style={{ gap: 10 }}>
-            <CourseDot color={course?.color} />
-            {course?.title ?? "Course"}
-          </span>
-        }
-        sub={path || undefined}
-        crumbs={[{ to: "/library", label: "Library" }]}
-      >
-        <Link to={`/courses/${courseId}`} className="btn small">
-          Open course
-        </Link>
-      </PageHead>
+      <div className={`course-head-card library-head ${cc(course?.color)}`}>
+        <PageHead
+          title={
+            <span className="row" style={{ gap: 10 }}>
+              <CourseDot color={course?.color} />
+              {course?.title ?? "Course"}
+            </span>
+          }
+          sub={path || undefined}
+          crumbs={[{ to: "/library", label: "Library" }]}
+        >
+          <Link to={`/courses/${courseId}`} className="btn small ghost">
+            Open course
+          </Link>
+          {course?.status !== "archived" && (
+            <button type="button" className="btn small primary" onClick={toUpload}>
+              + Add material
+            </button>
+          )}
+        </PageHead>
+      </div>
       {course?.status === "archived" && (
         <div className="notice warn small" style={{ marginBottom: 16 }}>
           This course is archived.{" "}
@@ -1147,9 +1192,13 @@ export function WebOrigin({ source }: { source: Source }) {
   );
 }
 
+/** Details as the quiet aside beside the file (2026-12-05), like the audio page. */
 function Details({ s }: { s: Source }) {
   return (
-    <Card title="Details">
+    <section className="card aside-card" aria-labelledby="source-details-h">
+      <h2 id="source-details-h" className="aside-h">
+        Details
+      </h2>
       <dl className="kv small">
         <dt>Type</dt>
         <dd>{SOURCE_KIND[s.kind] ?? s.kind.toUpperCase()}</dd>
@@ -1193,7 +1242,7 @@ function Details({ s }: { s: Source }) {
           ))}
         </ul>
       )}
-    </Card>
+    </section>
   );
 }
 

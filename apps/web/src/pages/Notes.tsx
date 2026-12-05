@@ -7,6 +7,7 @@ import { NoteAttachDialog, refText, type PickedFile } from "../components/NoteAt
 import { Async, Card, Confirm, Empty, ErrorNote, HeadLoading, PageHead } from "../components/ui";
 import { dateLabel, dateTime, plural, relativeDay } from "../format";
 import { courseTitles, useCourses, useNotes } from "../queries";
+import { cc } from "../components/organise";
 import type { Note, NoteRef, NoteRevision } from "../types";
 
 /** The list shows a linked file by its name instead of the raw `[name](source:…)` text. */
@@ -68,6 +69,7 @@ function NoteRows({ notes, courseId }: { notes: Note[]; courseId: string }) {
 
 export function NoteList({ courseId, titles, rows }: { courseId?: string; titles?: Record<string, string>; rows?: boolean }) {
   const q = useNotes(courseId);
+  const colors = new Map((useCourses().data ?? []).map((c) => [c.id, c.color]));
   return (
     <Async q={q}>
       {(notes) =>
@@ -76,42 +78,30 @@ export function NoteList({ courseId, titles, rows }: { courseId?: string; titles
         ) : notes.length === 0 ? (
           <Empty title="No notes yet">Summaries you write after a learning session are saved here as notes.</Empty>
         ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Note</th>
-                  {titles && <th>Course</th>}
-                  <th>Saved</th>
-                  <th>Revision</th>
-                </tr>
-              </thead>
-              <tbody>
-                {notes.map((n) => (
-                  <tr key={n.id}>
-                    <td>
-                      <Link to={`/notes/${n.id}`} style={{ fontWeight: 600 }}>
-                        {n.title}
-                      </Link>
+          // Notes are read like a list: rows on every screen, with the course colour as a thin band (2026-12-05).
+          <ul className="note-rows" aria-label="Notes">
+            {notes.map((n) => (
+              <li key={n.id}>
+                <Link to={`/notes/${n.id}`} className={`note-row ${cc(colors.get(n.course_id))}`}>
+                  <span className="note-row-main">
+                    <span className="note-row-title">
+                      {n.title}
                       {n.captured_via === "assistant_transcription" && (
-                        <span className="chip" style={{ marginLeft: 8 }} title={TRANSCRIBED}>
+                        <span className="chip" title={TRANSCRIBED}>
                           Transcribed
                         </span>
                       )}
-                      <div className="small muted" style={{ maxWidth: "60ch", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                        {plain(n.body).slice(0, 160) || "Empty"}
-                      </div>
-                    </td>
-                    {titles && <td className="small">{titles[n.course_id] ?? ""}</td>}
-                    <td className="small nowrap" title={dateTime(n.saved_at)}>
-                      {relativeDay(n.saved_at)}
-                    </td>
-                    <td className="small">{n.revision}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                    </span>
+                    <span className="note-row-preview">{plain(n.body).slice(0, 200) || "Empty"}</span>
+                  </span>
+                  <span className="note-row-meta" title={dateTime(n.saved_at)}>
+                    {titles && titles[n.course_id] ? `${titles[n.course_id]} · ` : ""}
+                    {relativeDay(n.saved_at)}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
         )
       }
     </Async>
