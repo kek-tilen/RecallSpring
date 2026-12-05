@@ -5,7 +5,7 @@ import { Link, useParams, useSearchParams } from "react-router";
 import { get, request } from "../api";
 import { MathText } from "../components/Markdown";
 import { Async, Card, Difficulty, Empty, ErrorNote, GradeChip, HeadLoading, PageHead, StudyChip } from "../components/ui";
-import { CourseDialog, CourseDot, FocusControl, groupPath } from "../components/organise";
+import { CourseDialog, CourseDot, FocusControl, cc, groupPath } from "../components/organise";
 import { TargetDialog } from "../components/TargetDialog";
 import { CheckChip, CheckFirstPanel, PracticeLimitControl } from "../components/CheckFirst";
 import { CourseProgress, hasTargetScope, readinessOf, scopedConcepts, countReadiness, type ProgressScope } from "../components/CourseProgress";
@@ -74,23 +74,35 @@ export function CoursePage() {
             .join(" · ");
           return (
             <>
-              <PageHead
-                title={
-                  <span className="course-page-title">
-                    <CourseDot color={o.course.color} />
-                    {o.course.title}
-                    {isInterest && <span className="chip">Interest</span>}
-                    {o.course.status === "archived" && <span className="chip">Archived</span>}
-                  </span>
-                }
-                sub={line}
-                crumbs={[{ to: "/courses", label: path ? `Courses · ${path.replace(/ › /g, " · ")}` : "Courses" }]}
-              >
-                {o.course.status !== "archived" && <StudyIn course={o.course} />}
-                <button type="button" className="btn small" aria-expanded={settings} onClick={() => setSettings(!settings)}>
-                  Course settings
-                </button>
-              </PageHead>
+              {/* Header card with the course colour as a thin line and the tabs inside it (2026-12-05). */}
+              <div className={`course-head-card ${cc(o.course.color)}`}>
+                <PageHead
+                  title={
+                    <span className="course-page-title">
+                      <CourseDot color={o.course.color} />
+                      {o.course.title}
+                      {isInterest && <span className="chip">Interest</span>}
+                      {o.course.status === "archived" && <span className="chip">Archived</span>}
+                    </span>
+                  }
+                  sub={line}
+                  crumbs={[{ to: "/courses", label: path ? `Courses · ${path.replace(/ › /g, " · ")}` : "Courses" }]}
+                >
+                  {o.course.status !== "archived" && <StudyIn course={o.course} />}
+                  <button type="button" className="btn small" aria-expanded={settings} onClick={() => setSettings(!settings)}>
+                    Course settings
+                  </button>
+                </PageHead>
+                {editCourse && <CourseDialog course={o.course} open onClose={() => setEditCourse(false)} />}
+
+                <nav className="tabs course-tabs" aria-label="Course sections">
+                  {tabs.map((t) => (
+                    <Link key={t.id} to={`?tab=${t.id}`} aria-current={tab === t.id ? "page" : undefined} replace>
+                      {t.label}
+                    </Link>
+                  ))}
+                </nav>
+              </div>
               {settings && (
                 <section className="card stack course-settings" aria-label="Course settings">
                   <div className="row" style={{ justifyContent: "space-between" }}>
@@ -107,15 +119,6 @@ export function CoursePage() {
                   <StudiedInControl courseId={o.course.id} />
                 </section>
               )}
-              {editCourse && <CourseDialog course={o.course} open onClose={() => setEditCourse(false)} />}
-
-              <nav className="tabs course-tabs" aria-label="Course sections">
-                {tabs.map((t) => (
-                  <Link key={t.id} to={`?tab=${t.id}`} aria-current={tab === t.id ? "page" : undefined} replace>
-                    {t.label}
-                  </Link>
-                ))}
-              </nav>
 
               {tab === "concepts" && <ConceptsTab o={o} />}
               {tab === "facts" && <CourseFactsTab courseId={o.course.id} concepts={o.concepts} />}

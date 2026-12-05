@@ -345,7 +345,7 @@ function DueNow({
                       Review now
                     </Link>
                   )}
-                  <StudyIn course={{ id: courseId, title }} review={{}} quiet />
+                  <StudyIn course={{ id: courseId, title }} review={{}} />
                 </div>}
                 {list.length > 0 && <details className="review-fold">
                   <summary className="small muted">{plural(list.length, "concept")}</summary>

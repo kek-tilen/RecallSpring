@@ -102,14 +102,11 @@ export function StudyIn({
   course,
   review,
   ask,
-  quiet,
 }: {
   course?: { id: string; title: string };
   review?: ReviewOf;
   /** any other start message for the course, e.g. "Similar, new questions" for a simulation (2026-11-26) */
   ask?: { label: string; message: string };
-  /** a secondary button, when another action on the same row is the main one (Review now) */
-  quiet?: boolean;
 }) {
   const navigate = useNavigate();
   const status = useAssistants();
@@ -193,10 +190,11 @@ export function StudyIn({
 
   return (
     <div className="study-in" ref={box}>
-      {/* Always a choice, never a default launch (owner 2026-11-23); the last one used is only marked. */}
+      {/* Always a choice, never a default launch (2026-11-23); the last one used is only marked. Always secondary,
+          with a chevron (2026-12-05). */}
       <button
         type="button"
-        className={course && !ask && !quiet && review?.due !== false ? "btn small primary" : "btn small"}
+        className="btn small"
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={ask ? `${label} in` : review && course ? `${label} ${review.concept?.term ?? course.title} in` : undefined}

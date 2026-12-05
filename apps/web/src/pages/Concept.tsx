@@ -63,7 +63,7 @@ export function ConceptPage() {
                               Review now
                             </Link>
                           )}
-                          <StudyIn course={forCourse} review={{ concept, due }} quiet={due} />
+                          <StudyIn course={forCourse} review={{ concept, due }} />
                         </div>
                       </Card>
                     );

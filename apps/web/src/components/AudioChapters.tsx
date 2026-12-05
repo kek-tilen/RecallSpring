@@ -312,7 +312,6 @@ export function ChaptersCard({
           <StudyIn
             course={{ id: s.course_id, title: "" }}
             ask={{ label: "Suggest chapters", message: suggestMessage(s) }}
-            quiet
           />
         )}
       </div>

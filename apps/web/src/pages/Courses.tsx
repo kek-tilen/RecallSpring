@@ -111,7 +111,7 @@ function CourseRow({ c }: { c: CourseSummary }) {
         <span className="tiny muted">{plural(c.progress.concepts, "concept")}</span>
       </div>
       <span className="small muted course-row-due">{c.due_reviews > 0 ? `${c.due_reviews} due` : ""}</span>
-      <span className="course-row-act">{c.status !== "archived" && <StudyIn course={c} quiet />}</span>
+      <span className="course-row-act">{c.status !== "archived" && <StudyIn course={c} />}</span>
     </li>
   );
 }

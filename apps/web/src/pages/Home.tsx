@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { request } from "../api";
@@ -212,6 +212,63 @@ function NextStep({ item, a: inUse, secondary = false }: { item: PlanItem; a: As
         <StudyIn />
       </div>
       {!isReview(item) && <p className="small muted">{continueHint(a, item.course_title)}</p>}
+    </section>
+  );
+}
+
+/** "10 reviews · 3 to learn · 2 more": what today's plan holds, by kind. */
+export function planParts(items: PlanItem[]): string {
+  const reviews = items.filter(isReview).length;
+  const learn = items.filter((i) => i.category === "Learn next").length;
+  const other = items.length - reviews - learn;
+  return [
+    reviews ? plural(reviews, "review") : "",
+    learn ? `${learn} to learn` : "",
+    other ? `${other} ${reviews || learn ? "more" : other === 1 ? "step" : "steps"}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/**
+ * Today as an instrument card (2026-12-05): about how many minutes, what they hold, the nearest exam, and a ring of the
+ * minutes focused today against today's study time from Settings. The next step's buttons sit inside it.
+ */
+function TodayHero({ d, focused, children }: { d: Dashboard; focused: number; children: ReactNode }) {
+  const next = d.plan.items[0];
+  const exam = [...d.plan.targets].filter((t) => t.days_left >= 0).sort((x, y) => x.days_left - y.days_left)[0];
+  const why = next ? examFor(d, next) : null;
+  const goal = d.plan.available_minutes;
+  const pct = goal > 0 ? Math.min(100, Math.round((focused / goal) * 100)) : 0;
+  return (
+    <section className="home-hero instrument" aria-label="Today">
+      <div className="home-hero-top">
+        <div>
+          <p className="home-hero-title">About {plural(d.plan.planned_minutes, "minute")} today</p>
+          <p className="home-hero-meta">
+            {planParts(d.plan.items)}
+            {exam && ` · ${exam.target} in ${exam.course_title} ${inDays(exam.days_left)}`}
+            {why && (
+              <>
+                {" "}
+                <WhyLink exam={why} />
+              </>
+            )}
+          </p>
+        </div>
+        {goal > 0 && (
+          <span
+            className="home-ring"
+            style={{ "--p": pct } as CSSProperties}
+            role="img"
+            aria-label={`${focused} of ${goal} minutes focused today`}
+            title={`${focused} of ${goal} minutes focused today`}
+          >
+            <span aria-hidden="true">{pct}%</span>
+          </span>
+        )}
+      </div>
+      {children}
     </section>
   );
 }
@@ -693,23 +750,17 @@ export function HomePage() {
                   <p className="home-date">{longToday()}</p>
                   <h1 className="home-greeting">{examGreeting(d.plan.targets, new Date(), name) ?? greeting(new Date().getHours(), name)}</h1>
                   {started && <ExamToday d={d} />}
-                  {started && (
-                    <p className="home-sentence">
-                      {todaySentence(d)}
-                      {next && examFor(d, next) && (
-                        <span className="small">
-                          {" "}
-                          <WhyLink exam={examFor(d, next)!} />
-                        </span>
-                      )}
-                    </p>
-                  )}
+                  {started && !next && <p className="home-sentence">{todaySentence(d)}</p>}
                   {a.key === null && !chosen && started && (
                     <p className="home-quiet small">
                       Which assistant do you study with? <Link to="/welcome">Choose it</Link>
                     </p>
                   )}
-                  {started && next && <NextStep item={next} a={a} secondary={warmUpOffered(d)} />}
+                  {started && next && (
+                    <TodayHero d={d} focused={focus.data?.today.minutes ?? 0}>
+                      <NextStep item={next} a={a} secondary={warmUpOffered(d)} />
+                    </TodayHero>
+                  )}
                   {started && <WaitingForGrade />}
                   {started && <TodayPlan items={d.plan.items.slice(0, 5)} />}
                   {started && <ExamNotices d={d} />}
