@@ -26,14 +26,14 @@ function show(entry: string) {
 const where = (title: string) => screen.getByRole("heading", { level: 3, name: title }).closest(".settings-section")?.id;
 
 describe("Settings", () => {
-  it("lists five sections on the left and shows one at a time", () => {
+  it("lists five sections on the left (Server only for the operator) and shows one at a time", () => {
     show("/settings");
     const toc = screen.getByRole("navigation", { name: "Settings sections" });
     expect(within(toc).getByRole("heading", { level: 1, name: "Settings" })).toBeTruthy();
     const links = within(toc).getAllByRole("link", { name: /^(?!\?$)/ });
     const sections = links.filter((a) => a.getAttribute("href")?.includes("#"));
     expect(sections.map((a) => a.textContent)).toEqual(["Study", "Assistants", "Data & backups", "Appearance", "Account & system"]);
-    expect(sections.map((a) => a.getAttribute("href"))).toEqual(SECTIONS.map((s) => `/settings#${s.id}`));
+    expect(sections.map((a) => a.getAttribute("href"))).toEqual(SECTIONS.filter((s) => s.id !== "server").map((s) => `/settings#${s.id}`));
     expect(sections[0]!.getAttribute("aria-current")).toBe("page");
     expect(sections[1]!.getAttribute("aria-current")).toBeNull();
     // only Study is shown

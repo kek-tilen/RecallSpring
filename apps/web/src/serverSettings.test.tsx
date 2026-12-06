@@ -1,0 +1,167 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { JoinPage, SignInLinkPage } from "./pages/Join";
+import { SettingsPage } from "./pages/Settings";
+
+beforeAll(() => {
+  // jsdom has no <dialog> methods
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+    this.open = false;
+  };
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  window.location.hash = "";
+});
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+
+const status = {
+  disk: { used_bytes: 41 * 1024 ** 3, total_bytes: 250 * 1024 ** 3, share: 0.164, state: "ok", tell_at: 0.7, stop_at: 0.8 },
+  accounts: { count: 2, max: 2000, average_bytes: 50 * 1024 ** 2, allowance_bytes: 2 * 1024 ** 3 },
+  invitations: { open: 1, stopped: null, days: 7 },
+  deployment: "cloud",
+};
+const invitations = {
+  items: [
+    { id: "i1", note: "Ana (biology group)", created_at: "2026-12-06T13:00:00Z", expires_at: "2026-12-13T13:00:00Z", state: "waiting", used_at: null, used_by: null },
+    { id: "i2", note: "Marko", created_at: "2026-12-02T10:00:00Z", expires_at: "2026-12-09T10:00:00Z", state: "used", used_at: "2026-12-03T10:00:00Z", used_by: "marko.k" },
+  ],
+};
+const accounts = {
+  items: [
+    { id: "u1", username: "owner", operator: true, created_at: "2026-11-19T10:00:00Z", last_active_at: new Date().toISOString(), bytes: 1_400_000_000, near_limit: false, suspended_at: null, invited: false, invitation_note: null },
+    { id: "u2", username: "marko.k", operator: false, created_at: "2026-12-03T10:00:00Z", last_active_at: null, bytes: 88 * 1024 ** 2, near_limit: false, suspended_at: null, invited: true, invitation_note: "Marko" },
+  ],
+};
+
+function settings(operator: boolean) {
+  const calls: { method: string; url: string; body?: string }[] = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input);
+    const method = init?.method ?? "GET";
+    calls.push({ method, url, body: init?.body as string | undefined });
+    if (url.includes("/auth/session")) return json({ user: { id: "u1", username: "owner", timezone: "Europe/Ljubljana", assistant: null, operator }, expires_at: "2027-01-01T00:00:00Z" });
+    if (url.endsWith("/server/invitations") && method === "POST")
+      return json({ id: "i3", note: "Sara", created_at: "2026-12-07T10:00:00Z", expires_at: "2026-12-14T10:00:00Z", state: "waiting", used_at: null, used_by: null, code: "abcDEF123_-xyz" }, 201);
+    if (url.endsWith("/sign-in-link")) return json({ user_id: "u2", expires_at: "2026-12-08T10:00:00Z", code: "resetCODE456" }, 201);
+    if (url.endsWith("/suspend")) return json({ ...accounts.items[1], suspended_at: "2026-12-07T10:00:00Z" });
+    if (url.endsWith("/server/invitations")) return json(invitations);
+    if (url.endsWith("/server/accounts")) return json(accounts);
+    if (url.endsWith("/server")) return json(status);
+    return json({ code: "not_found", message: "Not found." }, 404);
+  });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={["/settings#server"]}>
+        <SettingsPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return calls;
+}
+
+describe("Settings › Server (ADR-016)", () => {
+  it("shows the operator how full the server is, the invitations and the accounts", async () => {
+    settings(true);
+    expect(await screen.findByText(/Learners' disk:/)).toBeTruthy();
+    expect(screen.getByRole("meter", { name: "Learners' disk used" }).getAttribute("aria-valuenow")).toBe("16");
+    expect(screen.getByText("Waiting · until 13 Dec 2026")).toBeTruthy();
+    expect(screen.getByText("Used by marko.k · 3 Dec 2026")).toBeTruthy();
+    expect(screen.getByText("From the invitation for Marko")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Suspend owner" })).toBeNull(); // not the operator's own account
+  });
+
+  it("makes a link that is shown once and sends only the note", async () => {
+    const calls = settings(true);
+    fireEvent.click(await screen.findByRole("button", { name: "New invitation" }));
+    fireEvent.change(screen.getByLabelText(/Who is it for/), { target: { value: "Sara" } });
+    fireEvent.click(screen.getByRole("button", { name: "Make link" }));
+    expect(await screen.findByText(`${window.location.origin}/join#inv=abcDEF123_-xyz`)).toBeTruthy();
+    expect(screen.getByText(/The link is shown only now/)).toBeTruthy();
+    const post = calls.find((c) => c.method === "POST" && c.url.endsWith("/server/invitations"));
+    expect(JSON.parse(post!.body!)).toEqual({ note: "Sara" });
+  });
+
+  it("asks before suspending and gives a sign-in link", async () => {
+    const calls = settings(true);
+    fireEvent.click(await screen.findByRole("button", { name: "Suspend marko.k" }));
+    const dialog = screen.getByRole("dialog", { name: "Suspend marko.k?" });
+    expect(within(dialog).getByText(/Nothing is deleted/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Suspend" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/server/accounts/u2/suspend"))).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: "Sign-in link for marko.k" }));
+    expect(await screen.findByText(`${window.location.origin}/sign-in-link#code=resetCODE456`)).toBeTruthy();
+  });
+
+  it("is not there for a learner", async () => {
+    const calls = settings(false);
+    expect(await screen.findByRole("heading", { level: 2, name: "Study" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Server" })).toBeNull();
+    expect(calls.some((c) => c.url.includes("/server"))).toBe(false);
+  });
+});
+
+function page(element: React.ReactElement, path: string, hash: string) {
+  window.history.replaceState(null, "", `${path}${hash}`);
+  return render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path={path} element={element} />
+          <Route path="*" element={<p>Elsewhere</p>} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+describe("Invitation and sign-in link pages", () => {
+  it("takes the code out of the address and makes the account", async () => {
+    const bodies: Record<string, unknown> = {};
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      bodies[url.replace(/.*\/api\/v1/, "")] = JSON.parse(String(init?.body ?? "null"));
+      if (url.endsWith("/auth/invitation")) return json({ valid: true });
+      if (url.endsWith("/auth/join")) return json({ user: { id: "u3", username: "ana.b", timezone: "Europe/Ljubljana", assistant: null, operator: false }, expires_at: "2027-01-01T00:00:00Z" }, 201);
+      return json({}, 404);
+    });
+    page(<JoinPage />, "/join", "#inv=abcDEF123_-xyz");
+    expect(window.location.hash).toBe("");
+    expect(await screen.findByRole("heading", { name: "You are invited" })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/Sign-in name/), { target: { value: "ana.b" } });
+    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: "twelve chars long" } });
+    fireEvent.change(screen.getByLabelText("Repeat password"), { target: { value: "twelve chars long" } });
+    fireEvent.click(screen.getByRole("button", { name: "Make my account" }));
+    expect(await screen.findByText("Elsewhere")).toBeTruthy(); // on to the first-run steps
+    expect(bodies["/auth/join"]).toMatchObject({ code: "abcDEF123_-xyz", username: "ana.b", password: "twelve chars long" });
+  });
+
+  it("says why a used invitation cannot be used", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => json({ valid: false }));
+    page(<JoinPage />, "/join", "#inv=usedCODE");
+    expect(await screen.findByRole("heading", { name: "This invitation cannot be used" })).toBeTruthy();
+  });
+
+  it("greets the learner by name and saves the new password", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/auth/sign-in-link")) return json({ valid: true, username: "marko.k" });
+      if (url.endsWith("/auth/sign-in-link/use")) return json({ user: { id: "u2", username: "marko.k", timezone: "Europe/Ljubljana", assistant: null }, expires_at: "2027-01-01T00:00:00Z" });
+      return json({}, 404);
+    });
+    page(<SignInLinkPage />, "/sign-in-link", "#code=resetCODE456");
+    expect(await screen.findByText("For marko.k. This link works once.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/^New password/), { target: { value: "a new passphrase" } });
+    fireEvent.change(screen.getByLabelText("Repeat password"), { target: { value: "a new passphrase" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save and sign in" }));
+    expect(await screen.findByText("Elsewhere")).toBeTruthy();
+  });
+});

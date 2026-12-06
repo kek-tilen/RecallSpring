@@ -123,6 +123,9 @@ class User(Base):
     role: Mapped[str] = mapped_column(String(16), nullable=False, server_default="learner")
     # Set by the operator: the account cannot sign in, its sessions and connector tokens are ended.
     suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # When the account last used RecallSpring, on the web or through an assistant (migration 0066); written at most
+    # every 15 minutes (services/operators.touch). Shown to the operator in the accounts view.
+    last_active_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _updated()
 
@@ -156,6 +159,49 @@ class AuthSession(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # "Confirm it is you" (password or passkey) for adding and removing passkeys; valid 5 minutes (0038).
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Invitation(Base):
+    """A link the operator makes so one person can create an account (ADR-016 §1, migration 0066). Single use, valid
+    7 days; only a SHA-256 of its code is kept. ``used_by`` is the account it made; ``note`` is the operator's own
+    label ("Ana, biology group"), never shown to the person invited."""
+
+    __tablename__ = "invitations"
+
+    id: Mapped[uuid.UUID] = _pk()
+    code_sha256: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    note: Mapped[str | None] = mapped_column(String(120))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = _created()
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    used_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+
+
+class SignInLink(Base):
+    """A link the operator makes for a learner who cannot sign in (ADR-016 §1 "Getting back in", migration 0066).
+    Single use, valid 24 hours; it lets the learner choose a new password. Only a SHA-256 of its code is kept, and a
+    new link for the same learner withdraws the earlier one."""
+
+    __tablename__ = "sign_in_links"
+
+    id: Mapped[uuid.UUID] = _pk()
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    code_sha256: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = _created()
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Passkey(Base):

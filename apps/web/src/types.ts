@@ -32,6 +32,37 @@ export interface User {
 
 export type ExplanationPace = "step" | "balanced" | "chunks" | "auto";
 
+/** Settings › Server (ADR-016 §1, §3a): operator only. */
+export interface ServerStatus {
+  disk: { used_bytes: number; total_bytes: number; share: number; state: "ok" | "told" | "full"; tell_at: number; stop_at: number };
+  accounts: { count: number; max: number | null; average_bytes: number; allowance_bytes: number };
+  invitations: { open: number; stopped: "disk_full" | "accounts_full" | null; days: number };
+  deployment: "self_hosted" | "cloud";
+}
+
+export interface ServerInvitation {
+  id: string;
+  note: string | null;
+  created_at: string | null;
+  expires_at: string;
+  state: "waiting" | "used" | "withdrawn" | "expired";
+  used_at: string | null;
+  used_by: string | null;
+}
+
+export interface ServerAccount {
+  id: string;
+  username: string;
+  operator: boolean;
+  created_at: string | null;
+  last_active_at: string | null;
+  bytes: number;
+  near_limit: boolean;
+  suspended_at: string | null;
+  invited: boolean;
+  invitation_note: string | null;
+}
+
 export interface SessionInfo {
   user: User;
   expires_at: string;

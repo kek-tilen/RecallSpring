@@ -25,7 +25,7 @@ from ..security import (
     hash_password,
     verify_password,
 )
-from ..services import passkeys, timezones
+from ..services import accounts, passkeys, timezones
 from ..services.events import audit
 from ..services.operators import refuse_suspended
 
@@ -426,3 +426,81 @@ def first_run(payload: FirstRunIn, request: Request, db: Session = Depends(get_d
     response = _signed_in(db, user, request, 201)
     setup_link.clear()
     return response
+
+
+# ---------------------------------------------------------------- invitations and sign-in links (ADR-016 §1)
+
+
+class CodeIn(BaseModel):
+    code: str = Field(min_length=1, max_length=accounts.MAX_CODE_CHARS)
+
+
+class JoinIn(BaseModel):
+    code: str = Field(min_length=1, max_length=accounts.MAX_CODE_CHARS)
+    username: str = Field(min_length=3, max_length=64, pattern=r"^[A-Za-z0-9._@-]+$")
+    password: str = Field(min_length=12, max_length=256)
+    timezone: str = Field(min_length=1, max_length=64)
+
+
+class NewPasswordIn(BaseModel):
+    code: str = Field(min_length=1, max_length=accounts.MAX_CODE_CHARS)
+    new_password: str = Field(min_length=12, max_length=256)
+
+
+def _link_limit(request: Request, kind: str) -> tuple[LoginRateLimiter, str]:
+    """Wrong codes are limited like failed sign-ins, per address."""
+    limiter, key = _limiter(request), f"{kind}|{_client(request)}"
+    if limiter.blocked(key):
+        raise ApiError(429, "too_many_attempts", "Too many wrong links. Try again later.")
+    return limiter, key
+
+
+@router.post("/invitation")
+def invitation_status(payload: CodeIn, request: Request, db: Session = Depends(get_db)) -> dict[str, bool]:
+    """Whether an invitation link can still be used (the page shows the form or says why not)."""
+    limiter, key = _link_limit(request, "invite")
+    valid = accounts.invitation_valid(db, payload.code)
+    if not valid:
+        limiter.record_failure(key)
+    return {"valid": valid}
+
+
+@router.post("/join", status_code=201, response_model=SessionOut)
+def join(payload: JoinIn, request: Request, db: Session = Depends(get_db)) -> JSONResponse:
+    """Make an account with an invitation and sign it in. Refused from another site."""
+    if _cross_site(request, same_origin_ok=True):
+        raise ApiError(403, "cross_site", "Open the invitation link in RecallSpring itself.")
+    limiter, key = _link_limit(request, "invite")
+    try:
+        user = accounts.join(db, payload.code, payload.username, payload.password, payload.timezone)
+    except ApiError as exc:
+        if exc.code == "invitation_invalid":
+            limiter.record_failure(key)
+        raise
+    return _signed_in(db, user, request, 201, method="invitation")
+
+
+@router.post("/sign-in-link")
+def sign_in_link_status(payload: CodeIn, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Whether a sign-in link can still be used, and for which account (the page greets them by name)."""
+    limiter, key = _link_limit(request, "sign-in-link")
+    user = accounts.sign_in_link_user(db, payload.code)
+    if user is None:
+        limiter.record_failure(key)
+        return {"valid": False, "username": None}
+    return {"valid": True, "username": user.username}
+
+
+@router.post("/sign-in-link/use", response_model=SessionOut)
+def use_sign_in_link(payload: NewPasswordIn, request: Request, db: Session = Depends(get_db)) -> JSONResponse:
+    """Choose a new password with a sign-in link, then sign in. Every other session of the account ends."""
+    if _cross_site(request, same_origin_ok=True):
+        raise ApiError(403, "cross_site", "Open the sign-in link in RecallSpring itself.")
+    limiter, key = _link_limit(request, "sign-in-link")
+    try:
+        user = accounts.use_sign_in_link(db, payload.code, payload.new_password)
+    except ApiError as exc:
+        if exc.code == "sign_in_link_invalid":
+            limiter.record_failure(key)
+        raise
+    return _signed_in(db, user, request, method="sign_in_link")

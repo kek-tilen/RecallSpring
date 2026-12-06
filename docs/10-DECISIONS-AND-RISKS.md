@@ -140,6 +140,7 @@ Risk (2026-11-22): images cost far more tokens than text; Chat sends an image on
 - Default daily plan 20 minutes, editable. Time zone chosen at first run (the browser's by default; server default UTC), editable in Settings → Profile.
 - Source deletion soft-delete window 30 days proposed; subject to owner's final preference and legal/privacy policy.
 - "Topic" in API/notes means a `syllabus_item`; "teacher correction" means the owner's own manual grade correction.
+- Invitations and accounts (2026-12-07, ADR-016 §1): Settings › Server, seen only by the operator. An invitation link is fixed at 7 days and shown once (only its hash is kept; a lost link is withdrawn and made again). Suspend revokes connector tokens as the ADR says, so after Resume the learner connects their assistants again. The accounts view counts the learner's originals on disk for now; the full allowance (Recently deleted, imports, exports, transcription pieces, derived files) comes with the allowance work (ADR-016 §3). The sign-up page links no terms yet: the beta terms and privacy notice come before the Cloud beta (ADR-016, order of work 7), and the line "By making an account you accept…" is added with them.
 
 ## Owner choices needed before production, not blockers for local development
 

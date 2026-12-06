@@ -14,6 +14,7 @@ import { ExplanationPaceDefault } from "../components/ExplanationPace";
 import { ServiceStatus } from "../components/ServiceStatus";
 import { WeekMinutes } from "../components/WeekMinutes";
 import { TranscriberSettings } from "../components/Transcription";
+import { ServerSettings } from "../components/ServerSettings";
 import { GettingItBack, RecentlyDeletedRow } from "../components/DataRows";
 import { CloudCopyRow } from "../components/CloudCopy";
 import { DriveRow } from "../components/DriveRow";
@@ -877,13 +878,14 @@ function ProfileForm() {
 }
 
 /** Sign out (moved here from the menu, 2026-11-27): the menu keeps only the six areas, Settings and Help. */
-/** The five parts of Settings, in page order (the contents beside the page link to them). */
+/** The parts of Settings, in page order (the contents beside the page link to them). Server is the operator's only. */
 export const SECTIONS = [
   { id: "study", title: "Study", sub: "How much you study and how RecallSpring plans your time." },
   { id: "assistants", title: "Assistants", sub: "Who helps you: Claude Desktop, Codex, Antigravity and ChatGPT." },
   { id: "data", title: "Data & backups", sub: "Where your data is kept and how you get it back." },
   { id: "appearance", title: "Appearance", sub: "How RecallSpring looks on this device." },
   { id: "account", title: "Account & system", sub: "Your sign-in, time zone and RecallSpring running in the background." },
+  { id: "server", title: "Server", sub: "Who uses this RecallSpring, how full it is, and invitations. Only you, the operator, see this." },
 ] as const;
 
 type SectionId = (typeof SECTIONS)[number]["id"];
@@ -903,11 +905,14 @@ const CARD_SECTION: Record<string, SectionId> = {
   "sign-in": "account",
   service: "account",
   transcription: "account",
+  invitations: "server",
+  accounts: "server",
 };
 
-function sectionOf(hash: string): SectionId {
+function sectionOf(hash: string, operator: boolean): SectionId {
   const id = hash.replace(/^#/, "");
-  return SECTIONS.find((x) => x.id === id)?.id ?? CARD_SECTION[id] ?? "study";
+  const found = SECTIONS.find((x) => x.id === id)?.id ?? CARD_SECTION[id] ?? "study";
+  return found === "server" && !operator ? "study" : found;
 }
 
 function Section({ id, children }: { id: SectionId; children: ReactNode }) {
@@ -930,7 +935,8 @@ export function SettingsPage() {
   const operator = useSession().data?.user.operator === true;
   const backup = useBackup(operator);
   const { hash } = useLocation();
-  const current = sectionOf(hash);
+  const current = sectionOf(hash, operator);
+  const sections = SECTIONS.filter((x) => x.id !== "server" || operator);
   useEffect(() => {
     // A link to a card (/settings#chatgpt) opens its section and scrolls to the card.
     const id = hash.slice(1);
@@ -954,7 +960,7 @@ export function SettingsPage() {
         <nav className="settings-toc" aria-label="Settings sections">
           <h1 className="settings-h1">Settings</h1>
           <ol ref={toc} onScroll={moreRight} data-more={more || undefined}>
-            {SECTIONS.map((x) => (
+            {sections.map((x) => (
               <li key={x.id}>
                 <Link to={{ hash: x.id }} replace aria-current={current === x.id ? "page" : undefined}>
                   {x.title}
@@ -1062,6 +1068,11 @@ export function SettingsPage() {
                 </Card>
               </div>
               <TranscriberSettings />
+            </Section>
+          )}
+          {current === "server" && operator && (
+            <Section id="server">
+              <ServerSettings />
             </Section>
           )}
         </div>

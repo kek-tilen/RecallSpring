@@ -7807,6 +7807,53 @@ input.switch:focus-visible {
   flex-shrink: 0;
 }
 
+/* Settings › Server (ADR-016): the learners' disk with its 70 % and 80 % marks, and a link shown once. */
+.server-gauge {
+  position: relative;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--border);
+}
+
+.server-gauge > i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--primary);
+}
+
+.server-gauge > i[data-state="told"] {
+  background: var(--warning);
+}
+
+.server-gauge > i[data-state="full"] {
+  background: var(--danger);
+}
+
+.server-gauge > .mark {
+  position: absolute;
+  top: -3px;
+  width: 2px;
+  height: 16px;
+  background: var(--muted);
+}
+
+.server-link {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 10px;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+}
+
+.server-link > .mono {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .settings-row-title {
   font-family: inherit;
   font-size: 0.95rem;

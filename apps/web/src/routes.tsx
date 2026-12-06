@@ -16,6 +16,7 @@ import { HomePage } from "./pages/Home";
 import { ArchivedPage } from "./pages/Archived";
 import { ImportPage } from "./pages/Import";
 import { CourseLibraryPage, LibraryPage, SourcePage } from "./pages/Library";
+import { JoinPage, SignInLinkPage } from "./pages/Join";
 import { LoginPage } from "./pages/Login";
 import { NotePage, NotesPage } from "./pages/Notes";
 import { CheatSheetPage } from "./pages/CheatSheet";
@@ -59,6 +60,8 @@ function NotFound() {
 
 export const router = createBrowserRouter([
   { path: "/login", element: <LoginPage /> },
+  { path: "/join", element: <JoinPage /> }, // an invitation link (ADR-016)
+  { path: "/sign-in-link", element: <SignInLinkPage /> }, // the operator's one-time link for a new password
   {
     element: <RequireSession />,
     children: [

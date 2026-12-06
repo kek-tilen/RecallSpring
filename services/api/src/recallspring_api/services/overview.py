@@ -38,7 +38,7 @@ from ..models import (
     StudyTarget,
     User,
 )
-from . import assistants, check_first, exports, mastery, my_drive, readiness
+from . import accounts, assistants, check_first, exports, mastery, my_drive, readiness
 from .attempts import assessments_for
 from .folders import tree as folder_tree
 from .learning import effective_status
@@ -700,6 +700,8 @@ def attention(db: Session, user: User) -> list[dict[str, Any]]:
         if item := backup.attention_item():
             items.append(item)
         if item := cloud.attention_item():
+            items.append(item)
+        if item := accounts.attention_item():  # the learners' disk at 70 % or more (ADR-016 §3a)
             items.append(item)
     if item := exports.attention_item(db, user):
         items.append(item)

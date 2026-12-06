@@ -1,0 +1,322 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState, type FormEvent } from "react";
+import { get, request } from "../api";
+import { bytes, dateLabel, dateTime, relativeDay } from "../format";
+import type { ServerAccount, ServerInvitation, ServerStatus } from "../types";
+import { CopyButton } from "./Copy";
+import { Async, Card, Confirm, ErrorNote, Modal } from "./ui";
+
+/**
+ * Settings › Server (ADR-016 §1 and §3a, 2026-12-06): only the operator sees it. How full the learners' disk is,
+ * invitation links, and the accounts (never their material). Links are shown once: the server keeps only a hash.
+ */
+
+const KEY = ["server"] as const;
+const INVITATIONS = ["server", "invitations"] as const;
+const ACCOUNTS = ["server", "accounts"] as const;
+
+function linkTo(path: string, name: string, code: string): string {
+  return `${window.location.origin}${path}#${name}=${code}`;
+}
+
+export function ServerSettings() {
+  const status = useQuery({ queryKey: KEY, queryFn: () => get<ServerStatus>("/server") });
+  const invitations = useQuery({ queryKey: INVITATIONS, queryFn: () => get<{ items: ServerInvitation[] }>("/server/invitations") });
+  const accounts = useQuery({ queryKey: ACCOUNTS, queryFn: () => get<{ items: ServerAccount[] }>("/server/accounts") });
+  return (
+    <div className="stack">
+      <Card title="Space and accounts" id="server-space" level={3}>
+        <Async q={status}>{(s) => <Space s={s} />}</Async>
+      </Card>
+      <Card title="Invitations" id="invitations" level={3} action={status.data && <NewInvitation s={status.data} />}>
+        <Async q={invitations}>{(d) => <Invitations items={d.items} days={status.data?.invitations.days ?? 7} />}</Async>
+      </Card>
+      <Card title="Accounts" id="accounts" level={3}>
+        <Async q={accounts}>{(d) => <Accounts items={d.items} />}</Async>
+      </Card>
+    </div>
+  );
+}
+
+function Space({ s }: { s: ServerStatus }) {
+  const percent = Math.round(s.disk.share * 100);
+  const chip =
+    s.disk.state === "full" ? <span className="chip bad">Invitations stopped</span> : s.disk.state === "told" ? <span className="chip warn">Plan more room</span> : <span className="chip good">Room for more</span>;
+  return (
+    <div className="stack">
+      <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
+        <span className="small">
+          Learners&apos; disk: <b>{bytes(s.disk.used_bytes)}</b> of {bytes(s.disk.total_bytes)} used ({percent} %)
+        </span>
+        {chip}
+      </div>
+      <div
+        className="server-gauge"
+        role="meter"
+        aria-label="Learners' disk used"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent}
+        aria-valuetext={`${percent} % used`}
+      >
+        <i style={{ width: `${Math.min(100, percent)}%` }} data-state={s.disk.state} />
+        <span className="mark" style={{ left: `${s.disk.tell_at * 100}%` }} />
+        <span className="mark" style={{ left: `${s.disk.stop_at * 100}%` }} />
+      </div>
+      <p className="tiny muted" style={{ margin: 0 }}>
+        At {Math.round(s.disk.tell_at * 100)} % you are told on Today. At {Math.round(s.disk.stop_at * 100)} % new invitations stop; everyone already here carries on.
+      </p>
+      <p className="small" style={{ margin: 0 }}>
+        Accounts: <b>{s.accounts.count}</b>
+        {s.accounts.max !== null && <> of {s.accounts.max}</>} · average {bytes(s.accounts.average_bytes)} of {bytes(s.accounts.allowance_bytes)} each
+      </p>
+      {s.invitations.stopped === "accounts_full" && (
+        <div className="notice warn small">This server has as many accounts and open invitations as RS_MAX_ACCOUNTS allows. Withdraw an open invitation or raise the limit.</div>
+      )}
+    </div>
+  );
+}
+
+function NewInvitation({ s }: { s: ServerStatus }) {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState("");
+  const [made, setMade] = useState<{ note: string | null; link: string } | null>(null);
+  const create = useMutation({
+    mutationFn: () => request<ServerInvitation & { code: string | null }>("/server/invitations", { method: "POST", json: { note: note.trim() || null } }),
+    onSuccess: (r) => {
+      if (r.code) setMade({ note: r.note, link: linkTo("/join", "inv", r.code) });
+      void qc.invalidateQueries({ queryKey: KEY });
+    },
+  });
+  function close() {
+    setOpen(false);
+    setNote("");
+    setMade(null);
+    create.reset();
+  }
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    create.mutate();
+  }
+  return (
+    <>
+      <button type="button" className="btn primary small" onClick={() => setOpen(true)} disabled={!!s.invitations.stopped}>
+        New invitation
+      </button>
+      <Modal open={open} title={made ? `Invitation${made.note ? ` for ${made.note}` : ""}` : "New invitation"} onClose={close}>
+        {made ? (
+          <>
+            <div className="server-link">
+              <span className="mono small">{made.link}</span>
+              <CopyButton text={made.link} className="btn small primary" />
+            </div>
+            <div className="notice small">Send it yourself, any way you like; RecallSpring sends no e-mail. The link is shown only now. If it gets lost, withdraw it and make a new one.</div>
+            <div className="row" style={{ justifyContent: "flex-end" }}>
+              <button type="button" className="btn" onClick={close}>
+                Done
+              </button>
+            </div>
+          </>
+        ) : (
+          <form className="stack" onSubmit={submit}>
+            <label className="field">
+              Who is it for? <span className="muted small">(only you see this)</span>
+              <input type="text" value={note} onChange={(e) => setNote(e.target.value)} maxLength={120} autoFocus />
+            </label>
+            <p className="small muted" style={{ margin: 0 }}>
+              The link works once, for {s.invitations.days} days. The person chooses their own sign-in name and password.
+            </p>
+            {create.error && <ErrorNote error={create.error} />}
+            <div className="row" style={{ justifyContent: "flex-end" }}>
+              <button type="button" className="btn" onClick={close}>
+                Cancel
+              </button>
+              <button type="submit" className="btn primary" disabled={create.isPending}>
+                {create.isPending ? "Making…" : "Make link"}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+    </>
+  );
+}
+
+function invitationState(i: ServerInvitation) {
+  if (i.state === "used") return <span className="chip good">Used by {i.used_by ?? "a deleted account"}{i.used_at ? ` · ${dateLabel(i.used_at)}` : ""}</span>;
+  if (i.state === "waiting") return <span className="chip warn">Waiting · until {dateLabel(i.expires_at)}</span>;
+  return <span className="chip">{i.state === "withdrawn" ? "Withdrawn" : "Expired"}</span>;
+}
+
+function Invitations({ items, days }: { items: ServerInvitation[]; days: number }) {
+  const qc = useQueryClient();
+  const withdraw = useMutation({
+    mutationFn: (id: string) => request(`/server/invitations/${id}/withdraw`, { method: "POST" }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: KEY }),
+  });
+  if (items.length === 0) {
+    return (
+      <p className="small muted" style={{ margin: 0 }}>
+        No invitations yet. A link works once, for {days} days; send it any way you like (RecallSpring sends no e-mail).
+      </p>
+    );
+  }
+  return (
+    <div className="stack">
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>For</th>
+              <th>Made</th>
+              <th>State</th>
+              <th>
+                <span className="sr-only">Withdraw</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((i) => (
+              <tr key={i.id}>
+                <td>{i.note ?? <span className="muted">(no note)</span>}</td>
+                <td>{i.created_at ? dateTime(i.created_at) : "–"}</td>
+                <td>{invitationState(i)}</td>
+                <td style={{ textAlign: "right" }}>
+                  {i.state === "waiting" && (
+                    <button type="button" className="btn small danger" disabled={withdraw.isPending} onClick={() => withdraw.mutate(i.id)} aria-label={`Withdraw the invitation${i.note ? ` for ${i.note}` : ""}`}>
+                      Withdraw
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {withdraw.error && <ErrorNote error={withdraw.error} />}
+    </div>
+  );
+}
+
+function Accounts({ items }: { items: ServerAccount[] }) {
+  const qc = useQueryClient();
+  const [search, setSearch] = useState("");
+  const [suspending, setSuspending] = useState<ServerAccount | null>(null);
+  const [link, setLink] = useState<{ account: ServerAccount; url: string } | null>(null);
+  const refresh = () => void qc.invalidateQueries({ queryKey: KEY });
+  const suspend = useMutation({
+    mutationFn: (id: string) => request(`/server/accounts/${id}/suspend`, { method: "POST" }),
+    onSuccess: () => {
+      setSuspending(null);
+      refresh();
+    },
+  });
+  const resume = useMutation({ mutationFn: (id: string) => request(`/server/accounts/${id}/resume`, { method: "POST" }), onSuccess: refresh });
+  const signInLink = useMutation({
+    mutationFn: (a: ServerAccount) => request<{ code: string | null }>(`/server/accounts/${a.id}/sign-in-link`, { method: "POST" }).then((r) => ({ a, r })),
+    onSuccess: ({ a, r }) => {
+      if (r.code) setLink({ account: a, url: linkTo("/sign-in-link", "code", r.code) });
+    },
+  });
+  const shown = items.filter((a) => a.username.toLowerCase().includes(search.trim().toLowerCase()));
+  return (
+    <div className="stack">
+      {items.length > 8 && (
+        <label className="field" style={{ maxWidth: 260 }}>
+          <span className="sr-only">Search accounts by name</span>
+          <input type="search" placeholder="Search by name" value={search} onChange={(e) => setSearch(e.target.value)} />
+        </label>
+      )}
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Since</th>
+              <th>Last active</th>
+              <th>Space</th>
+              <th>State</th>
+              <th>
+                <span className="sr-only">Actions</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((a) => (
+              <tr key={a.id}>
+                <td>
+                  <b>{a.username}</b> {a.operator && <span className="chip">operator</span>}
+                  {a.invitation_note && <div className="tiny muted">From the invitation for {a.invitation_note}</div>}
+                </td>
+                <td>{a.created_at ? dateLabel(a.created_at) : "–"}</td>
+                <td>{a.last_active_at ? relativeDay(a.last_active_at) : "never"}</td>
+                <td>
+                  {bytes(a.bytes)} {a.near_limit && <span className="chip warn">near limit</span>}
+                </td>
+                <td>{a.suspended_at ? <span className="chip bad">Suspended</span> : <span className="chip good">Active</span>}</td>
+                <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                  {!a.operator &&
+                    (a.suspended_at ? (
+                      <button type="button" className="btn small" disabled={resume.isPending} onClick={() => resume.mutate(a.id)} aria-label={`Resume ${a.username}`}>
+                        Resume
+                      </button>
+                    ) : (
+                      <>
+                        <button type="button" className="btn small" disabled={signInLink.isPending} onClick={() => signInLink.mutate(a)} aria-label={`Sign-in link for ${a.username}`}>
+                          Sign-in link
+                        </button>{" "}
+                        <button type="button" className="btn small danger" onClick={() => setSuspending(a)} aria-label={`Suspend ${a.username}`}>
+                          Suspend
+                        </button>
+                      </>
+                    ))}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="tiny muted" style={{ margin: 0 }}>
+        Space is the learner&apos;s files, Recently deleted included. What is in them stays private: this list never shows file names, courses or notes.
+      </p>
+      {(resume.error || signInLink.error) && <ErrorNote error={resume.error ?? signInLink.error} />}
+      <Confirm
+        open={!!suspending}
+        title={`Suspend ${suspending?.username ?? ""}?`}
+        confirmLabel="Suspend"
+        danger
+        busy={suspend.isPending}
+        onConfirm={() => suspending && suspend.mutate(suspending.id)}
+        onClose={() => {
+          setSuspending(null);
+          suspend.reset();
+        }}
+      >
+        <p style={{ marginTop: 0 }}>
+          They are signed out everywhere and their assistants are disconnected at once. Nothing is deleted: Resume lets them sign in again (they connect their assistants again).
+        </p>
+        {suspend.error && <ErrorNote error={suspend.error} />}
+      </Confirm>
+      <Modal open={!!link} title={`A sign-in link for ${link?.account.username ?? ""}`} onClose={() => setLink(null)}>
+        {link && (
+          <>
+            <p className="small" style={{ margin: 0 }}>
+              For when they forgot their password. The link lets them choose a new one, once, within 24 hours. Their passkeys and connected assistants stay; their other sessions end. A new link replaces this one.
+            </p>
+            <div className="server-link">
+              <span className="mono small">{link.url}</span>
+              <CopyButton text={link.url} className="btn small primary" />
+            </div>
+            <div className="notice warn small">Send it only to them, in a way you trust. Anyone with the link can sign in as {link.account.username} until it is used. It is shown only now.</div>
+            <div className="row" style={{ justifyContent: "flex-end" }}>
+              <button type="button" className="btn" onClick={() => setLink(null)}>
+                Done
+              </button>
+            </div>
+          </>
+        )}
+      </Modal>
+    </div>
+  );
+}

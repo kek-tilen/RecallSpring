@@ -74,6 +74,9 @@ class Settings(BaseSettings):
     # ADR-016: "cloud" when one server holds many unrelated learners. It switches on the stricter rules (no synced
     # folder of everyone's material; more follow); "self_hosted" is one owner's install, as before.
     deployment: Literal["self_hosted", "cloud"] = "self_hosted"
+    # ADR-016 §3a: how many accounts this server takes (RS_MAX_ACCOUNTS); None = no limit (one owner's install).
+    # Allowances are not reserved: the operator sets this from the disk size, the allowance and the measured use.
+    max_accounts: int | None = Field(default=None, ge=1)
     # Anki decks and ChatGPT exports are read in a separate process too (ingest/isolated.py, 2026-12-06).
     import_timeout_seconds: int = 300
     # "subprocess" isolates parser crashes and enforces the timeout; "inprocess" is only for fast tests.

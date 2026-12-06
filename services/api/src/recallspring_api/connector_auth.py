@@ -26,6 +26,7 @@ from .deps import Ctx, WriteCtx, to_write_ctx
 from .errors import ApiError, request_id_var
 from .models import ConnectorToken, ConnectorUsage, User
 from .security import sha256_hex
+from .services import accounts
 from .services.operators import refuse_suspended
 
 TOKEN_PREFIX = "rsc_"
@@ -113,6 +114,7 @@ def connector_ctx(authorization: str | None = Header(default=None), db: Session 
         raise ApiError(401, "connector_token_invalid", "This connector token is invalid.")
     refuse_suspended(user)
     _count_request(user, token.id)
+    accounts.touch(user)
     return Ctx(user=user, session=None, request_id=request_id_var.get(), client=token.client)
 
 
