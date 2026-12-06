@@ -137,7 +137,8 @@ def _sign_in_view(db: Session, ctx: Ctx) -> dict[str, Any]:
 def passkey_login_options(request: Request, origin: str | None = Header(default=None)) -> JSONResponse:
     if _limiter(request).blocked(f"{_client(request)}|passkey"):
         raise ApiError(429, "too_many_attempts", "Too many failed sign-in attempts. Try again later.")
-    return JSONResponse(passkeys.authentication_options(origin, "login"), headers={"Cache-Control": "no-store"})
+    options = passkeys.authentication_options(origin, "login", client=_client(request))
+    return JSONResponse(options, headers={"Cache-Control": "no-store"})
 
 
 @router.post("/passkey/login", response_model=SessionOut)

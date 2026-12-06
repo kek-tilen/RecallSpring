@@ -25,7 +25,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from .. import clock
@@ -177,15 +177,7 @@ def stop(db: Session, user: User, transcription_id: uuid.UUID, request_id: str |
         raise ApiError(404, "not_found", "Transcription not found.")
     if t.status not in OPEN:
         return t
-    dropped = 0
-    for p in db.scalars(
-        select(TranscriptionPiece)
-        .where(TranscriptionPiece.transcription_id == t.id, TranscriptionPiece.status.in_(("queued", "leased")))
-        .with_for_update()
-    ):
-        p.status, p.lease_until, p.node_id = "dropped", None, None
-        dropped += 1
-    db.flush()
+    dropped = _drop_open(db, t)
     _finish(db, t, stopped=True)
     learning_event(
         db,
@@ -197,6 +189,56 @@ def stop(db: Session, user: User, transcription_id: uuid.UUID, request_id: str |
         request_id=request_id,
     )
     return t
+
+
+def _drop_open(db: Session, t: Transcription) -> int:
+    """Pieces not transcribed yet are dropped: they no longer count against the daily minutes."""
+    dropped = 0
+    for p in db.scalars(
+        select(TranscriptionPiece)
+        .where(TranscriptionPiece.transcription_id == t.id, TranscriptionPiece.status.in_(("queued", "leased")))
+        .with_for_update()
+    ):
+        p.status, p.lease_until, p.node_id = "dropped", None, None
+        dropped += 1
+    db.flush()
+    return dropped
+
+
+def stop_deleted(db: Session) -> int:
+    """Open transcriptions of a recording that was deleted (with its course) are stopped: their pieces are dropped
+    and their audio pieces removed, instead of waiting for ever (2026-12-06). Called when a course is deleted and
+    by the worker now and then. Restoring the course later does not restart them; the learner starts again."""
+    gone = list(
+        db.scalars(
+            select(Transcription)
+            .join(Source, Source.id == Transcription.source_id)
+            .join(Course, Course.id == Source.course_id)
+            .where(Transcription.status.in_(OPEN), or_(Source.deleted_at.is_not(None), Course.deleted_at.is_not(None)))
+        )
+    )
+    for t in gone:
+        dropped = _drop_open(db, t)
+        _finish(db, t, stopped=True)
+        learning_event(
+            db,
+            user_id=t.user_id,
+            entity_type="source",
+            entity_id=t.source_id,
+            event_type="transcription.stopped",
+            payload={"transcription_id": str(t.id), "pieces_dropped": dropped, "reason": "recording_deleted"},
+            request_id=None,
+        )
+    return len(gone)
+
+
+def stop_deleted_now() -> int:
+    from ..db import new_session
+
+    with new_session() as db:
+        n = stop_deleted(db)
+        db.commit()
+        return n
 
 
 def _kept(p: TranscriptionPiece) -> list[dict[str, Any]]:
@@ -701,7 +743,8 @@ def _finish(db: Session, t: Transcription, *, stopped: bool) -> None:
     course = db.get(Course, source.course_id) if source else None
     if not done or source is None or source.deleted_at is not None or course is None or course.deleted_at:
         t.status = "stopped" if stopped else "failed"
-        t.error = t.error or ("recording_deleted" if source is None or source.deleted_at else "nothing_transcribed")
+        gone = source is None or source.deleted_at is not None or course is None or course.deleted_at is not None
+        t.error = t.error or ("recording_deleted" if gone else "nothing_transcribed")
         return
     lines = [line for p in done for line in _kept(p)]
     models = ", ".join(t.models) or "unknown model"

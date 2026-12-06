@@ -325,7 +325,7 @@ def run_worker(poll_seconds: float = 2.0, should_stop: Callable[[], bool] = lamb
 
 def _round(due: dict[str, float]) -> bool:
     """The heartbeat and the periodic work when due, then at most one job. Returns whether a job was done."""
-    from ..services import anki_import, chatgpt_import, my_drive
+    from ..services import anki_import, chatgpt_import, my_drive, transcription
 
     if time.monotonic() >= due["heartbeat"]:
         runtime.write_heartbeat()  # Settings shows whether the worker runs (runtime.worker_status)
@@ -337,6 +337,7 @@ def _round(due: dict[str, float]) -> bool:
         chatgpt_import.expire_all()
         anki_import.expire_all()  # staged Anki decks (services/anki_import.py)
         exports.expire_all()  # finished exports are kept 24 hours
+        transcription.stop_deleted_now()  # transcriptions of deleted recordings (services/transcription.py)
     if time.monotonic() >= due["drive"]:
         due["drive"] = time.monotonic() + my_drive.CHECK_SECONDS
         my_drive.sync_all()  # each learner's own cloud folder copy, when connected (services/my_drive.py)

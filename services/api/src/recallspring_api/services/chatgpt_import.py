@@ -32,6 +32,7 @@ from sqlalchemy.orm import Session
 from .. import clock
 from ..config import get_settings
 from ..errors import ApiError, not_found
+from ..ingest import isolated
 from ..ingest.storage import ALLOWED_EXTENSIONS, StorageError, sanitize_filename, spool, spool_bytes
 from ..models import Course, User
 from . import bulk
@@ -358,7 +359,33 @@ def stage(db: Session, user: User, stream: Any, filename: str, request_id: str) 
 
 def _build_index(user: User, root: Path, filename: str, import_id: uuid.UUID, sha256: str, size: int) -> dict[str, Any]:
     settings = get_settings()
-    tz = ZoneInfo(user.timezone)
+    scanned = isolated.run(  # read in a separate process (ingest/isolated.py): an export is an untrusted file
+        "chatgpt",
+        {
+            "root": str(root),
+            "timezone": user.timezone,
+            "max_json_bytes": settings.max_import_json_bytes,
+            "max_text_bytes": settings.max_text_upload_bytes,
+        },
+    )
+    now = clock.now()
+    index = {
+        "id": str(import_id),
+        "filename": sanitize_filename(filename),
+        "sha256": sha256,
+        "bytes": size,
+        "created_at": now.isoformat(),
+        "expires_at": (now + timedelta(days=settings.import_retention_days)).isoformat(),
+        **scanned,
+    }
+    _write_json(root / "index.json", index)
+    return index
+
+
+def scan_export(root: Path, timezone: str, max_json_bytes: int, max_text_bytes: int) -> dict[str, Any]:
+    """Read ``root/export.zip``: write each conversation to ``root/chats/<key>.md`` and list them. Runs in the
+    separate process; no database."""
+    tz = ZoneInfo(timezone)
     chats = root / "chats"
     chats.mkdir()
     conversations: list[dict[str, Any]] = []
@@ -374,7 +401,7 @@ def _build_index(user: User, root: Path, filename: str, import_id: uuid.UUID, sh
         n = 0
         for info in members:
             try:
-                data = json.loads(_read_member(zf, info, settings.max_import_json_bytes))
+                data = json.loads(_read_member(zf, info, max_json_bytes))
             except (ValueError, UnicodeDecodeError) as exc:
                 raise ApiError(422, "not_a_chatgpt_export", "conversations.json could not be read.") from exc
             if not isinstance(data, list):
@@ -406,21 +433,14 @@ def _build_index(user: User, root: Path, filename: str, import_id: uuid.UUID, sh
                         "sort": parsed["updated"] or 0,
                         "messages": len(parsed["messages"]),
                         "bytes": len(body),
-                        "too_large": len(body) > settings.max_text_upload_bytes,
+                        "too_large": len(body) > max_text_bytes,
                         "project": parsed["project"],
                         "files": files,
                         "saved": None,
                     }
                 )
     conversations.sort(key=lambda c: c["sort"], reverse=True)
-    now = clock.now()
-    index = {
-        "id": str(import_id),
-        "filename": sanitize_filename(filename),
-        "sha256": sha256,
-        "bytes": size,
-        "created_at": now.isoformat(),
-        "expires_at": (now + timedelta(days=settings.import_retention_days)).isoformat(),
+    return {
         "conversations": conversations,
         "skipped": skipped,
         "instructions": (
@@ -430,8 +450,6 @@ def _build_index(user: User, root: Path, filename: str, import_id: uuid.UUID, sh
         ),
         "memories": [t for t, _ in sorted(memories.items(), key=lambda kv: kv[1], reverse=True)][:MAX_MEMORIES],
     }
-    _write_json(root / "index.json", index)
-    return index
 
 
 def view(index: dict[str, Any]) -> dict[str, Any]:

@@ -532,6 +532,7 @@ def _provider(row: AiGradingSettings, api_key: str, effort: str | None = None) -
         api_key,
         timeout=s.grading_timeout_seconds,
         max_output=s.grading_max_output_tokens,
+        allow_private=s.grading_allow_private_urls,
     )
 
 

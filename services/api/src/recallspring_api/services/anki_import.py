@@ -33,7 +33,7 @@ from sqlalchemy.orm import Session
 from .. import clock
 from ..config import get_settings
 from ..errors import ApiError, not_found
-from ..ingest import anki
+from ..ingest import anki, isolated
 from ..ingest.storage import StorageError, sanitize_filename, spool, spool_bytes
 from ..models import Course, Fact, FactAnswer, User
 from . import facts as fact_svc
@@ -47,6 +47,7 @@ PLAN_VERSION = 1
 HISTORY_CHECK = "anki-import-v1"
 EXAMPLES = 3
 ORIGIN = "anki"
+MAX_PLAN_BYTES = 64 * 1024**2
 
 
 def _root() -> Path:
@@ -75,6 +76,22 @@ def _note(n: anki.Note) -> dict[str, Any]:
     }
 
 
+def parse_deck(path: Path, filename: str, max_plan_bytes: int) -> dict[str, Any]:
+    """The plan's deck part; runs in the separate process. A plan larger than ``max_plan_bytes`` is refused, so the
+    API never loads a huge one."""
+    deck = anki.read(path, filename)
+    parts = {
+        "deck": deck.name,
+        "images": deck.images,
+        "sounds": deck.sounds,
+        "has_history": deck.has_history,
+        "notes": [_note(n) for n in deck.notes],
+    }
+    if len(json.dumps(parts, ensure_ascii=False).encode("utf-8")) > max_plan_bytes:
+        raise anki.AnkiError("deck_too_large", "This deck holds too much text to import at once.")
+    return parts
+
+
 def _read_plan(user_id: uuid.UUID, import_id: uuid.UUID) -> dict[str, Any]:
     path = _dir(user_id, import_id) / "plan.json"
     try:
@@ -99,10 +116,8 @@ def stage(db: Session, user: User, stream: Any, filename: str, request_id: str |
         tmp, sha256, size = spool(stream, settings.max_import_bytes)
     except StorageError as exc:
         raise ApiError(413, "file_too_large", "The file is too large (RS_MAX_IMPORT_BYTES).") from exc
-    try:
-        deck = anki.read(tmp, name)
-    except anki.AnkiError as exc:
-        raise ApiError(413 if exc.code == "deck_too_large" else 422, exc.code, exc.message) from exc
+    try:  # read in a separate process (ingest/isolated.py): a deck is an untrusted file
+        deck = isolated.run("anki", {"path": str(tmp), "filename": name, "max_plan_bytes": MAX_PLAN_BYTES})
     finally:
         tmp.unlink(missing_ok=True)  # the deck itself is not kept: only the text the plan needs
     import_id = uuid.uuid4()
@@ -113,11 +128,7 @@ def stage(db: Session, user: User, stream: Any, filename: str, request_id: str |
         "filename": name,
         "sha256": sha256,
         "size": size,
-        "deck": deck.name,
-        "images": deck.images,
-        "sounds": deck.sounds,
-        "has_history": deck.has_history,
-        "notes": [_note(n) for n in deck.notes],
+        **deck,
         "created_at": now.isoformat(),
         "expires_at": (now + timedelta(days=settings.import_retention_days)).isoformat(),
     }
@@ -130,7 +141,7 @@ def stage(db: Session, user: User, stream: Any, filename: str, request_id: str |
         action="anki.staged",
         target_type="anki_import",
         target_id=import_id,
-        details={"filename": name, "sha256": sha256, "notes": len(deck.notes)},
+        details={"filename": name, "sha256": sha256, "notes": len(deck["notes"])},
         request_id=request_id,
     )
     return view(db, user, plan)

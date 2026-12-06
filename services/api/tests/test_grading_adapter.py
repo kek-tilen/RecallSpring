@@ -24,6 +24,8 @@ from recallspring_api.ai.provider import (  # noqa: E402
     ProviderKeyRejected,
     ProviderModelNotFound,
     ProviderQuotaExhausted,
+    ProviderTimeout,
+    ProviderUnavailable,
     ProviderUnsupported,
 )
 from recallspring_api.ai.tasks import assessment_output_schema, build_evaluation_request  # noqa: E402
@@ -158,6 +160,12 @@ def test_azure_addresses_are_normalised(given: str, stored: str) -> None:
         ("openai_compatible", "https://127.0.0.1:11434/v1", False),
         ("openai_compatible", "https://10.0.0.2/v1", False),
         ("openai_compatible", "https://localhost/v1", False),
+        ("openai_compatible", "https://localhost./v1", False),
+        ("openai_compatible", "https://api.example.org./v1", False),
+        ("openai_compatible", "https://db:5432/v1", False),
+        ("openai_compatible", "https://intranet.corp.example/v1", False),
+        ("openai_compatible", "https://[::ffff:10.0.0.5]/v1", False),
+        ("openai_compatible", "https://100.64.0.1/v1", False),
         ("openai_compatible", "https://user:pw@api.example.org/v1", True),
         ("openai_compatible", "ftp://api.example.org", True),
     ],
@@ -200,3 +208,64 @@ def test_list_prices_match_the_longest_model_name() -> None:
     assert price_for("gpt-5-2025-08-07") == (1.25, 10.0)
     assert price_for("gpt-4.1-nano") == (0.10, 0.40)
     assert price_for("llama-3.3-70b") is None
+
+
+def test_names_are_resolved_and_numeric_forms_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``127.1`` and ``2130706433`` are not IP literals for ``ipaddress`` but resolvers read them as loopback."""
+    monkeypatch.setattr(openai_compat, "RESOLVE", lambda host: ["127.0.0.1"])
+    for url in ("https://127.1:8443/v1", "https://2130706433/v1", "https://0x7f000001/v1"):
+        with pytest.raises(UrlRefused):
+            normalize_url("openai_compatible", url)
+
+    def missing(host: str) -> list[str]:
+        raise OSError("not found")
+
+    monkeypatch.setattr(openai_compat, "RESOLVE", missing)
+    with pytest.raises(UrlRefused):
+        normalize_url("openai_compatible", "https://no-such-name.example/v1")
+
+
+def test_every_call_checks_the_address_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A name that pointed to the internet when saved and to the own network now is refused before the call."""
+    called: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        called.append(str(request.url))
+        return httpx.Response(200, json=_reply())
+
+    monkeypatch.setattr(openai_compat, "RESOLVE", lambda host: ["10.0.0.7"])
+    with pytest.raises(ProviderUnavailable) as refused:
+        _call("openai_compatible", "https://models.example.org/v1", handler)
+    assert "private_address" in str(refused.value) and called == []
+
+
+def test_a_reply_too_large_is_refused_while_it_arrives() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"x" * (openai_compat.MAX_REPLY_BYTES + 1))
+
+    with pytest.raises(ProviderInvalidOutput) as refused:
+        _call("openai_compatible", "https://models.example.org/v1", handler)
+    assert "too large" in str(refused.value)
+
+
+def test_a_reply_that_never_ends_stops_at_the_deadline() -> None:
+    import asyncio
+
+    class Endless(httpx.AsyncByteStream):
+        async def __aiter__(self):  # type: ignore[no-untyped-def]
+            while True:
+                await asyncio.sleep(0.01)
+                yield b" "
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, stream=Endless())
+
+    provider = OpenAICompatibleProvider(
+        "openai_compatible", "https://models.example.org/v1", "m", "sk-test", timeout=0.3, max_output=100
+    )
+    openai_compat.TRANSPORT = httpx.MockTransport(handler)
+    try:
+        with pytest.raises(ProviderTimeout):
+            asyncio.run(provider.generate_structured(_request()))
+    finally:
+        openai_compat.TRANSPORT = None

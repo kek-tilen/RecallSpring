@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import re
 import tempfile
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -95,7 +96,10 @@ def _signed_in(headers: dict[bytes, bytes]) -> bool:
 
 
 async def _refuse(scope: Scope, receive: Receive, send: Send, status: int, code: str, message: str) -> None:
-    await JSONResponse(error_body(code, message), status_code=status)(scope, receive, send)
+    """Refused before the request id is set (this runs first): it gets one of its own, like every other answer."""
+    rid = str(uuid.uuid4())
+    body = {**error_body(code, message), "request_id": rid}
+    await JSONResponse(body, status_code=status, headers={"X-Request-ID": rid})(scope, receive, send)
 
 
 class BodyLimit:

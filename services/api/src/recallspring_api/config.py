@@ -71,6 +71,8 @@ class Settings(BaseSettings):
     import_retention_days: int = Field(default=7, ge=1, le=60)
     max_pdf_pages: int = 600
     extraction_timeout_seconds: int = 120
+    # Anki decks and ChatGPT exports are read in a separate process too (ingest/isolated.py, 2026-12-06).
+    import_timeout_seconds: int = 300
     # "subprocess" isolates parser crashes and enforces the timeout; "inprocess" is only for fast tests.
     extraction_isolation: Literal["subprocess", "inprocess"] = "subprocess"
     # Optional page renderer (renderer.py, docs/08): LibreOffice turns Office/OpenDocument files into PDF pages so

@@ -107,6 +107,20 @@ def migrated_database() -> Iterator[str]:
     get_engine().dispose()
 
 
+INTERNAL_NAMES = {"db", "api", "intranet.corp.example"}
+
+
+@pytest.fixture(autouse=True)
+def no_real_dns(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Model addresses are resolved before use (D7); tests never ask a real resolver. Names in INTERNAL_NAMES
+    stand for this server's own network, every other name for the internet."""
+    from recallspring_api.ai import openai_compat
+
+    monkeypatch.setattr(
+        openai_compat, "RESOLVE", lambda host: ["172.18.0.5"] if host in INTERNAL_NAMES else ["93.184.216.34"]
+    )
+
+
 @pytest.fixture(autouse=True)
 def clean_tables() -> Iterator[None]:
     yield

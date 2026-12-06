@@ -34,6 +34,7 @@ from ..models import (
     SyllabusItem,
     User,
 )
+from . import transcription
 from .courses import ensure_new_title
 from .events import audit, learning_event
 
@@ -100,6 +101,7 @@ def delete_course(db: Session, user: User, course_id: uuid.UUID, confirm_title: 
             .execution_options(synchronize_session=False)
         )
     db.flush()
+    transcription.stop_deleted(db)  # its recordings' open transcriptions end now and free their audio pieces
     _record(db, user, course, "course.deleted", counts, request_id)
     return course
 

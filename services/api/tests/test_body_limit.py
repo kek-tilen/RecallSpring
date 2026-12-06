@@ -34,6 +34,7 @@ def test_an_anonymous_upload_is_refused_before_it_is_read(client: TestClient) ->
         files={"file": ("big.pdf", b"%PDF-1.7\n" + b"x" * 300_000)},
     )
     assert r.status_code == 401 and r.json()["code"] == "not_authenticated"
+    assert r.json()["request_id"] == r.headers["x-request-id"] != "-"
     assert _spooled() == before  # nothing was written
     big_login = client.post("/api/v1/auth/login", json={"username": "x" * 200_000, "password": "p"})
     assert big_login.status_code == 401 and big_login.json()["code"] == "not_authenticated"

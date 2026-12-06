@@ -11,6 +11,7 @@ id or a key, only the passkey's own row id and name.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import secrets
 import threading
@@ -114,24 +115,52 @@ class Challenge:
     user_id: uuid.UUID | None
     session_id: uuid.UUID | None
     expires: float
+    client: str = ""  # the caller's address, for anonymous (login) challenges
 
 
 class ChallengeStore:
-    """Single-use challenges in this process; expired ones are dropped as new ones arrive."""
+    """Single-use challenges in this process; expired ones are dropped as new ones arrive.
 
-    def __init__(self, limit: int = 1000) -> None:
+    Asking for sign-in options needs no session, so anonymous challenges have their own budget and cannot crowd out
+    those of signed-in learners (adding or confirming a passkey), each address may hold only a few, and when the
+    anonymous budget is full the oldest anonymous one makes room: a flood shortens how long a prompt stays valid
+    instead of refusing everybody (2026-12-06)."""
+
+    def __init__(self, limit: int = 1000, per_caller: int = 10) -> None:
         self._items: dict[str, Challenge] = {}
         self._lock = threading.Lock()
         self._limit = limit
+        self._per_caller = per_caller
+
+    def _caller(self, c: Challenge) -> str:
+        if c.session_id:
+            return f"session:{c.session_id}"
+        try:  # one IPv6 network (/64) is one caller: a single host can hold a whole /64
+            ip = ipaddress.ip_address(c.client)
+            if ip.version == 6:
+                return f"client:{ipaddress.ip_network(f'{ip}/64', strict=False)}"
+        except ValueError:
+            pass
+        return f"client:{c.client}"
 
     def put(self, challenge: Challenge) -> str:
         key = secrets.token_urlsafe(24)
+        signed_in = challenge.session_id is not None
+        caller = self._caller(challenge)
         with self._lock:
             now = time.monotonic()
             for k in [k for k, c in self._items.items() if c.expires <= now]:
                 del self._items[k]
-            if len(self._items) >= self._limit:
-                raise ApiError(429, "too_many_attempts", "Too many passkey attempts at once. Try again in a minute.")
+            mine = [k for k, c in self._items.items() if self._caller(c) == caller]
+            if len(mine) >= self._per_caller:  # the same caller asks again: its oldest prompt makes room
+                del self._items[mine[0]]
+            same_kind = [k for k, c in self._items.items() if (c.session_id is not None) == signed_in]
+            if len(same_kind) >= self._limit:
+                if signed_in:
+                    raise ApiError(
+                        429, "too_many_attempts", "Too many passkey attempts at once. Try again in a minute."
+                    )
+                del self._items[same_kind[0]]
             self._items[key] = challenge
         return key
 
@@ -146,7 +175,9 @@ class ChallengeStore:
 STORE = ChallengeStore()
 
 
-def _new_challenge(purpose: str, where: Party, user: User | None = None, session: AuthSession | None = None):
+def _new_challenge(
+    purpose: str, where: Party, user: User | None = None, session: AuthSession | None = None, client: str = ""
+):
     value = secrets.token_bytes(32)
     key = STORE.put(
         Challenge(
@@ -156,6 +187,7 @@ def _new_challenge(purpose: str, where: Party, user: User | None = None, session
             user.id if user else None,
             session.id if session else None,
             time.monotonic() + CHALLENGE_SECONDS,
+            client,
         )
     )
     return key, value
@@ -300,6 +332,7 @@ def authentication_options(
     db: Session | None = None,
     user: User | None = None,
     session: AuthSession | None = None,
+    client: str = "",
 ) -> dict[str, Any]:
     """``login``: any passkey for this address (discoverable). ``confirm``: only the signed-in learner's."""
     where = require_party(origin)
@@ -310,7 +343,7 @@ def authentication_options(
         if not mine:
             raise ApiError(409, "no_passkey_here", f"No passkey for {where.rp_id} yet. Use the password.")
         allow = [PublicKeyCredentialDescriptor(id=p.credential_id) for p in mine]
-    key, value = _new_challenge(purpose, where, user, session)
+    key, value = _new_challenge(purpose, where, user, session, client)
     options = generate_authentication_options(
         rp_id=where.rp_id,
         challenge=value,

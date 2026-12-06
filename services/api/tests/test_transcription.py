@@ -267,3 +267,55 @@ def test_daily_minutes_push_the_rest_to_later_days(
     day0 = date(2026, 11, 19)
     assert days == [day0] * 3 + [day0 + timedelta(days=1)] * 3 + [day0 + timedelta(days=2)] * 2
     assert TranscriptionPiece.__tablename__ == "transcription_pieces"
+
+
+def _course_of(api: Api, source: str) -> dict[str, Any]:
+    course_id = api.get(f"/sources/{source}").json()["course_id"]
+    return api.get(f"/courses/{course_id}").json()
+
+
+@needs_ffmpeg
+def test_deleting_the_course_ends_its_transcriptions_and_frees_the_minutes(owner_api: Api, short_pieces: None) -> None:
+    """D10 (2026-12-06): pieces of a deleted recording were never leased, so the transcription stayed queued, its
+    audio pieces stayed on disk and its minutes stayed booked."""
+    node = _node(owner_api)
+    node.lease()
+    source = _recording(owner_api)
+    owner_api.post(f"/sources/{source}/transcription", {})
+    run_pending()
+    tid = owner_api.get(f"/sources/{source}/transcription").json()["transcription"]["id"]
+    assert svc.piece_dir(uuid.UUID(tid)).exists()
+    booked = owner_api.get(f"/sources/{source}/transcription").json()["minutes_left_today"]
+    course = _course_of(owner_api, source)
+    r = owner_api.client.request(
+        "DELETE",
+        f"/api/v1/courses/{course['id']}",
+        json={"confirm_title": course["title"]},
+        headers=owner_api.headers(),
+    )
+    assert r.status_code == 200, r.text
+    with new_session() as db:
+        t = db.get(svc.Transcription, uuid.UUID(tid))
+        assert t is not None and t.status == "stopped" and t.error == "recording_deleted"
+        statuses = {p.status for p in db.query(TranscriptionPiece).filter_by(transcription_id=t.id)}
+        assert statuses == {"dropped"}
+        assert svc.minutes_left_today(db, db.get(svc.User, t.user_id)) >= booked
+    assert not svc.piece_dir(uuid.UUID(tid)).exists()
+    assert node.lease(batch=16) == []
+
+
+@needs_ffmpeg
+def test_the_worker_stops_transcriptions_whose_recording_is_gone(owner_api: Api, short_pieces: None) -> None:
+    node = _node(owner_api)
+    node.lease()
+    source = _recording(owner_api)
+    owner_api.post(f"/sources/{source}/transcription", {})
+    run_pending()
+    with new_session() as db:  # deleted some other way than deleting the course
+        recording = db.get(svc.Source, uuid.UUID(source))
+        assert recording is not None
+        recording.deleted_at = datetime.now(UTC)
+        db.commit()
+    assert svc.stop_deleted_now() == 1
+    assert svc.stop_deleted_now() == 0
+    assert owner_api.get(f"/sources/{source}/transcription").status_code in (200, 404)

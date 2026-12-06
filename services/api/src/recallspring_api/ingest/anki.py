@@ -39,6 +39,8 @@ SHORT_WORDS = 8
 MAX_PROMPT = 500
 MAX_ANSWER = 200
 MAX_NOTES = 20_000
+MAX_CARDS = 200_000  # rows of ``cards`` and ``revlog`` are bounded too, not only notes (2026-12-06)
+MAX_REVIEWS = 2_000_000
 MAX_COLLECTION_BYTES = 1024**3  # decompressed SQLite
 MAX_TEXT_FILE_BYTES = 50 * 1024**2
 MAX_FIELD_CHARS = 20_000
@@ -357,7 +359,8 @@ def _note_types(con: sqlite3.Connection, tables: set[str]) -> dict[int, _NoteTyp
     out: dict[int, _NoteType] = {}
     if "notetypes" in tables:
         templates: dict[int, list[bytes]] = {}
-        for ntid, cfg in con.execute("SELECT ntid, config FROM templates"):
+        rows = con.execute("SELECT ntid, config FROM templates") if "templates" in tables else []
+        for ntid, cfg in rows:
             templates.setdefault(int(ntid), []).append(bytes(cfg or b""))
         for ntid, name, cfg in con.execute("SELECT id, name, config FROM notetypes"):
             tmpls = templates.get(int(ntid), [])
@@ -367,6 +370,8 @@ def _note_types(con: sqlite3.Connection, tables: set[str]) -> dict[int, _NoteTyp
                 type_in=any(b"{{type:" in t for t in tmpls),
                 occlusion="image occlusion" in str(name).lower(),
             )
+        return out
+    if "col" not in tables:
         return out
     row = con.execute("SELECT models FROM col").fetchone()
     for ntid, m in (json.loads(row[0]) if row and row[0] else {}).items():
@@ -383,6 +388,8 @@ def _note_types(con: sqlite3.Connection, tables: set[str]) -> dict[int, _NoteTyp
 def _decks(con: sqlite3.Connection, tables: set[str]) -> dict[int, str]:
     if "decks" in tables:
         return {int(i): str(n).replace("\x1f", "::") for i, n in con.execute("SELECT id, name FROM decks")}
+    if "col" not in tables:
+        return {}
     row = con.execute("SELECT decks FROM col").fetchone()
     return {int(i): str(d.get("name", "")) for i, d in (json.loads(row[0]) if row and row[0] else {}).items()}
 
@@ -413,6 +420,11 @@ def read_collection(path: Path) -> Deck:
             raise AnkiError(
                 "deck_too_large", f"This deck has {count} notes; up to {MAX_NOTES:,} can be imported at once."
             )
+        too_many = con.execute("SELECT count(*) FROM cards").fetchone()[0] > MAX_CARDS or (
+            "revlog" in tables and con.execute("SELECT count(*) FROM revlog").fetchone()[0] > MAX_REVIEWS
+        )
+        if too_many:
+            raise AnkiError("deck_too_large", "This deck has too many cards or reviews to import at once.")
         cards: dict[int, dict[int, int]] = {}  # note id -> card ord -> card id
         card_deck: dict[int, int] = {}
         for cid, nid, did, odid, ord_ in con.execute("SELECT id, nid, did, odid, ord FROM cards"):
