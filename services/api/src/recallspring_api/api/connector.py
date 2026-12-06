@@ -50,11 +50,14 @@ from ..schemas import (
     AssessmentBatchIn,
     AvailabilityIn,
     ChatNoteIn,
+    CheatSheetOptionsIn,
     CheatSheetWriteIn,
     ConnectorAssessmentIn,
     ConnectorAttemptIn,
     ConnectorAudioChaptersIn,
+    ConnectorCheatSheetOptionsIn,
     ConnectorConceptsIn,
+    ConnectorCourseUpdateIn,
     ConnectorFactAnswerIn,
     ConnectorFactsIn,
     ConnectorFocusTimerIn,
@@ -62,6 +65,8 @@ from ..schemas import (
     ConnectorQuestionsIn,
     ConnectorSessionIn,
     ConnectorSourceTextIn,
+    ConnectorSourceUpdateIn,
+    ConnectorStudyOptionsIn,
     ConnectorSummaryIn,
     CourseIn,
     CourseOut,
@@ -109,6 +114,7 @@ from ..services import (
 )
 from ..services import attempts as attempt_svc
 from ..services import audio as audio_svc
+from ..services import exam_style as exam_style_svc
 from ..services import explanations as explanation_svc
 from ..services import facts as facts_svc
 from ..services import folders as folder_svc
@@ -1955,3 +1961,173 @@ def warm_up_questions(
     """The exam-day warm-up's short questions for the chat (only on the exam's day; 409 ``not_exam_day``)."""
     target = owned(db, StudyTarget, target_id, ctx.user.id)
     return warm_up_svc.for_chat(db, ctx.user, target, clock.now())
+
+
+# ---------------------------------------------------------------- course, study mix, cheat sheet and files (2026-12-06)
+
+
+def _live(db: Session, user: User, course_id: uuid.UUID) -> Course:
+    course = owned(db, Course, course_id, user.id, for_update=True)
+    if course.deleted_at is not None:
+        raise ApiError(404, "not_found", "Course not found.")
+    return course
+
+
+@router.post("/courses/{course_id}/update")
+def update_course(
+    course_id: uuid.UUID,
+    payload: ConnectorCourseUpdateIn,
+    ctx: WriteCtx = Depends(connector_write_ctx),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    """On the learner's request: the course's title, description, colour, long-term retention, new facts a day and
+    the scoring rule for select-all questions. Each part is audited as in the app, with ``via: connector``."""
+    key = {"course_update": str(course_id), **payload.model_dump(mode="json", exclude_unset=True)}
+    if replay := replay_if_seen(db, ctx, key):
+        return replay
+    course = _live(db, ctx.user, course_id)
+    sent = payload.model_fields_set
+    changes: dict[str, Any] = {}
+    for field in ("title", "description", "color", "long_term_retention"):
+        if field not in sent:
+            continue
+        value = getattr(payload, field)
+        if value is None and field in ("title", "long_term_retention"):
+            continue
+        if value != getattr(course, field):
+            changes[field] = {"from": str(getattr(course, field)), "to": str(value)}
+            setattr(course, field, value)
+    if changes:
+        course.revision += 1
+        audit(
+            db,
+            actor_id=ctx.user.id,
+            action="course.updated",
+            target_type="course",
+            target_id=course.id,
+            details={**changes, "via": "connector"},
+            request_id=ctx.request_id,
+        )
+    now = clock.now()
+    if (pace := payload.facts_pace) is not None:
+        if pace.no_limit and pace.per_day is not None:
+            raise ApiError(422, "facts_pace_conflict", "Choose a number a day or no limit, not both.")
+        facts_svc.set_pace(
+            db,
+            ctx.user,
+            course,
+            pace.per_day,
+            pace.boost_per_day,
+            pace.boost_until,
+            now,
+            no_limit=pace.no_limit,
+            set_boost=bool({"boost_per_day", "boost_until"} & pace.model_fields_set),
+        )
+    if (style := payload.exam_style) is not None:
+        exam_style_svc.set_style(db, ctx.user, course, style.rule, style.count_display, "connector", ctx.request_id)
+    db.flush()
+    body = {
+        "course": {
+            "id": str(course.id),
+            "title": course.title,
+            "description": course.description,
+            "color": course.color,
+            "long_term_retention": course.long_term_retention,
+        },
+        "changed": sorted(changes) + [k for k in ("facts_pace", "exam_style") if getattr(payload, k) is not None],
+        "facts": facts_svc.summary(db, ctx.user, course, now) if payload.facts_pace is not None else None,
+        "exam_style": exam_style_svc.view(course),
+    }
+    return commit_with_response(db, ctx, key, 200, body)
+
+
+def _study_options(user: User) -> dict[str, Any]:
+    return {
+        "maintenance_percent": user.maintenance_percent,
+        "style_percent": user.style_percent,
+        "learn_first": user.learn_first,
+    }
+
+
+@router.get("/study/options")
+def study_options(ctx: Ctx = Depends(connector_ctx)) -> dict[str, Any]:
+    """The learner's study mix: share kept for maintenance, share like the old papers, and Learn first."""
+    return _study_options(ctx.user)
+
+
+@router.post("/study/options")
+def set_study_options(
+    payload: ConnectorStudyOptionsIn, ctx: WriteCtx = Depends(connector_write_ctx), db: Session = Depends(get_db)
+) -> JSONResponse:
+    """Change the study mix on the learner's request; audited as in the app, with ``via: connector``."""
+    if replay := replay_if_seen(db, ctx, payload):
+        return replay
+    user = db.get(User, ctx.user.id, with_for_update=True)
+    assert user is not None
+    changes = {}
+    for field, value in payload.model_dump(exclude_none=True).items():
+        if getattr(user, field) != value:
+            changes[field] = {"from": getattr(user, field), "to": value}
+            setattr(user, field, value)
+    if changes:
+        audit(
+            db,
+            actor_id=user.id,
+            action="study.settings_changed",
+            details={**changes, "via": "connector"},
+            request_id=ctx.request_id,
+        )
+    db.flush()
+    return commit_with_response(db, ctx, payload, 200, _study_options(user))
+
+
+@router.post("/targets/{target_id}/cheat-sheet/options")
+def set_cheat_sheet_options(
+    target_id: uuid.UUID,
+    payload: ConnectorCheatSheetOptionsIn,
+    ctx: WriteCtx = Depends(connector_write_ctx),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    """The cheat sheet's length, columns and what it includes, on the learner's request; what is not sent stays."""
+    key = {"cheat_sheet_options": str(target_id), **payload.model_dump(exclude_unset=True)}
+    if replay := replay_if_seen(db, ctx, key):
+        return replay
+    target = owned(db, StudyTarget, target_id, ctx.user.id)
+    current = cheat_sheets.options(cheat_sheets.get_or_create(db, ctx.user, target))
+    sent = payload.model_dump(exclude_none=True)
+    include = {**current["include"], **sent.pop("include", {})}
+    merged = CheatSheetOptionsIn.model_validate({**current, **sent, "include": include})
+    sheet = cheat_sheets.set_options(db, ctx.user, target_id, merged, ctx.request_id)
+    return commit_with_response(db, ctx, key, 200, {"options": cheat_sheets.options(sheet), "revision": sheet.revision})
+
+
+@router.post("/sources/{source_id}/update")
+def update_source(
+    source_id: uuid.UUID,
+    payload: ConnectorSourceUpdateIn,
+    ctx: WriteCtx = Depends(connector_write_ctx),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    """On the learner's request: process a file again, or link (unlink) one of their subtitles or text files as an
+    audio file's transcript. Renaming, moving and deleting stay in the app."""
+    key = {"source_update": str(source_id), **payload.model_dump(mode="json")}
+    if replay := replay_if_seen(db, ctx, key):
+        return replay
+    source = owned(db, Source, source_id, ctx.user.id, for_update=True)
+    if source.deleted_at is not None:
+        raise ApiError(404, "not_found", "Source not found.")
+    if payload.action == "reprocess":
+        source_svc.reprocess(db, ctx.user.id, source, ctx.request_id, "connector")
+    else:
+        linked = payload.transcript_source_id if payload.action == "link_transcript" else None
+        if payload.action == "link_transcript" and linked is None:
+            raise ApiError(422, "transcript_required", "Give the transcript file's source id.")
+        audio_svc.link_transcript(db, ctx.user, source, linked, ctx.request_id)
+    db.flush()
+    view = source_svc.source_view(db, source)
+    body = {
+        k: view.get(k)
+        for k in ("id", "title", "filename", "kind", "parse_state", "transcript_source_id", "course_id")
+        if k in view
+    }
+    return commit_with_response(db, ctx, key, 200, body)

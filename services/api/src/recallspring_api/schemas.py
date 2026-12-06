@@ -1638,3 +1638,56 @@ class AnkiImportIn(BaseModel):
     reverse: bool = False
     history: bool = False
     update: bool = False
+
+
+# ---------------------------------------------------------------- assistant: course, study, files (2026-12-06)
+
+
+class ConnectorCourseUpdateIn(BaseModel):
+    """What an assistant may change in a course on the learner's request: only the fields sent change (``null``
+    clears the description or colour). Archiving and deleting stay in the app."""
+
+    model_config = ConfigDict(extra="forbid")
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=5000)
+    color: CourseColor | None = None
+    long_term_retention: bool | None = None
+    facts_pace: FactsPaceIn | None = None
+    exam_style: ExamStyleIn | None = None
+
+
+class ConnectorStudyOptionsIn(BaseModel):
+    """The study mix an assistant may set on the learner's request (minutes a day go through availability)."""
+
+    model_config = ConfigDict(extra="forbid")
+    maintenance_percent: int | None = Field(default=None, ge=0, le=50)
+    style_percent: int | None = Field(default=None, ge=0, le=100)
+    learn_first: bool | None = None
+
+
+class ConnectorCheatSheetIncludeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    key_points: bool | None = None
+    notes: bool | None = None
+    mistakes: bool | None = None
+    review_first: bool | None = None
+    refs: bool | None = None
+
+
+class ConnectorCheatSheetOptionsIn(BaseModel):
+    """Cheat-sheet options from an assistant: only what is sent changes; the rest stays as the learner set it."""
+
+    model_config = ConfigDict(extra="forbid")
+    length: Literal["none", "one", "max"] | None = None
+    max_sheets: int | None = Field(default=None, ge=1, le=20)
+    both_sides: bool | None = None
+    columns: int | None = Field(default=None, ge=1, le=3)
+    include: ConnectorCheatSheetIncludeIn | None = None
+
+
+class ConnectorSourceUpdateIn(BaseModel):
+    """Process a file again, or link (unlink) a subtitles or text file as an audio file's transcript."""
+
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["reprocess", "link_transcript", "unlink_transcript"]
+    transcript_source_id: uuid.UUID | None = None

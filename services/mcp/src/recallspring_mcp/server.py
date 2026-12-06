@@ -1721,6 +1721,105 @@ async def set_concept_difficulty(rated_by: Literal["claude", "learner"], items: 
     )
 
 
+def _sent(**fields: Any) -> dict[str, Any]:
+    return {k: v for k, v in fields.items() if v is not None}
+
+
+@mcp.tool(annotations=APPEND)
+async def update_course(
+    course_id: str,
+    title: str | None = None,
+    description: str | None = None,
+    color: Literal["blue", "orange", "aqua", "yellow", "magenta", "green", "violet", "red"] | None = None,
+    long_term_retention: bool | None = None,
+    facts_per_day: int | None = None,
+    facts_no_limit: bool | None = None,
+    facts_boost_per_day: int | None = None,
+    facts_boost_until: str | None = None,
+    select_all_rule: Literal["no_penalty", "penalty", "voids"] | None = None,
+    select_all_count: Literal["hidden", "points", "shown"] | None = None,
+) -> str:
+    """Change a course, only what the learner asked for and only after their yes; send only those fields.
+    title, description (the course's goal or syllabus in their words), color, long_term_retention (keep reviewing
+    after the exams). Facts: facts_per_day (1-200) or facts_no_limit, and facts_boost_per_day with
+    facts_boost_until (YYYY-MM-DD) only when the learner accepted more new facts until an exam. Questions with
+    several correct options: select_all_rule (no_penalty: k/N, each extra tick costs one; penalty: (right -
+    wrong)/N; voids: 0 with any wrong tick) and select_all_count (hidden, points, shown), together; they apply to
+    answers from now on. Archiving and deleting stay in RecallSpring."""
+    pace = _sent(
+        per_day=facts_per_day,
+        no_limit=facts_no_limit,
+        boost_per_day=facts_boost_per_day,
+        boost_until=facts_boost_until,
+    )
+    if (select_all_rule is None) != (select_all_count is None):
+        raise ToolError("Give select_all_rule and select_all_count together.")
+    payload = _sent(title=title, description=description, color=color, long_term_retention=long_term_retention)
+    if pace:
+        payload["facts_pace"] = pace
+    if select_all_rule is not None:
+        payload["exam_style"] = {"rule": select_all_rule, "count_display": select_all_count}
+    if not payload:
+        raise ToolError("Nothing to change: send at least one field.")
+    return as_json(await get_client().post(f"/courses/{course_id}/update", payload))
+
+
+@mcp.tool(annotations=APPEND)
+async def set_study_options(
+    maintenance_percent: int | None = None, style_percent: int | None = None, learn_first: bool | None = None
+) -> str:
+    """Read (no arguments) or change the learner's study mix, only after their yes: maintenance_percent (0-50, time
+    kept for reviews of what is solid), style_percent (0-100, practice like the old papers) and learn_first (true:
+    no questions on concepts not studied yet). Minutes a day and the interest share: set_availability."""
+    payload = _sent(maintenance_percent=maintenance_percent, style_percent=style_percent, learn_first=learn_first)
+    if not payload:
+        return as_json(await get_client().get("/study/options"))
+    return as_json(await get_client().post("/study/options", payload))
+
+
+@mcp.tool(annotations=APPEND)
+async def set_cheat_sheet_options(
+    target_id: str,
+    length: Literal["none", "one", "max"] | None = None,
+    max_sheets: int | None = None,
+    both_sides: bool | None = None,
+    columns: int | None = None,
+    include_key_points: bool | None = None,
+    include_notes: bool | None = None,
+    include_mistakes: bool | None = None,
+    include_review_first: bool | None = None,
+    include_refs: bool | None = None,
+) -> str:
+    """Set how the exam's cheat sheet is laid out, as the learner asks: length none (no limit), one (one sheet) or
+    max (at most max_sheets, 1-20), both_sides, columns (1-3), and what it includes (key points, the learner's notes,
+    their own mistakes, what to review first, source references). Only what you send changes."""
+    include = _sent(
+        key_points=include_key_points,
+        notes=include_notes,
+        mistakes=include_mistakes,
+        review_first=include_review_first,
+        refs=include_refs,
+    )
+    payload = _sent(length=length, max_sheets=max_sheets, both_sides=both_sides, columns=columns)
+    if include:
+        payload["include"] = include
+    return as_json(await get_client().post(f"/targets/{target_id}/cheat-sheet/options", payload))
+
+
+@mcp.tool(annotations=APPEND)
+async def update_source(
+    source_id: str,
+    action: Literal["reprocess", "link_transcript", "unlink_transcript"],
+    transcript_source_id: str | None = None,
+) -> str:
+    """On the learner's request: reprocess (read a file again, e.g. after it failed or needs attention; earlier
+    sections stay for existing citations), or link_transcript (one of their subtitles or text files in the course as
+    this audio file's transcript, transcript_source_id) and unlink_transcript. Renaming, moving and deleting files
+    stay in RecallSpring."""
+    payload = _sent(action=action, transcript_source_id=transcript_source_id)
+    return as_json(await get_client().post(f"/sources/{source_id}/update", payload))
+
+
 @mcp.tool(annotations=APPEND)
 async def set_explanation_pace(
     pace: Literal["step", "balanced", "chunks", "auto"] | None, course_id: str | None = None

@@ -1232,3 +1232,38 @@ async def test_defer_review_and_warm_up(api: FakeApi) -> None:
         warm = await client.call_tool("get_warm_up", {"target_id": "t1"})
     assert json.loads(api.requests[0].content) == {"days": 2, "reason": "weekend"}
     assert json.loads(text_of(warm)) == {"questions": []}
+
+
+# ---------------------------------------------------------------- course, study mix, cheat sheet, files (2026-12-06)
+
+
+async def test_update_course_sends_only_what_changes(api: FakeApi) -> None:
+    api.route("POST", "/courses/c1/update", 200, {"changed": ["title"]})
+    async with Client(mcp) as client:
+        await client.call_tool("update_course", {"course_id": "c1", "title": "Networks II", "facts_per_day": 20})
+        await client.call_tool(
+            "update_course", {"course_id": "c1", "select_all_rule": "penalty", "select_all_count": "shown"}
+        )
+        half = await client.call_tool("update_course", {"course_id": "c1", "select_all_rule": "voids"})
+        empty = await client.call_tool("update_course", {"course_id": "c1"})
+    assert half.is_error and empty.is_error
+    posts = [json.loads(r.content) for r in api.requests if r.method == "POST"]
+    assert posts == [
+        {"title": "Networks II", "facts_pace": {"per_day": 20}},
+        {"exam_style": {"rule": "penalty", "count_display": "shown"}},
+    ]
+
+
+async def test_study_options_cheat_sheet_and_files(api: FakeApi) -> None:
+    api.route("GET", "/study/options", 200, {"learn_first": True})
+    api.route("POST", "/study/options", 200, {"learn_first": False})
+    api.route("POST", "/targets/t1/cheat-sheet/options", 200, {"options": {}})
+    api.route("POST", "/sources/s1/update", 200, {"parse_state": "pending"})
+    async with Client(mcp) as client:
+        await client.call_tool("set_study_options", {})
+        await client.call_tool("set_study_options", {"learn_first": False})
+        await client.call_tool("set_cheat_sheet_options", {"target_id": "t1", "columns": 3, "include_mistakes": True})
+        await client.call_tool("update_source", {"source_id": "s1", "action": "reprocess"})
+    assert [r.method for r in api.requests] == ["GET", "POST", "POST", "POST"]
+    posts = [json.loads(r.content) for r in api.requests if r.method == "POST"]
+    assert posts == [{"learn_first": False}, {"columns": 3, "include": {"mistakes": True}}, {"action": "reprocess"}]

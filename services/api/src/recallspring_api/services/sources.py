@@ -434,3 +434,31 @@ def search_sections(db: Session, user_id: uuid.UUID, query: str, course_id: uuid
         .mappings()
         .all()
     )
+
+
+def reprocess(db: Session, user_id: uuid.UUID, source: Source, request_id: str | None, origin: str = "web") -> None:
+    """Extract the file again (a new parser version, a passing failure). Earlier sections stay for existing
+    citations. Asked by the learner in the app or through an assistant (``origin``, 2026-12-06)."""
+    from ..errors import ApiError
+    from ..ingest import jobs
+    from .events import learning_event
+
+    if source.parse_state not in ("failed", "needs_attention", "ready"):
+        raise ApiError(409, "extraction_in_progress", "Text extraction for this source is still running.")
+    source.version += 1
+    source.parse_state = "pending"
+    source.parse_error = None
+    source.parse_notes = []
+    jobs.enqueue(
+        db, user_id=user_id, type=jobs.EXTRACT_SOURCE, payload={"source_id": str(source.id), "version": source.version}
+    )
+    learning_event(
+        db,
+        user_id=user_id,
+        entity_type="source",
+        entity_id=source.id,
+        event_type="source.reprocess",
+        payload={"version": source.version, **({"origin": origin} if origin != "web" else {})},
+        request_id=request_id,
+    )
+    db.flush()

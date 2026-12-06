@@ -562,28 +562,7 @@ def reprocess(source_id: uuid.UUID, ctx: WriteCtx = Depends(write_ctx), db: Sess
     if replay := replay_if_seen(db, ctx, None):
         return replay
     source = owned(db, Source, source_id, ctx.user.id, for_update=True)
-    if source.parse_state not in ("failed", "needs_attention", "ready"):
-        raise ApiError(409, "extraction_in_progress", "Text extraction for this source is still running.")
-    source.version += 1
-    source.parse_state = "pending"
-    source.parse_error = None
-    source.parse_notes = []
-    jobs.enqueue(
-        db,
-        user_id=ctx.user.id,
-        type=jobs.EXTRACT_SOURCE,
-        payload={"source_id": str(source.id), "version": source.version},
-    )
-    learning_event(
-        db,
-        user_id=ctx.user.id,
-        entity_type="source",
-        entity_id=source.id,
-        event_type="source.reprocess",
-        payload={"version": source.version},
-        request_id=ctx.request_id,
-    )
-    db.flush()
+    svc.reprocess(db, ctx.user.id, source, ctx.request_id)
     return commit_with_response(db, ctx, None, 202, svc.source_view(db, source))
 
 
