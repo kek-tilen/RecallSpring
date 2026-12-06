@@ -123,6 +123,34 @@ describe("Import from Anki (F1)", () => {
     });
   });
 
+  it("a sub-deck can be left out; leaving out all of them waits", async () => {
+    const calls = serve((c) => {
+      if (c.method === "POST" && c.path === "/courses") return json({ id: "new-1", title: "Verbs" }, 201);
+      if (c.path === "/imports/anki/imp1/import") return json({ ...RESULT, courses: [], left_out: ["Spanish A2::Food"] });
+      return undefined;
+    });
+    show({ ...VIEW, suggested_course_id: null });
+    fireEvent.click(await screen.findByRole("button", { name: "Each sub-deck separately" }));
+    const food = screen.getByRole("combobox", { name: "Spanish A2::Food belongs to" });
+    const verbs = screen.getByRole("combobox", { name: "Spanish A2::Verbs belongs to" });
+    fireEvent.change(food, { target: { value: "leave-out" } });
+    fireEvent.change(verbs, { target: { value: "leave-out" } });
+    const importButton = screen.getByRole("button", { name: /^Import/ });
+    expect((importButton as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(verbs, { target: { value: "new:course" } });
+    expect(screen.getAllByRole("textbox")).toHaveLength(1); // no name field for the left-out one
+    fireEvent.click(screen.getByRole("button", { name: /^Import/ }));
+    await waitFor(() => expect(calls.some((c) => c.path === "/imports/anki/imp1/import")).toBe(true));
+    expect(calls.filter((c) => c.method === "POST" && c.path === "/courses").map((c) => c.body)).toEqual([
+      { title: "Verbs", kind: "course" },
+    ]);
+    expect(calls.find((c) => c.path === "/imports/anki/imp1/import")!.body).toMatchObject({
+      decks: { "Spanish A2::Verbs": "new-1" },
+      leave_out: ["Spanish A2::Food"],
+    });
+    expect(await screen.findByText("Left out: Spanish A2::Food.")).toBeTruthy();
+  });
+
   it("nothing is chosen: the import waits for a course", async () => {
     serve(() => undefined);
     show({ ...VIEW, suggested_course_id: null, subdecks: [] });

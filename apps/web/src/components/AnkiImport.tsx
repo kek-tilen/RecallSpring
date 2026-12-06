@@ -15,6 +15,7 @@ import { ErrorNote } from "./ui";
 
 const NEW_COURSE = "new:course";
 const NEW_INTEREST = "new:interest";
+const LEAVE_OUT = "leave-out"; // a sub-deck the learner does not import (2026-12-06)
 
 /** A choice of course or interest, or a new one with its title. */
 export interface Target {
@@ -33,6 +34,7 @@ function CoursePicker({
   label,
   onChange,
   onTitle,
+  canLeaveOut = false,
 }: {
   courses: Course[];
   value: string;
@@ -40,6 +42,7 @@ function CoursePicker({
   label: string;
   onChange: (v: string) => void;
   onTitle: (t: string) => void;
+  canLeaveOut?: boolean;
 }) {
   const uni = courses.filter((c) => c.kind !== "interest");
   const interests = courses.filter((c) => c.kind === "interest");
@@ -67,6 +70,7 @@ function CoursePicker({
         )}
         <option value={NEW_COURSE}>+ New course…</option>
         <option value={NEW_INTEREST}>+ New interest…</option>
+        {canLeaveOut && <option value={LEAVE_OUT}>Leave out</option>}
       </select>
       {(value === NEW_COURSE || value === NEW_INTEREST) && (
         <input
@@ -172,6 +176,7 @@ function Done({ v, result }: { v: AnkiImportView; result: AnkiImportResult }) {
             {plural(s.notes, "long answer")} in your Library as <Link to={`/library/${s.id}`}>{s.filename}</Link>.
           </li>
         ))}
+        {(result.left_out ?? []).length > 0 && <li>Left out: {result.left_out!.join(", ")}.</li>}
         {result.skipped > 0 && <li>{plural(result.skipped, "card")} not imported ({v.skipped_reasons.map((r) => r.reason).join(", ")}).</li>}
       </ul>
       <div className="row">
@@ -226,8 +231,11 @@ export function AnkiReview({ v, presetCourse, onCancel }: { v: AnkiImportView; p
       if (!update) {
         if (split) {
           const decks: Record<string, string> = {};
-          for (const s of v.subdecks) decks[s.name] = await resolve(per[s.name] ?? "", perTitle[s.name] ?? s.name);
-          body = { ...body, decks };
+          const leave_out = v.subdecks.filter((s) => per[s.name] === LEAVE_OUT).map((s) => s.name);
+          for (const s of v.subdecks) {
+            if (per[s.name] !== LEAVE_OUT) decks[s.name] = await resolve(per[s.name] ?? "", perTitle[s.name] ?? s.name);
+          }
+          body = { ...body, decks, leave_out };
         } else body = { ...body, course_id: await resolve(one, oneTitle) };
       }
       return request<AnkiImportResult>(`/imports/anki/${v.id}/import`, { json: body });
@@ -241,7 +249,10 @@ export function AnkiReview({ v, presetCourse, onCancel }: { v: AnkiImportView; p
 
   const filled = (value: string, title: string) =>
     value !== "" && ((value !== NEW_COURSE && value !== NEW_INTEREST) || title.trim().length > 0);
-  const ready = split ? v.subdecks.every((s) => filled(per[s.name] ?? "", perTitle[s.name] ?? "")) : filled(one, oneTitle);
+  const kept = v.subdecks.filter((s) => per[s.name] !== LEAVE_OUT);
+  const ready = split
+    ? kept.length > 0 && kept.every((s) => filled(per[s.name] ?? "", perTitle[s.name] ?? ""))
+    : filled(one, oneTitle);
   const prev = v.previous;
 
   return (
@@ -332,6 +343,7 @@ export function AnkiReview({ v, presetCourse, onCancel }: { v: AnkiImportView; p
                       newTitle={perTitle[s.name] ?? ""}
                       onChange={(x) => setPer({ ...per, [s.name]: x })}
                       onTitle={(t) => setPerTitle({ ...perTitle, [s.name]: t })}
+                      canLeaveOut
                     />
                   </div>
                 ))}

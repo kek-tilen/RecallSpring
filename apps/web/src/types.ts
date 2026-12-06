@@ -1720,6 +1720,8 @@ export interface AnkiImportResult {
   skipped: number;
   courses: { id: string; title: string; kind: CourseKind }[];
   update: boolean;
+  /** Sub-decks the learner chose to leave out. */
+  left_out?: string[];
 }
 
 /** A change an assistant proposed; only the learner's click does it (2026-12-06). */
