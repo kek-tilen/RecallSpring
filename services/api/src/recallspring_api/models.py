@@ -1757,3 +1757,57 @@ class TranscriptionPiece(Base):
         Index("ix_transcription_pieces_queue", "status", "day"),
         UniqueConstraint("transcription_id", "seq", name="uq_transcription_pieces_seq"),
     )
+
+
+# --------------------------------------------------------------------------- changes an assistant proposes (0064)
+
+PROPOSAL_KINDS = (
+    "archive_files",
+    "unarchive_files",
+    "move_files",
+    "archive_folder",
+    "unarchive_folder",
+    "archive_course",
+    "unarchive_course",
+    "delete_course",
+    "restore_course",
+    "delete_exam",
+    "restore_exam",
+    "merge_exams",
+    "delete_facts",
+    "restore_facts",
+)
+PROPOSAL_STATES = ("waiting", "done", "declined", "stale", "expired", "undone")
+
+
+class ChangeProposal(Base):
+    """An archive, move, delete, merge or restore an assistant proposed (2026-12-06). ``items`` keep what each thing
+    was when proposed; only the learner's click does the change, after checking them again. ``result`` keeps what is
+    needed to undo it."""
+
+    __tablename__ = "change_proposals"
+
+    id: Mapped[uuid.UUID] = _pk()
+    user_id: Mapped[uuid.UUID] = _owner()
+    course_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("courses.id"))
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    items: Mapped[list[Any]] = _json_list()
+    params: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb"), default=dict
+    )
+    proposed_by: Mapped[str] = mapped_column(String(160), nullable=False)
+    state: Mapped[str] = mapped_column(String(10), nullable=False, server_default="waiting", default="waiting")
+    result: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb"), default=dict
+    )
+    created_at: Mapped[datetime] = _created()
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    undone_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        CheckConstraint("kind IN (" + ",".join(f"'{k}'" for k in PROPOSAL_KINDS) + ")", name="kind"),
+        CheckConstraint("state IN (" + ",".join(f"'{s}'" for s in PROPOSAL_STATES) + ")", name="state"),
+        Index("ix_change_proposals_waiting", "user_id", "state", "expires_at"),
+    )

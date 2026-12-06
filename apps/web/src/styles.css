@@ -11643,3 +11643,11 @@ input.switch:checked {
   color: var(--tint-ink);
   font-weight: 600;
 }
+
+/* Changes an assistant proposed, waiting for the learner's OK (2026-12-06). */
+.proposals { display: grid; gap: 10px; margin: 12px 0; }
+.proposal h3 { margin: 4px 0 2px; font-size: 1.05rem; }
+.proposal p { margin: 4px 0; }
+.proposal.linked { outline: 2px solid var(--accent, currentColor); outline-offset: 2px; }
+.proposal-items { margin: 6px 0; padding-left: 18px; }
+.proposal-name { display: grid; gap: 4px; margin: 8px 0; max-width: 360px; }

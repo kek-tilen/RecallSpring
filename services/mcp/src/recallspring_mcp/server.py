@@ -34,6 +34,7 @@ FORM_URI = "ui://recallspring/answer-form"
 QUIZ_URI = "ui://recallspring/quiz"
 SUMMARY_URI = "ui://recallspring/summary"
 EXPLANATION_URI = "ui://recallspring/explanation"
+CONFIRM_URI = "ui://recallspring/confirm"
 
 INSTRUCTIONS = """\
 RecallSpring is the learner's own study system. It stores their sources, notes, study targets (midterm / exam),
@@ -351,6 +352,9 @@ def shows_forms(ctx: Context | None) -> bool:
 
 READ = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
 APPEND = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False)
+# Only for the confirmation form's own buttons (app-only, never shown to the model): they archive, move, delete
+# (soft) or merge, reversibly, after the learner's click (2026-12-06).
+CONFIRMED = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=False)
 
 
 # ---------------------------------------------------------------- answer form (MCP Apps)
@@ -621,6 +625,102 @@ async def save_learning_summary(
     return CallToolResult(content=[TextContent(type="text", text=as_json(saved))], structured_content=saved)
 
 
+ProposalKind = Literal[
+    "archive_files",
+    "unarchive_files",
+    "move_files",
+    "archive_folder",
+    "unarchive_folder",
+    "archive_course",
+    "unarchive_course",
+    "delete_course",
+    "restore_course",
+    "delete_exam",
+    "restore_exam",
+    "merge_exams",
+    "delete_facts",
+    "restore_facts",
+]
+
+
+@apps.tool(resource_uri=CONFIRM_URI, annotations=APPEND, title="Propose a change for the learner to confirm")
+async def propose_change(
+    kind: ProposalKind,
+    ids: list[str],
+    folder: str | None = None,
+    folder_id: str | None = None,
+    into_id: str | None = None,
+    model_name: str | None = None,
+    ctx: Context | None = None,
+) -> CallToolResult:
+    """Propose an archive, move, delete, merge or restore that the learner asked for. You cannot make the change:
+    RecallSpring shows it as a form and only the learner's click does it (or they confirm it on Today, for 24 hours).
+    ids: files or facts (up to 50, one course), or one folder, course or exam. move_files: folder (a path such as
+    "Lectures / Week 3", made when confirmed) or folder_id, neither = the course's top level; files move within their
+    course. merge_exams: ids = [the duplicate], into_id = the exam to keep. Deleting is the app's soft delete
+    (Recently deleted, 30 days); deleting a course asks the learner to type its name. Archive, move and merge can be
+    undone on the form. Permanent deletion, notes and settings are never proposed. One kind of change per call.
+    model_name: the model you are running as, if known."""
+    payload = {"kind": kind, "ids": ids, "folder": folder, "folder_id": folder_id, "into_id": into_id,
+               "model_name": model_name}  # fmt: skip
+    proposal = await get_client().post("/proposals", {k: v for k, v in payload.items() if v is not None})
+    link = web_link("/", proposal=proposal["id"])
+    data = {**proposal, "link": link}
+    if not shows_forms(ctx):
+        text = (
+            f"Proposed: {proposal['title']}. Nothing has changed. This app cannot show RecallSpring's confirmation "
+            f"form, so the learner confirms it in RecallSpring on Today (Waiting for your OK), for 24 hours: "
+            f"{link}\n"
+            "Tell them so. Later, get_change says whether they confirmed it."
+        )
+        return CallToolResult(content=[TextContent(type="text", text=text)], structured_content=data)
+    text = (
+        f"Showing the confirmation form: {proposal['title']}. Nothing has changed until the learner clicks; wait for "
+        "them. Their next message tells you what they chose; get_change shows it too."
+        + if_not_shown(link)
+        + form_last(ctx)
+    )
+    return CallToolResult(content=[TextContent(type="text", text=text)], structured_content=data)
+
+
+async def _form_call(path: str, payload: dict[str, Any] | None, key: str, ctx: Context | None) -> CallToolResult:
+    if not shows_forms(ctx):  # no form here could have been clicked: only the learner confirms, on Today
+        raise ToolError("Only the learner can do this, with the form's button or on Today in RecallSpring.")
+    body = await get_client().post(path, payload or {}, idempotency_key=key)
+    return CallToolResult(content=[TextContent(type="text", text=as_json(body))], structured_content=body)
+
+
+@apps.tool(resource_uri=CONFIRM_URI, visibility=["app"], annotations=CONFIRMED, title="Confirm the change")
+async def confirm_change(
+    proposal_id: str, client_request_id: str, confirm_title: str | None = None, ctx: Context | None = None
+) -> CallToolResult:
+    """Called only by the confirmation form when the learner clicks its button."""
+    payload = {"confirm_title": confirm_title} if confirm_title is not None else {}
+    return await _form_call(f"/proposals/{proposal_id}/confirm", payload, client_request_id, ctx)
+
+
+@apps.tool(resource_uri=CONFIRM_URI, visibility=["app"], annotations=APPEND, title="Decline the change")
+async def decline_change(proposal_id: str, client_request_id: str, ctx: Context | None = None) -> CallToolResult:
+    """Called only by the confirmation form: the learner chose Not now."""
+    return await _form_call(f"/proposals/{proposal_id}/decline", None, client_request_id, ctx)
+
+
+@apps.tool(resource_uri=CONFIRM_URI, visibility=["app"], annotations=CONFIRMED, title="Undo the change")
+async def undo_change(proposal_id: str, client_request_id: str, ctx: Context | None = None) -> CallToolResult:
+    """Called only by the confirmation form: the learner chose Undo."""
+    return await _form_call(f"/proposals/{proposal_id}/undo", None, client_request_id, ctx)
+
+
+apps.add_html_resource(
+    CONFIRM_URI,
+    form_html("confirm_form.html"),
+    name="confirm",
+    title="RecallSpring: confirm a change",
+    description="Confirm, or not, an archive, move, delete, merge or restore your assistant proposed.",
+    prefers_border=True,
+)
+
+
 apps.add_html_resource(
     SUMMARY_URI,
     form_html("summary_form.html"),
@@ -703,6 +803,13 @@ apps.add_html_resource(
 )
 
 mcp = MCPServer("RecallSpring", title="RecallSpring", version=__version__, instructions=INSTRUCTIONS, extensions=[apps])
+
+
+@mcp.tool(annotations=READ)
+async def get_change(proposal_id: str) -> str:
+    """Where a proposed change stands: waiting, done, declined, stale (something changed in between, nothing was
+    done), expired (24 hours) or undone."""
+    return as_json(await get_client().get(f"/proposals/{proposal_id}"))
 
 
 # ---------------------------------------------------------------- read tools

@@ -73,7 +73,10 @@ async def test_tool_surface_is_read_and_append_only() -> None:
     # Questions need a rubric: the learner checks against it when no assistant is available.
     drafts = tools["create_questions"].input_schema["$defs"]["QuestionDraft"]
     assert "expected_points" in drafts["required"]
-    assert all(t.annotations.destructive_hint is False for t in tools.values())
+    # Only the confirmation form's own buttons change or delete anything, and the model never sees them.
+    destructive = {n for n, t in tools.items() if t.annotations.destructive_hint is not False}
+    assert destructive == {"confirm_change", "undo_change"}
+    assert all(tools[n].meta["ui"]["visibility"] == ["app"] for n in destructive)
 
 
 async def test_answer_form_resource_is_self_contained_and_safe() -> None:
@@ -320,6 +323,10 @@ async def test_every_ui_tool_is_registered_with_its_resource() -> None:
         "save_learning_summary",
         "open_explanation_form",
         "save_explanation_version",
+        "propose_change",
+        "confirm_change",
+        "decline_change",
+        "undo_change",
     }
     assert {u["resourceUri"] for u in ui.values()} <= resources
     assert {n for n, u in ui.items() if u.get("visibility") == ["app"]} == {
@@ -328,6 +335,9 @@ async def test_every_ui_tool_is_registered_with_its_resource() -> None:
         "submit_quiz",
         "save_learning_summary",
         "save_explanation_version",
+        "confirm_change",
+        "decline_change",
+        "undo_change",
     }
 
 
@@ -1267,3 +1277,49 @@ async def test_study_options_cheat_sheet_and_files(api: FakeApi) -> None:
     assert [r.method for r in api.requests] == ["GET", "POST", "POST", "POST"]
     posts = [json.loads(r.content) for r in api.requests if r.method == "POST"]
     assert posts == [{"learn_first": False}, {"columns": 3, "include": {"mistakes": True}}, {"action": "reprocess"}]
+
+
+# ---------------------------------------------------------------- changes the learner confirms (2026-12-06)
+
+PROPOSAL = {"id": "p1", "kind": "archive_files", "state": "waiting", "title": "Archive 2 files in Networks"}
+
+
+async def test_the_confirm_form_is_self_contained_and_text_only() -> None:
+    async with Client(mcp) as client:
+        html = (await client.read_resource("ui://recallspring/confirm")).contents[0].text
+    assert "<script src" not in html and "https://" not in html and "http://" not in html
+    assert "innerHTML" not in html and "eval(" not in html
+    for tool in ('"confirm_change"', '"decline_change"', '"undo_change"'):
+        assert tool in html
+
+
+async def test_a_proposal_changes_nothing_and_shows_the_form(api: FakeApi) -> None:
+    api.route("POST", "/proposals", 201, PROPOSAL)
+    async with Client(mcp, extensions=APPS) as client:
+        result = await client.call_tool("propose_change", {"kind": "archive_files", "ids": ["s1", "s2"]})
+    assert [(r.method, r.url.path) for r in api.requests] == [("POST", "/api/v1/connector/proposals")]
+    assert json.loads(api.requests[0].content) == {"kind": "archive_files", "ids": ["s1", "s2"]}
+    assert "Nothing has changed" in text_of(result) and result.structured_content["link"].endswith("?proposal=p1")
+
+
+async def test_without_forms_the_learner_confirms_on_today(api: FakeApi) -> None:
+    api.route("POST", "/proposals", 201, PROPOSAL)
+    async with Client(mcp) as client:
+        result = await client.call_tool("propose_change", {"kind": "archive_files", "ids": ["s1"]})
+        refused = await client.call_tool("confirm_change", {"proposal_id": "p1", "client_request_id": "r1"})
+    assert "Waiting for your OK" in text_of(result) and "?proposal=p1" in text_of(result)
+    assert refused.is_error and "Only the learner" in text_of(refused)
+    assert [r.url.path for r in api.requests] == ["/api/v1/connector/proposals"]  # never confirmed
+
+
+async def test_the_form_buttons_send_the_typed_name_and_their_own_key(api: FakeApi) -> None:
+    api.route("POST", "/proposals/p1/confirm", 200, {**PROPOSAL, "state": "done"})
+    api.route("POST", "/proposals/p1/undo", 200, {**PROPOSAL, "state": "undone"})
+    async with Client(mcp, extensions=APPS) as client:
+        done = await client.call_tool(
+            "confirm_change", {"proposal_id": "p1", "client_request_id": "r1", "confirm_title": "Physics"}
+        )
+        undone = await client.call_tool("undo_change", {"proposal_id": "p1", "client_request_id": "r2"})
+    assert done.structured_content["state"] == "done" and undone.structured_content["state"] == "undone"
+    assert json.loads(api.requests[0].content) == {"confirm_title": "Physics"}
+    assert [r.headers.get("Idempotency-Key") for r in api.requests] == ["r1", "r2"]

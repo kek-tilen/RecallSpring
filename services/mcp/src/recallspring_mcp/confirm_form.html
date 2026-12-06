@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RecallSpring: confirm a change</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #FFFFFF; --surface: #EDF7F4; --ink: #24332F; --muted: #52645C; --border: #CBDDD6;
+    --primary: #0F766E; --primary-hover: #115E59; --on-primary: #FFFFFF; --danger: #B42318; --focus: #0F766E;
+    --keep-bg: #E3F1EE; --keep-ink: #1F5A53; --danger-bg: #FDF0EE; --warn-bg: #FBF1E8; --warn-ink: #8A5527;
+    --radius-control: 10px;
+    font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #1E1F21; --surface: #26282A; --ink: #ECECEA; --muted: #A4A7A9; --border: #3A3C3E;
+    --primary: #4FC7B6; --primary-hover: #74D6C8; --on-primary: #062320; --danger: #F08A80; --focus: #74D6C8;
+    --keep-bg: #203430; --keep-ink: #9FDCD2; --danger-bg: #3A2422; --warn-bg: #3A2E22; --warn-ink: #E8B98A;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-size: 16px; line-height: 1.5; }
+  main { padding: 16px; max-width: 720px; }
+  .eyebrow { margin: 0 0 4px; color: var(--muted); font-size: 13px; }
+  .eyebrow::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+    background: var(--primary); margin-right: 7px; vertical-align: 1px; }
+  h1 { margin: 0 0 6px; font-size: 18px; }
+  ul { margin: 6px 0 8px; padding-left: 20px; font-size: 15px; }
+  li { margin: 2px 0; overflow-wrap: anywhere; }
+  .where { color: var(--muted); }
+  .note { font-size: 14px; color: var(--muted); margin: 8px 0 0; }
+  .note.keep { background: var(--keep-bg); color: var(--keep-ink); border-radius: 8px; padding: 7px 10px; }
+  .note.danger { background: var(--danger-bg); color: var(--danger); border-radius: 8px; padding: 7px 10px; }
+  .note.warn { background: var(--warn-bg); color: var(--warn-ink); border-radius: 8px; padding: 7px 10px; }
+  label { display: block; font-weight: 600; margin: 12px 0 6px; font-size: 15px; }
+  input { width: 100%; max-width: 420px; padding: 9px 12px; font: inherit; color: var(--ink);
+    background: color-mix(in srgb, var(--ink) 4%, var(--bg)); border: 1px solid #8A9490; border-radius: var(--radius-control); }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+  button { min-height: 44px; padding: 0 16px; font: inherit; border-radius: 999px; cursor: pointer;
+    border: 1px solid var(--border); background: var(--bg); color: var(--ink); }
+  button.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); font-weight: 600; }
+  button.primary:hover { background: var(--primary-hover); }
+  button.danger { background: var(--danger); border-color: var(--danger); color: #FFFFFF; font-weight: 600; }
+  :root[data-theme="dark"] button.danger { color: #2A0B08; }
+  button:disabled { opacity: .55; cursor: not-allowed; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  #status { min-height: 1.5em; margin: 12px 0 0; }
+  #status.error { color: var(--danger); }
+  .done { font-weight: 600; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">RecallSpring · confirm a change</p>
+  <h1 id="title">Loading…</h1>
+  <ul id="items"></ul>
+  <div id="notes"></div>
+  <div id="typed" hidden>
+    <label for="name">Type <span id="name-hint"></span> to confirm</label>
+    <input id="name" autocomplete="off" spellcheck="false">
+  </div>
+  <div class="actions">
+    <button type="button" class="primary" id="confirm" disabled>Confirm</button>
+    <button type="button" id="decline" disabled>Not now</button>
+    <button type="button" id="undo" hidden>Undo</button>
+  </div>
+  <p id="status" role="status" aria-live="polite"></p>
+</main>
+<script>
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const ui = { title: $("title"), items: $("items"), notes: $("notes"), typed: $("typed"), name: $("name"),
+               nameHint: $("name-hint"), confirm: $("confirm"), decline: $("decline"), undo: $("undo"),
+               status: $("status") };
+  const newId = () => (crypto.randomUUID && crypto.randomUUID()) ||
+    "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) =>
+      (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16));
+  const keys = { confirm: newId(), decline: newId(), undo: newId() };
+  let proposal = null, busy = false, nextId = 1;
+  const pending = new Map();
+  const send = (msg) => window.parent.postMessage(msg, "*");
+  const notify = (method, params) => send({ jsonrpc: "2.0", method, params: params || {} });
+  const request = (method, params) => new Promise((resolve, reject) => {
+    const id = nextId++;
+    pending.set(id, { resolve, reject });
+    send({ jsonrpc: "2.0", id, method, params: params || {} });
+  });
+  function setStatus(text, isError) { ui.status.textContent = text; ui.status.className = isError ? "error" : ""; }
+  function resultData(result) {
+    if (result && result.structuredContent) return result.structuredContent;
+    try { return JSON.parse(result.content[0].text); } catch (e) { return null; }
+  }
+  const HOST_VARS = { "--color-background-primary": "--bg", "--color-background-secondary": "--surface",
+    "--color-text-primary": "--ink", "--color-text-secondary": "--muted", "--color-border-primary": "--border",
+    "--font-sans": "--font-sans" };
+  function applyHostVars(vars) {
+    if (!vars || typeof vars !== "object") return;
+    for (const [from, to] of Object.entries(HOST_VARS)) {
+      const v = vars[from];
+      if (typeof v === "string" && v.length <= 200 && /^[#\w\s(),.%"'-]+$/.test(v)) document.documentElement.style.setProperty(to, v);
+    }
+  }
+  function applyContext(ctx) {
+    if (ctx && (ctx.theme === "dark" || ctx.theme === "light")) document.documentElement.dataset.theme = ctx.theme;
+    applyHostVars(ctx && ctx.styles && ctx.styles.variables);
+  }
+  // Everything is set with textContent: names of files, courses and exams are never parsed as HTML.
+  function el(tag, text, cls) { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; return e; }
+  const COUNT_WORDS = { materials: "files", folders: "folders", concepts: "concepts", notes: "notes", exams: "exams",
+    simulations: "simulations", questions: "questions", answers: "answers", conversations: "saved chats",
+    focus_blocks: "focus blocks", facts: "facts" };
+  function itemLine(p, item) {
+    const li = document.createElement("li");
+    li.appendChild(document.createTextNode(item.label));
+    if (p.kind === "move_files") li.appendChild(el("span", "  →  " + (p.params.to || "the course's top level"), "where"));
+    else if (item.where) li.appendChild(el("span", " · " + item.where, "where"));
+    else if (item.date) li.appendChild(el("span", " · " + item.date, "where"));
+    return li;
+  }
+  function render(p) {
+    proposal = p;
+    ui.title.textContent = p.title;
+    ui.items.replaceChildren();
+    ui.notes.replaceChildren();
+    const shown = p.items.slice(0, 12);
+    for (const item of shown) ui.items.appendChild(itemLine(p, item));
+    if (p.items.length > shown.length) ui.items.appendChild(el("li", "… and " + (p.items.length - shown.length) + " more", "where"));
+    if (p.kind === "merge_exams") {
+      ui.items.replaceChildren(el("li", "Keep: " + p.params.into + (p.params.into_date ? " · " + p.params.into_date : "")),
+                               el("li", "Merge into it: " + p.items[0].label + (p.items[0].date ? " · " + p.items[0].date : "")));
+    }
+    if (p.kind === "delete_course" && p.items[0].counts) {
+      const parts = Object.entries(p.items[0].counts).filter(([, n]) => n > 0).map(([k, n]) => n + " " + (COUNT_WORDS[k] || k));
+      if (parts.length) ui.notes.appendChild(el("p", "With it go " + parts.join(", ") + ".", "note"));
+    }
+    for (const n of p.notes || []) ui.notes.appendChild(el("p", n.text, "note" + (n.tone === "plain" ? "" : " " + n.tone)));
+    ui.typed.hidden = !(p.state === "waiting" && p.type_to_confirm);
+    ui.nameHint.textContent = p.type_to_confirm ? "“" + p.type_to_confirm + "”" : "";
+    ui.confirm.textContent = p.confirm_label;
+    ui.confirm.className = p.danger ? "danger" : "primary";
+    const waiting = p.state === "waiting";
+    ui.confirm.hidden = !waiting; ui.decline.hidden = !waiting;
+    ui.undo.hidden = !(p.state === "done" && p.can_undo);
+    if (p.state === "done") setStatus("Done.");
+    else if (p.state === "undone") setStatus("Undone: everything is back as it was.");
+    else if (p.state === "declined") setStatus("Not done. You chose Not now.");
+    else if (p.state === "expired") setStatus("This proposal expired after 24 hours. Nothing was done.", true);
+    else if (p.state === "stale") setStatus("This changed since it was proposed" + (p.changed && p.changed.length ? " (" + p.changed.join(", ") + ")" : "") + ". Nothing was done. Ask your assistant again if you still want it.", true);
+    else setStatus("");
+    update();
+  }
+  function update() {
+    const p = proposal;
+    const typedOk = !p || !p.type_to_confirm || ui.name.value === p.type_to_confirm;
+    ui.confirm.disabled = busy || !p || p.state !== "waiting" || !typedOk;
+    ui.decline.disabled = busy || !p || p.state !== "waiting";
+    ui.undo.disabled = busy;
+  }
+  const TELL = {
+    done: (p) => "I confirmed the change in RecallSpring: " + p.title + ".",
+    declined: (p) => "I chose not to make the change: " + p.title + ".",
+    undone: (p) => "I undid the change in RecallSpring: " + p.title + ".",
+    stale: (p) => "The change was not made because something changed in between: " + p.title + ".",
+    expired: (p) => "The proposal expired, nothing was changed: " + p.title + ".",
+  };
+  async function act(tool, extra) {
+    if (!proposal || busy) return;
+    busy = true; update();
+    setStatus("Working…");
+    try {
+      const res = await request("tools/call", { name: tool, arguments: {
+        proposal_id: proposal.id, client_request_id: keys[tool.split("_")[0]], ...(extra || {}) } });
+      const data = resultData(res);
+      if (res.isError || !data || !data.state) throw new Error((res.content && res.content[0] && res.content[0].text) || "Not done.");
+      busy = false;
+      render(data);
+      const tell = TELL[data.state];
+      if (tell) request("ui/message", { role: "user", content: { type: "text", text: tell(data) } }).catch(() => {});
+    } catch (err) {
+      busy = false; update();
+      setStatus("Not done: " + (err && err.message ? err.message : "unknown error"), true);
+    }
+  }
+  window.addEventListener("message", (event) => {
+    if (event.source !== window.parent) return;
+    const msg = event.data;
+    if (!msg || msg.jsonrpc !== "2.0") return;
+    if (msg.id !== undefined && !msg.method) {
+      const entry = pending.get(msg.id);
+      if (!entry) return;
+      pending.delete(msg.id);
+      if (msg.error) entry.reject(new Error(msg.error.message || "Request failed")); else entry.resolve(msg.result);
+      return;
+    }
+    if (msg.method === "ui/notifications/tool-result") {
+      const data = resultData(msg.params);
+      if (data && data.id && data.kind && Array.isArray(data.items)) render(data);
+    } else if (msg.method === "ui/notifications/host-context-changed") applyContext(msg.params);
+    else if (msg.method === "ui/resource-teardown" && msg.id !== undefined) send({ jsonrpc: "2.0", id: msg.id, result: {} });
+  });
+  ui.name.addEventListener("input", update);
+  ui.confirm.addEventListener("click", () => act("confirm_change",
+    proposal && proposal.type_to_confirm ? { confirm_title: ui.name.value } : {}));
+  ui.decline.addEventListener("click", () => act("decline_change"));
+  ui.undo.addEventListener("click", () => act("undo_change"));
+  if (window.ResizeObserver) {
+    new ResizeObserver(() => notify("ui/notifications/size-changed",
+      { width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight })).observe(document.body);
+  }
+  request("ui/initialize", { protocolVersion: "2026-01-26",
+    appInfo: { name: "recallspring-confirm", version: "1" }, appCapabilities: {} })
+    .then((res) => { applyContext(res && res.hostContext); notify("ui/notifications/initialized"); })
+    .catch(() => setStatus("This chat could not open the form. Confirm the change in RecallSpring on Today instead.", true));
+})();
+</script>
+</body>
+</html>

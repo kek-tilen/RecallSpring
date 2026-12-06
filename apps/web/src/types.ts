@@ -1721,3 +1721,24 @@ export interface AnkiImportResult {
   courses: { id: string; title: string; kind: CourseKind }[];
   update: boolean;
 }
+
+/** A change an assistant proposed; only the learner's click does it (2026-12-06). */
+export interface ChangeProposal {
+  id: string;
+  kind: string;
+  state: "waiting" | "done" | "declined" | "stale" | "expired" | "undone";
+  title: string;
+  course_id: string | null;
+  items: { id: string; label: string; counts?: Record<string, number> }[];
+  params: { to?: string; into?: string; [k: string]: unknown };
+  notes: { tone: "plain" | "keep" | "danger"; text: string }[];
+  confirm_label: string;
+  danger: boolean;
+  type_to_confirm: string | null;
+  proposed_by: string;
+  created_at: string;
+  expires_at: string;
+  decided_at: string | null;
+  changed: string[] | null;
+  can_undo: boolean;
+}

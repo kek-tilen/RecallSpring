@@ -4,6 +4,7 @@ import { Async, PageHead } from "../components/ui";
 import { dayHeading, timeOnly } from "../format";
 import { useHistory } from "../queries";
 import type { HistoryRow } from "../types";
+import { RecentChanges } from "../components/WaitingForOk";
 
 function entityLink(r: HistoryRow): string | null {
   if (!r.entity_id) return null;
@@ -78,6 +79,7 @@ export function HistoryPage() {
         sub="When each answer was saved, graded and scheduled, and every change to your settings. Newest first."
         crumbs={[{ to: "/settings#data", label: "Settings · Data & backups" }]}
       />
+      <RecentChanges />
       <div className="row" role="group" aria-label="Filter history">
         {FILTERS.map((f) => (
           <button key={f.id} type="button" className="chip chip-filter" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>

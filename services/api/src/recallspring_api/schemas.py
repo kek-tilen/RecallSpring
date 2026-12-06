@@ -1691,3 +1691,42 @@ class ConnectorSourceUpdateIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     action: Literal["reprocess", "link_transcript", "unlink_transcript"]
     transcript_source_id: uuid.UUID | None = None
+
+
+# ---------------------------------------------------------------- changes an assistant proposes (2026-12-06)
+
+ProposalKind = Literal[
+    "archive_files",
+    "unarchive_files",
+    "move_files",
+    "archive_folder",
+    "unarchive_folder",
+    "archive_course",
+    "unarchive_course",
+    "delete_course",
+    "restore_course",
+    "delete_exam",
+    "restore_exam",
+    "merge_exams",
+    "delete_facts",
+    "restore_facts",
+]
+
+
+class ProposalIn(BaseModel):
+    """An archive, move, delete, merge or restore for the learner to confirm. ``ids``: files, facts (up to 50), or one
+    folder, course or exam. ``folder`` (a path, made when confirmed) or ``folder_id`` for a move; ``into_id`` (the
+    exam to keep) for a merge."""
+
+    model_config = ConfigDict(extra="forbid")
+    kind: ProposalKind
+    ids: list[uuid.UUID] = Field(min_length=1, max_length=50)
+    folder: str | None = Field(default=None, max_length=600)
+    folder_id: uuid.UUID | None = None
+    into_id: uuid.UUID | None = None
+    model_name: str | None = Field(default=None, max_length=120)
+
+
+class ProposalConfirmIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    confirm_title: str | None = Field(default=None, max_length=200)

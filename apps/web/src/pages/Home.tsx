@@ -7,6 +7,7 @@ import { EventList } from "./History";
 import { StudyIn } from "../components/StudyIn";
 import { Upload } from "../components/Upload";
 import { WaitingForGrade } from "../components/WaitingForGrade";
+import { WaitingForOk } from "../components/WaitingForOk";
 import { Async, Card, Empty, ErrorNote, StudyChip } from "../components/ui";
 import { longToday, nextDays, plural, shortDay } from "../format";
 import { useCourses, useDashboard, useDueCount, useFocusSummary, useSession } from "../queries";
@@ -761,6 +762,7 @@ export function HomePage() {
                       <NextStep item={next} a={a} secondary={warmUpOffered(d)} />
                     </TodayHero>
                   )}
+                  <WaitingForOk />
                   {started && <WaitingForGrade />}
                   {started && <TodayPlan items={d.plan.items.slice(0, 5)} />}
                   {started && <ExamNotices d={d} />}

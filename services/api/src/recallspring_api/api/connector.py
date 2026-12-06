@@ -84,6 +84,8 @@ from ..schemas import (
     PlanOut,
     ProfileConfirmIn,
     ProfilePaperIn,
+    ProposalConfirmIn,
+    ProposalIn,
     QuizDraftIn,
     QuizIn,
     QuizSubmitIn,
@@ -119,6 +121,7 @@ from ..services import explanations as explanation_svc
 from ..services import facts as facts_svc
 from ..services import folders as folder_svc
 from ..services import interests as interest_svc
+from ..services import proposals as proposal_svc
 from ..services import quizzes as quiz_svc
 from ..services import rationale as rationale_svc
 from ..services import reviews as review_svc
@@ -2131,3 +2134,76 @@ def update_source(
         if k in view
     }
     return commit_with_response(db, ctx, key, 200, body)
+
+
+# ---------------------------------------------------------------- changes the learner confirms (2026-12-06)
+
+
+def _proposal_view(db: Session, p: Any) -> dict[str, Any]:
+    return proposal_svc.view(db, p, clock.now())
+
+
+@router.post("/proposals", status_code=201)
+def propose_change(
+    payload: ProposalIn, ctx: WriteCtx = Depends(connector_write_ctx), db: Session = Depends(get_db)
+) -> JSONResponse:
+    """Propose an archive, move, delete, merge or restore. Nothing changes: the learner confirms it on the form or on
+    Today (24 hours). Only the learner's own things; permanent deletion is never proposed."""
+    if replay := replay_if_seen(db, ctx, payload):
+        return replay
+    model = ctx.model or payload.model_name
+    by = assistants.name_of(ctx.client) + (f" · {model}" if model else "")
+    sent = {"folder": payload.folder, "folder_id": payload.folder_id, "into_id": payload.into_id}
+    params = {k: str(v) for k, v in sent.items() if v is not None}
+    p = proposal_svc.propose(db, ctx.user, payload.kind, payload.ids, params, by, clock.now(), ctx.request_id)
+    return commit_with_response(db, ctx, payload, 201, _proposal_view(db, p))
+
+
+@router.get("/proposals/{proposal_id}")
+def get_proposal(proposal_id: uuid.UUID, ctx: Ctx = Depends(connector_ctx), db: Session = Depends(get_db)) -> Any:
+    """Where a proposal stands: waiting, done, declined, stale (something changed, nothing done), expired, undone."""
+    return _proposal_view(db, proposal_svc.owned_proposal(db, ctx.user, proposal_id))
+
+
+@router.post("/proposals/{proposal_id}/confirm")
+def confirm_proposal(
+    proposal_id: uuid.UUID,
+    payload: ProposalConfirmIn,
+    ctx: WriteCtx = Depends(connector_write_ctx),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    """Called only by the confirmation form when the learner clicks (an app-only tool the model does not see)."""
+    key = {"confirm": str(proposal_id), **payload.model_dump()}
+    if replay := replay_if_seen(db, ctx, key):
+        return replay
+    p = proposal_svc.owned_proposal(db, ctx.user, proposal_id, lock=True)
+    proposal_svc.confirm(db, ctx.user, p, clock.now(), ctx.request_id, payload.confirm_title)
+    db.flush()
+    return commit_with_response(db, ctx, key, 200, _proposal_view(db, p))
+
+
+@router.post("/proposals/{proposal_id}/decline")
+def decline_proposal(
+    proposal_id: uuid.UUID, ctx: WriteCtx = Depends(connector_write_ctx), db: Session = Depends(get_db)
+) -> JSONResponse:
+    """The form's Not now."""
+    key = {"decline": str(proposal_id)}
+    if replay := replay_if_seen(db, ctx, key):
+        return replay
+    p = proposal_svc.owned_proposal(db, ctx.user, proposal_id, lock=True)
+    proposal_svc.decline(db, ctx.user, p, clock.now(), ctx.request_id)
+    db.flush()
+    return commit_with_response(db, ctx, key, 200, _proposal_view(db, p))
+
+
+@router.post("/proposals/{proposal_id}/undo")
+def undo_proposal(
+    proposal_id: uuid.UUID, ctx: WriteCtx = Depends(connector_write_ctx), db: Session = Depends(get_db)
+) -> JSONResponse:
+    """The form's Undo, within 30 days."""
+    key = {"undo": str(proposal_id)}
+    if replay := replay_if_seen(db, ctx, key):
+        return replay
+    p = proposal_svc.owned_proposal(db, ctx.user, proposal_id, lock=True)
+    proposal_svc.undo(db, ctx.user, p, clock.now(), ctx.request_id)
+    return commit_with_response(db, ctx, key, 200, _proposal_view(db, p))
