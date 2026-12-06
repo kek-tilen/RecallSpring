@@ -1,0 +1,133 @@
+"""Request bodies are bounded before they are read (2026-12-06).
+
+FastAPI reads a request's whole body (a multipart file part goes to a temporary file) before any route dependency
+checks who is asking, so without this an anonymous request could fill the temp space or the API's memory. Here,
+before the route runs:
+
+- a body larger than the route class allows is refused at once (``413 body_too_large``): uploads up to the file
+  limit, imports and ZIPs up to the import limit, everything else up to ``RS_MAX_JSON_BODY_BYTES``;
+- a body larger than a few KB (or of unknown length) needs a valid session, connector token or transcriber token
+  first (``401 not_authenticated``); sign-in and first-run bodies are small;
+- bytes are counted as they arrive, so a body longer than it said is cut off with the same 413.
+
+The reverse proxy should cap bodies too (docs/install-linux-server.md); this is the API's own guard.
+"""
+
+from __future__ import annotations
+
+import re
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from starlette import formparsers
+from starlette.concurrency import run_in_threadpool
+from starlette.exceptions import HTTPException
+from starlette.responses import JSONResponse
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from .config import Settings, get_settings
+from .errors import error_body
+
+MULTIPART_OVERHEAD = 64 * 1024
+UPLOADS = re.compile(r"^/api/v1(/connector)?/sources$")
+IMPORTS = re.compile(r"^/api/v1(/connector)?/(sources/zip|imports/anki|imports/chatgpt)$")
+
+
+def spool_uploads_to(folder: Path) -> None:
+    """Uploaded file parts spool to ``folder`` (next to the stored files) instead of the system temp folder; only
+    the multipart parser is pointed there, the rest of the process keeps its temp folder."""
+    folder.mkdir(parents=True, exist_ok=True)
+
+    class Spool(tempfile.SpooledTemporaryFile):  # type: ignore[type-arg]
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            kwargs.setdefault("dir", str(folder))
+            super().__init__(*args, **kwargs)
+
+    formparsers.SpooledTemporaryFile = Spool  # type: ignore[attr-defined, misc]
+
+
+class BodyTooLarge(HTTPException):
+    """Raised while the body arrives; FastAPI passes HTTP errors through its body parsing unchanged."""
+
+    code = "body_too_large"
+
+    def __init__(self, limit: int) -> None:
+        super().__init__(413, f"The request is larger than {limit // 1024**2 or 1} MB.")
+
+
+def body_limit(path: str, settings: Settings) -> int:
+    if UPLOADS.match(path):
+        return settings.max_upload_bytes + MULTIPART_OVERHEAD
+    if IMPORTS.match(path):
+        return settings.max_import_bytes + MULTIPART_OVERHEAD
+    return settings.max_json_body_bytes
+
+
+def _signed_in(headers: dict[bytes, bytes]) -> bool:
+    """Whether the request carries a session, connector token or transcriber token that is valid now."""
+    from sqlalchemy import select
+
+    from .db import new_session
+    from .models import ConnectorToken
+    from .security import SESSION_COOKIE, find_active_session, sha256_hex
+    from .services import transcription
+
+    auth = headers.get(b"authorization", b"").decode("latin-1")
+    cookies = headers.get(b"cookie", b"").decode("latin-1")
+    session = next(
+        (v for k, _, v in (c.strip().partition("=") for c in cookies.split(";")) if k == SESSION_COOKIE), None
+    )
+    with new_session() as db:
+        if session and find_active_session(db, session) is not None:
+            return True
+        if auth.startswith("Bearer "):
+            token = auth[7:].strip()
+            if token.startswith(transcription.TOKEN_PREFIX):
+                try:
+                    transcription.node_for_token(db, token)
+                    return True
+                except Exception:  # noqa: BLE001 - not valid: refused below
+                    return False
+            row = db.scalar(select(ConnectorToken).where(ConnectorToken.token_hash == sha256_hex(token)))
+            return row is not None and row.revoked_at is None
+    return False
+
+
+async def _refuse(scope: Scope, receive: Receive, send: Send, status: int, code: str, message: str) -> None:
+    await JSONResponse(error_body(code, message), status_code=status)(scope, receive, send)
+
+
+class BodyLimit:
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope["method"] in ("GET", "HEAD", "OPTIONS"):
+            await self.app(scope, receive, send)
+            return
+        settings = get_settings()
+        limit = body_limit(scope["path"], settings)
+        headers: dict[bytes, Any] = dict(scope["headers"])
+        raw = headers.get(b"content-length", b"")
+        declared = int(raw) if raw.isdigit() else None
+        if declared is not None and declared > limit:
+            await _refuse(scope, receive, send, 413, "body_too_large", str(BodyTooLarge(limit).detail))
+            return
+        if (declared is None or declared > settings.anonymous_body_bytes) and not await run_in_threadpool(
+            _signed_in, headers
+        ):
+            await _refuse(scope, receive, send, 401, "not_authenticated", "Sign in first.")
+            return
+        received = 0
+
+        async def counted() -> Message:
+            nonlocal received
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > limit:
+                    raise BodyTooLarge(limit)
+            return message
+
+        await self.app(scope, counted, send)

@@ -64,6 +64,10 @@ class Settings(BaseSettings):
     max_import_bytes: int = 1024**3
     # conversations.json is read whole: memory use is several times its size.
     max_import_json_bytes: int = 300 * 1024**2
+    # Request bodies (body_limit.py, 2026-12-06): any body that is not a file upload or import, and the size above
+    # which a body needs a signed-in caller before it is read.
+    max_json_body_bytes: int = 16 * 1024**2
+    anonymous_body_bytes: int = 64 * 1024
     import_retention_days: int = Field(default=7, ge=1, le=60)
     max_pdf_pages: int = 600
     extraction_timeout_seconds: int = 120

@@ -35,6 +35,7 @@ from .api import (
     study,
     transcription,
 )
+from .body_limit import BodyLimit, spool_uploads_to
 from .config import get_settings
 from .security import LoginRateLimiter
 
@@ -54,6 +55,8 @@ def create_app() -> FastAPI:
     )
     app.state.login_limiter = LoginRateLimiter(config.login_max_failures, config.login_failure_window_seconds)
     errors.install(app)
+    app.add_middleware(BodyLimit)  # bodies bounded, and big ones only from signed-in callers (2026-12-06)
+    spool_uploads_to(config.storage_dir / "tmp")  # not /tmp: in Docker a small memory-backed tmpfs
     logging.getLogger("uvicorn.access").addFilter(RedactCallbackQuery())
     modules = (
         health,

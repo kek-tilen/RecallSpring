@@ -7,7 +7,9 @@ import hmac
 import secrets
 import threading
 import time
-from collections import defaultdict, deque
+from collections import deque
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 
 from argon2 import PasswordHasher
@@ -15,6 +17,7 @@ from argon2.exceptions import InvalidHashError, VerificationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .errors import ApiError
 from .models import AuthSession, User
 
 SESSION_COOKIE = "rs_session"
@@ -25,15 +28,34 @@ _hasher = PasswordHasher()  # argon2-cffi defaults: Argon2id
 _DUMMY_HASH = _hasher.hash("recallspring-dummy-password-for-timing")
 
 
+# Each Argon2id hash takes 64 MiB and four threads (argon2-cffi defaults). Only a few run at once, so a burst of
+# sign-in attempts waits here instead of using up the API's memory (2026-12-06).
+HASH_SLOTS = 2
+HASH_WAIT_SECONDS = 10.0
+_hash_slots = threading.BoundedSemaphore(HASH_SLOTS)
+
+
+@contextmanager
+def _hash_slot() -> Iterator[None]:
+    if not _hash_slots.acquire(timeout=HASH_WAIT_SECONDS):
+        raise ApiError(429, "sign_in_busy", "Many sign-ins are being checked right now. Try again in a moment.")
+    try:
+        yield
+    finally:
+        _hash_slots.release()
+
+
 def hash_password(password: str) -> str:
-    return _hasher.hash(password)
+    with _hash_slot():
+        return _hasher.hash(password)
 
 
 def verify_password(password_hash: str | None, password: str) -> bool:
-    try:
-        return _hasher.verify(password_hash or _DUMMY_HASH, password) and password_hash is not None
-    except (VerificationError, InvalidHashError):
-        return False
+    with _hash_slot():
+        try:
+            return _hasher.verify(password_hash or _DUMMY_HASH, password) and password_hash is not None
+        except (VerificationError, InvalidHashError):
+            return False
 
 
 def sha256_hex(value: str) -> str:
@@ -70,13 +92,15 @@ class LoginRateLimiter:
     def __init__(self, max_failures: int, window_seconds: int) -> None:
         self.max_failures = max_failures
         self.window = window_seconds
-        self._failures: dict[str, deque[float]] = defaultdict(deque)
+        self._failures: dict[str, deque[float]] = {}
         self._lock = threading.Lock()
 
     def _trim(self, key: str, now: float) -> deque[float]:
-        q = self._failures[key]
+        q = self._failures.get(key, deque())
         while q and now - q[0] > self.window:
             q.popleft()
+        if not q:
+            self._failures.pop(key, None)  # a key without recent failures is forgotten (2026-12-06)
         return q
 
     def blocked(self, key: str) -> bool:
@@ -86,7 +110,9 @@ class LoginRateLimiter:
     def record_failure(self, key: str) -> None:
         with self._lock:
             now = time.monotonic()
-            self._trim(key, now).append(now)
+            q = self._trim(key, now)
+            q.append(now)
+            self._failures[key] = q
 
     def reset(self, key: str) -> None:
         with self._lock:
