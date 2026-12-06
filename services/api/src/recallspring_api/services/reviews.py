@@ -220,3 +220,48 @@ def review_queue(db: Session, user: User, now: datetime, horizon_days: int) -> l
         .order_by(ReviewState.due_at, Concept.term)
     ).all()
     return [(state, concept) for state, concept in rows]
+
+
+def defer(
+    db: Session,
+    user: User,
+    concept_id: uuid.UUID,
+    days: int,
+    reason: str | None,
+    now: datetime,
+    request_id: str | None,
+    origin: str = "web",
+) -> ReviewState:
+    """Put a concept's review off for ``days`` (explicit and audited; skipping is not deferring). The learner's own
+    call, in the app or through an assistant (``origin``, 2026-12-06)."""
+    from ..errors import ApiError
+    from .events import audit, learning_event
+
+    if db.get(ReviewState, (user.id, concept_id)) is None:
+        raise ApiError(409, "not_scheduled", "This concept has no scheduled review yet.")
+    until = local_day_start(now, ZoneInfo(user.timezone), days)
+    db.add(ReviewDeferral(user_id=user.id, concept_id=concept_id, deferred_at=now, until=until, reason=reason))
+    learning_event(
+        db,
+        user_id=user.id,
+        entity_type="concept",
+        entity_id=concept_id,
+        event_type="review.deferred",
+        payload={"days": days, "until": until.isoformat(), **({"origin": origin} if origin != "web" else {})},
+        request_id=request_id,
+    )
+    details: dict[str, object] = {"days": days, **({"origin": origin} if origin != "web" else {})}
+    audit(
+        db,
+        actor_id=user.id,
+        action="review.defer",
+        target_type="concept",
+        target_id=concept_id,
+        details=details,
+        request_id=request_id,
+    )
+    recompute(db, user, [concept_id], now)
+    db.flush()
+    state = db.get(ReviewState, (user.id, concept_id))
+    assert state is not None
+    return state

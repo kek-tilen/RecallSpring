@@ -1607,6 +1607,15 @@ class FactDecisionIn(BaseModel):
     decision: Literal["right", "wrong"]
 
 
+class ConnectorFactAnswerIn(BaseModel):
+    """A fact answered in the chat (2026-12-06): the learner's words as they wrote them, or ``shown`` when they asked
+    for the answer instead. Checked like a typed answer, without a model."""
+
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(default="", max_length=300)
+    shown: bool = False
+
+
 class FactsPaceIn(BaseModel):
     """New facts a day (1-200, or ``no_limit``); ``boost_per_day`` with ``boost_until`` only when the learner accepted
     more until an exam. Leaving both boost fields out keeps an accepted boost as it is."""

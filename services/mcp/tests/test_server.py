@@ -1204,3 +1204,31 @@ async def test_focus_timer_sends_the_action_and_course_only_with_start(api: Fake
     posts = [json.loads(r.content) for r in api.requests if r.method == "POST"]
     assert posts == [{"action": "start", "course_id": "c1"}, {"action": "pause"}]
     assert json.loads(text_of(status))["status"] == "idle"
+
+
+# ---------------------------------------------------------------- facts, reviews and warm-up in the chat (2026-12-06)
+
+
+async def test_facts_round_and_answers_go_to_their_routes(api: FakeApi) -> None:
+    api.route("GET", "/facts/round", 200, {"items": []})
+    api.route("POST", "/facts/f1/answers", 201, {"answer_id": "a1", "result": "close", "decided": False})
+    api.route("POST", "/facts/answers/a1/decision", 200, {"answer_id": "a1", "passed": True})
+    async with Client(mcp) as client:
+        await client.call_tool("get_facts", {"course_id": "c1", "round": True})
+        await client.call_tool("check_fact_answer", {"fact_id": "f1", "answer": "port 443"})
+        await client.call_tool("check_fact_answer", {"answer_id": "a1", "decision": "right"})
+        missing = await client.call_tool("check_fact_answer", {"answer_id": "a1"})
+    assert missing.is_error
+    assert api.requests[0].url.params["course_id"] == "c1"
+    posts = [json.loads(r.content) for r in api.requests if r.method == "POST"]
+    assert posts == [{"text": "port 443", "shown": False}, {"decision": "right"}]
+
+
+async def test_defer_review_and_warm_up(api: FakeApi) -> None:
+    api.route("POST", "/reviews/k1/defer", 200, {"concept_id": "k1", "deferred_days": 2})
+    api.route("GET", "/targets/t1/warm-up", 200, {"questions": []})
+    async with Client(mcp) as client:
+        await client.call_tool("defer_review", {"concept_id": "k1", "days": 2, "reason": "weekend"})
+        warm = await client.call_tool("get_warm_up", {"target_id": "t1"})
+    assert json.loads(api.requests[0].content) == {"days": 2, "reason": "weekend"}
+    assert json.loads(text_of(warm)) == {"questions": []}

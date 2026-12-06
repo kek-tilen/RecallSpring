@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import uuid
-from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Path, Query
 from fastapi.responses import JSONResponse
@@ -12,8 +11,7 @@ from .. import clock
 from ..db import get_db
 from ..deps import Ctx, WriteCtx, commit_with_response, current_ctx, replay_if_seen, write_ctx
 from ..errors import ApiError
-from ..learning.scheduler import local_day_start
-from ..models import Concept, Course, ReviewDeferral, ReviewRunItem, ReviewState, StudyTarget
+from ..models import Concept, Course, ReviewRunItem, ReviewState, StudyTarget
 from ..schemas import (
     DeferIn,
     ReviewItemOut,
@@ -24,10 +22,10 @@ from ..schemas import (
     WarmUpStartIn,
 )
 from ..services import grading, review_runs, warm_up
-from ..services.events import audit, learning_event
+from ..services.events import audit
 from ..services.ownership import owned
 from ..services.review_now import questions_for_review, waiting_answers
-from ..services.reviews import recompute, review_queue
+from ..services.reviews import defer, review_queue
 
 router = APIRouter(tags=["reviews"])
 
@@ -204,33 +202,6 @@ def defer_review(
     if replay := replay_if_seen(db, ctx, payload):
         return replay
     concept = owned(db, Concept, concept_id, ctx.user.id)
-    if db.get(ReviewState, (ctx.user.id, concept_id)) is None:
-        raise ApiError(409, "not_scheduled", "This concept has no scheduled review yet.")
     now = clock.now()
-    until = local_day_start(now, ZoneInfo(ctx.user.timezone), payload.days)
-    db.add(
-        ReviewDeferral(user_id=ctx.user.id, concept_id=concept_id, deferred_at=now, until=until, reason=payload.reason)
-    )
-    learning_event(
-        db,
-        user_id=ctx.user.id,
-        entity_type="concept",
-        entity_id=concept_id,
-        event_type="review.deferred",
-        payload={"days": payload.days, "until": until.isoformat()},
-        request_id=ctx.request_id,
-    )
-    audit(
-        db,
-        actor_id=ctx.user.id,
-        action="review.defer",
-        target_type="concept",
-        target_id=concept_id,
-        details={"days": payload.days},
-        request_id=ctx.request_id,
-    )
-    recompute(db, ctx.user, [concept_id], now)
-    db.flush()
-    state = db.get(ReviewState, (ctx.user.id, concept_id))
-    assert state is not None
+    state = defer(db, ctx.user, concept_id, payload.days, payload.reason, now, ctx.request_id)
     return commit_with_response(db, ctx, payload, 200, _item(state, concept, now).model_dump(mode="json"))

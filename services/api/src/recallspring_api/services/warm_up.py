@@ -307,3 +307,40 @@ def today_view(db: Session, user: User, target: StudyTarget, now: datetime, minu
         "run_id": None,
         "done": None,
     }
+
+
+def for_chat(db: Session, user: User, target: StudyTarget, now: datetime) -> dict[str, Any]:
+    """The warm-up for an assistant's chat (2026-12-06): the same short questions, read-only. When the learner already
+    started today's warm-up in the app, its questions and which are answered; otherwise the ones it would pick. The
+    assistant asks them one by one and saves each answer like any chat answer (it is graded as usual)."""
+    if not is_exam_day(user, target, now):
+        raise ApiError(409, "not_exam_day", "A warm-up is only offered on the day of the exam.")
+    run = _run_today(db, user, target, now)
+    if run is not None:
+        rows = db.execute(
+            select(ReviewRunItem, Concept, Question)
+            .join(Concept, Concept.id == ReviewRunItem.concept_id)
+            .join(Question, Question.id == ReviewRunItem.question_id)
+            .where(ReviewRunItem.run_id == run.id)
+            .order_by(ReviewRunItem.position)
+        ).all()
+        picked = [(c, q, i.attempt_id is not None) for i, c, q in rows]
+    else:
+        picked = [(c, q, False) for c, q in pick(db, user, target, now)]
+    return {
+        "target_id": str(target.id),
+        "in_the_app": None if run is None else {"run_id": str(run.id), "ended": run.ended_at is not None},
+        "questions": [
+            {
+                "concept_id": str(c.id),
+                "term": c.term,
+                "question_id": str(q.id),
+                "prompt": q.prompt,
+                "bloom_level": q.bloom_level,
+                "question_type": q.question_type,
+                "options": q.options,
+                "answered_in_the_app": answered,
+            }
+            for c, q, answered in picked
+        ],
+    }

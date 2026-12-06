@@ -55,6 +55,7 @@ from ..schemas import (
     ConnectorAttemptIn,
     ConnectorAudioChaptersIn,
     ConnectorConceptsIn,
+    ConnectorFactAnswerIn,
     ConnectorFactsIn,
     ConnectorFocusTimerIn,
     ConnectorPaceIn,
@@ -64,9 +65,11 @@ from ..schemas import (
     ConnectorSummaryIn,
     CourseIn,
     CourseOut,
+    DeferIn,
     DifficultyIn,
     ExplanationFeedbackIn,
     ExplanationVersionIn,
+    FactDecisionIn,
     FocusIn,
     InterestGoalIn,
     KnownConceptsIn,
@@ -112,10 +115,12 @@ from ..services import folders as folder_svc
 from ..services import interests as interest_svc
 from ..services import quizzes as quiz_svc
 from ..services import rationale as rationale_svc
+from ..services import reviews as review_svc
 from ..services import self_assessment as self_svc
 from ..services import sources as source_svc
 from ..services import targets as target_svc
 from ..services import transcription as transcription_svc
+from ..services import warm_up as warm_up_svc
 from ..services.courses import ensure_new_title
 from ..services.events import audit, learning_event
 from ..services.learning import effective_status, mark, require_studied, save_summary
@@ -1868,3 +1873,85 @@ def focus_timer_action(
         return replay
     body = focus_timer.act(db, ctx.user, payload.action, payload.course_id, clock.now(), ctx.request_id)
     return commit_with_response(db, ctx, payload, 200, body)
+
+
+# ---------------------------------------------------------------- facts, reviews and warm-up in the chat (2026-12-06)
+
+
+@router.get("/facts/round")
+def facts_round(
+    course_id: uuid.UUID = Query(), ctx: Ctx = Depends(connector_ctx), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """The facts to go through now, as in the app: due ones from memory, then today's new ones with their answer."""
+    course = owned(db, Course, course_id, ctx.user.id)
+    return facts_svc.round_for(db, ctx.user, course, clock.now())
+
+
+@router.post("/facts/{fact_id}/answers", status_code=201)
+def answer_fact(
+    fact_id: uuid.UUID,
+    payload: ConnectorFactAnswerIn,
+    ctx: WriteCtx = Depends(connector_write_ctx),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    """Save the learner's chat answer as they wrote it (mode ``chat``), then check it without a model. A close answer,
+    or one the learner asked to see, waits for the learner's own call (``/facts/answers/{id}/decision``)."""
+    key = {"fact": str(fact_id), **payload.model_dump()}
+    if replay := replay_if_seen(db, ctx, key):
+        return replay
+    fact = facts_svc.owned_fact(db, ctx.user.id, fact_id)
+    body = facts_svc.answer(
+        db,
+        ctx.user,
+        fact,
+        client_request_id=uuid.uuid4(),
+        mode="shown" if payload.shown else "chat",
+        text=payload.text,
+        seconds=None,
+        now=clock.now(),
+    )
+    return commit_with_response(db, ctx, key, 201, body)
+
+
+@router.post("/facts/answers/{answer_id}/decision")
+def decide_fact_answer(
+    answer_id: uuid.UUID,
+    payload: FactDecisionIn,
+    ctx: WriteCtx = Depends(connector_write_ctx),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    """The learner's own call on a close answer (count it as right or not) or a shown one (knew it or not)."""
+    key = {"decision": str(answer_id), **payload.model_dump()}
+    if replay := replay_if_seen(db, ctx, key):
+        return replay
+    body = facts_svc.decide(db, ctx.user, answer_id, payload.decision, clock.now())
+    return commit_with_response(db, ctx, key, 200, body)
+
+
+@router.post("/reviews/{concept_id}/defer")
+def defer_review(
+    concept_id: uuid.UUID, payload: DeferIn, ctx: WriteCtx = Depends(connector_write_ctx), db: Session = Depends(get_db)
+) -> JSONResponse:
+    """Put a review off on the learner's request ("not today"); audited, the concept becomes due again after it."""
+    key = {"defer": str(concept_id), **payload.model_dump()}
+    if replay := replay_if_seen(db, ctx, key):
+        return replay
+    concept = owned(db, Concept, concept_id, ctx.user.id)
+    now = clock.now()
+    state = review_svc.defer(db, ctx.user, concept.id, payload.days, payload.reason, now, ctx.request_id, "connector")
+    body = {
+        "concept_id": str(concept.id),
+        "term": concept.term,
+        "due_at": state.due_at.isoformat(),
+        "deferred_days": payload.days,
+    }
+    return commit_with_response(db, ctx, key, 200, body)
+
+
+@router.get("/targets/{target_id}/warm-up")
+def warm_up_questions(
+    target_id: uuid.UUID, ctx: Ctx = Depends(connector_ctx), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """The exam-day warm-up's short questions for the chat (only on the exam's day; 409 ``not_exam_day``)."""
+    target = owned(db, StudyTarget, target_id, ctx.user.id)
+    return warm_up_svc.for_chat(db, ctx.user, target, clock.now())

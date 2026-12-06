@@ -834,6 +834,23 @@ async def get_due_reviews(horizon_days: int = 0, course_id: str | None = None) -
     return as_json(await get_client().get("/reviews/due", horizon_days=horizon_days, course_id=course_id))
 
 
+@mcp.tool(annotations=APPEND)
+async def defer_review(concept_id: str, days: int, reason: str | None = None) -> str:
+    """Put a concept's review off for 1-30 days, only when the learner asks ("not today", "after the weekend").
+    Audited; the concept is due again after that. Not answering is not deferring: reviews left out stay due."""
+    payload = {"days": days, "reason": reason}
+    return as_json(await get_client().post(f"/reviews/{concept_id}/defer", payload))
+
+
+@mcp.tool(annotations=READ)
+async def get_warm_up(target_id: str) -> str:
+    """On the day of an exam only: up to five short questions on what weighs most on the exam's past papers and is
+    almost solid, as the app's exam-day warm-up asks them. Ask them one at a time, short and calm; save each answer
+    with submit_chat_answer (question_id) and grade it as usual. answered_in_the_app: already answered in RecallSpring
+    today, skip it. On another day RecallSpring answers not_exam_day."""
+    return as_json(await get_client().get(f"/targets/{target_id}/warm-up"))
+
+
 @mcp.tool(annotations=READ)
 async def get_attempt(attempt_id: str) -> list[str | Image]:
     """Everything needed to grade one attempt: the exact saved answer, the question with its private rubric,
@@ -997,12 +1014,38 @@ async def suggest_audio_chapters(source_id: str, chapters: list[AudioChapter], m
 
 
 @mcp.tool(annotations=READ)
-async def get_facts(course_id: str) -> str:
+async def get_facts(course_id: str, round: bool = False) -> str:
     """The course's facts and their state (new, learning, due, recalled; recalled = right on a later day than the day
     it was learnt), how many are due today, and whether the course's new facts a day (15 by default, the learner's own
     number, or no limit: per_day null) is enough before the next exam. The learner goes through facts in RecallSpring
-    (Review › Facts)."""
+    (Review › Facts), or with you in the chat: round=true gives the facts to go through now, as in the app (due ones
+    first, then today's new ones). Show a new fact with its answer first; ask the others from memory, without the
+    answer, and pass the learner's reply to check_fact_answer."""
+    if round:
+        return as_json(await get_client().get("/facts/round", course_id=course_id))
     return as_json(await get_client().get("/facts", course_id=course_id))
+
+
+@mcp.tool(annotations=APPEND)
+async def check_fact_answer(
+    fact_id: str | None = None,
+    answer: str = "",
+    shown: bool = False,
+    answer_id: str | None = None,
+    decision: Literal["right", "wrong"] | None = None,
+) -> str:
+    """Check a fact the learner answered in the chat, the same way the app does (no model): pass fact_id and their
+    answer exactly as they wrote it (at most 300 characters), or shown=true when they asked to see the answer instead.
+    RecallSpring saves it first, then checks it and schedules the fact. Tell the learner the result and the answer.
+    A "close" answer, and a shown one, wait for the learner's own call: ask them ("count it as right?" / "did you know
+    it?") and send only their answer as answer_id with decision right or wrong. Never decide for them."""
+    if answer_id is not None:
+        if decision is None:
+            raise ToolError("Give the learner's decision (right or wrong) with answer_id.")
+        return as_json(await get_client().post(f"/facts/answers/{answer_id}/decision", {"decision": decision}))
+    if fact_id is None:
+        raise ToolError("Give fact_id and the learner's answer, or answer_id and their decision.")
+    return as_json(await get_client().post(f"/facts/{fact_id}/answers", {"text": answer, "shown": shown}))
 
 
 @mcp.tool(annotations=APPEND)

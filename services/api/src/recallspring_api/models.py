@@ -1664,7 +1664,7 @@ class FactAnswer(Base):
 
     __table_args__ = (
         UniqueConstraint("user_id", "client_request_id", name="uq_fact_answers_user_client_request"),
-        CheckConstraint("mode IN ('typed','shown','anki')", name="mode"),
+        CheckConstraint("mode IN ('typed','shown','anki','chat')", name="mode"),
         CheckConstraint("result IS NULL OR result IN ('right','wrong','close')", name="result"),
         CheckConstraint("decision IS NULL OR decision IN ('right','wrong')", name="decision"),
         CheckConstraint("answer_seconds IS NULL OR answer_seconds BETWEEN 1 AND 3600", name="answer_seconds"),

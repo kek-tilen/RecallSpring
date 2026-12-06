@@ -507,7 +507,7 @@ def answer(
         fact_id=fact.id,
         client_request_id=client_request_id,
         mode=mode,
-        answer_text=text if mode == "typed" else "",
+        answer_text=text if mode in ("typed", "chat") else "",
         local_date=today,
         answer_seconds=seconds,
         check_version=policy.CHECK_VERSION,
@@ -517,7 +517,7 @@ def answer(
     db.flush()  # the answer as written is saved before it is checked
     if fact.introduced_on is None:
         fact.introduced_on = today
-    if mode == "typed":
+    if mode in ("typed", "chat"):  # a chat answer is checked as typed (migration 0063)
         ans.result = policy.check(text, [fact.answer, *fact.accepted])
         if ans.result in ("right", "wrong"):
             _decide(db, fact, ans, ans.result == "right", now)
