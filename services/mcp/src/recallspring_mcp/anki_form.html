@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RecallSpring: import an Anki deck</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #FFFFFF; --surface: #EDF7F4; --ink: #24332F; --muted: #52645C; --border: #CBDDD6;
+    --primary: #0F766E; --primary-hover: #115E59; --on-primary: #FFFFFF; --danger: #B42318; --focus: #0F766E;
+    --keep-bg: #E3F1EE; --keep-ink: #1F5A53; --danger-bg: #FDF0EE; --warn-bg: #FBF1E8; --warn-ink: #8A5527;
+    --radius-control: 10px;
+    font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #1E1F21; --surface: #26282A; --ink: #ECECEA; --muted: #A4A7A9; --border: #3A3C3E;
+    --primary: #4FC7B6; --primary-hover: #74D6C8; --on-primary: #062320; --danger: #F08A80; --focus: #74D6C8;
+    --keep-bg: #203430; --keep-ink: #9FDCD2; --danger-bg: #3A2422; --warn-bg: #3A2E22; --warn-ink: #E8B98A;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-size: 16px; line-height: 1.5; }
+  main { padding: 16px; max-width: 720px; }
+  .eyebrow { margin: 0 0 4px; color: var(--muted); font-size: 13px; }
+  .eyebrow::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+    background: var(--primary); margin-right: 7px; vertical-align: 1px; }
+  h1 { margin: 0 0 6px; font-size: 18px; }
+  ul { margin: 6px 0 8px; padding-left: 20px; font-size: 15px; }
+  li { margin: 2px 0; overflow-wrap: anywhere; }
+  .where { color: var(--muted); }
+  .note { font-size: 14px; color: var(--muted); margin: 8px 0 0; }
+  .note.keep { background: var(--keep-bg); color: var(--keep-ink); border-radius: 8px; padding: 7px 10px; }
+  .note.danger { background: var(--danger-bg); color: var(--danger); border-radius: 8px; padding: 7px 10px; }
+  .note.warn { background: var(--warn-bg); color: var(--warn-ink); border-radius: 8px; padding: 7px 10px; }
+  label { display: block; font-weight: 600; margin: 12px 0 6px; font-size: 15px; }
+  input { width: 100%; max-width: 420px; padding: 9px 12px; font: inherit; color: var(--ink);
+    background: color-mix(in srgb, var(--ink) 4%, var(--bg)); border: 1px solid #8A9490; border-radius: var(--radius-control); }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+  button { min-height: 44px; padding: 0 16px; font: inherit; border-radius: 999px; cursor: pointer;
+    border: 1px solid var(--border); background: var(--bg); color: var(--ink); }
+  button.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); font-weight: 600; }
+  button.primary:hover { background: var(--primary-hover); }
+  button.danger { background: var(--danger); border-color: var(--danger); color: #FFFFFF; font-weight: 600; }
+  :root[data-theme="dark"] button.danger { color: #2A0B08; }
+  button:disabled { opacity: .55; cursor: not-allowed; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  #status { min-height: 1.5em; margin: 12px 0 0; }
+  #status.error { color: var(--danger); }
+  .done { font-weight: 600; }
+  [hidden] { display: none !important; }
+  .counts { display: flex; gap: 10px; flex-wrap: wrap; margin: 8px 0; }
+  .counts div { background: var(--surface); border-radius: 10px; padding: 8px 12px; min-width: 110px; font-size: 14px; }
+  .counts b { display: block; font-size: 20px; }
+  .ex { font-size: 14px; margin: 2px 0; overflow-wrap: anywhere; }
+  .ex .a { color: var(--muted); }
+  .sub { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 12px; align-items: center; margin: 10px 0; }
+  .sub span { font-size: 15px; overflow-wrap: anywhere; }
+  select { padding: 8px 10px; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid #8A9490;
+    border-radius: var(--radius-control); max-width: 100%; }
+  label.chk { display: flex; gap: 8px; align-items: flex-start; font-weight: 400; margin: 8px 0; }
+  label.chk input { width: auto; margin-top: 4px; }
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">RecallSpring · Anki import</p>
+  <h1 id="title">Loading…</h1>
+  <div class="counts" id="counts"></div>
+  <div id="examples"></div>
+  <div class="sub" id="where"></div>
+  <p class="note" id="where-note" hidden>Each sub-deck goes to the course with the same name. Choose another or leave it out.</p>
+  <label class="chk" id="reverse-row" hidden><input type="checkbox" id="reverse" checked> <span id="reverse-text"></span></label>
+  <label class="chk" id="history-row" hidden><input type="checkbox" id="history" checked> Keep my Anki review history (schedules start from it)</label>
+  <label class="chk" id="update-row" hidden><input type="checkbox" id="update" checked> <span id="update-text"></span></label>
+  <div class="actions">
+    <button type="button" class="primary" id="import" disabled>Import</button>
+    <button type="button" id="discard" disabled>Not now</button>
+  </div>
+  <p id="status" role="status" aria-live="polite"></p>
+</main>
+<script>
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const ui = { title: $("title"), counts: $("counts"), examples: $("examples"), where: $("where"), whereNote: $("where-note"),
+               reverseRow: $("reverse-row"), reverse: $("reverse"), reverseText: $("reverse-text"), historyRow: $("history-row"),
+               history: $("history"), updateRow: $("update-row"), update: $("update"), updateText: $("update-text"),
+               go: $("import"), discard: $("discard"), status: $("status") };
+  const newId = () => (crypto.randomUUID && crypto.randomUUID()) ||
+    "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) =>
+      (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16));
+  const keys = { import: newId(), discard: newId() };
+  let deck = null, busy = false, finished = false, nextId = 1;
+  const selects = [];
+  const pending = new Map();
+  const send = (msg) => window.parent.postMessage(msg, "*");
+  const notify = (method, params) => send({ jsonrpc: "2.0", method, params: params || {} });
+  const request = (method, params) => new Promise((resolve, reject) => {
+    const id = nextId++;
+    pending.set(id, { resolve, reject });
+    send({ jsonrpc: "2.0", id, method, params: params || {} });
+  });
+  function setStatus(text, isError) { ui.status.textContent = text; ui.status.className = isError ? "error" : ""; }
+  function resultData(result) {
+    if (result && result.structuredContent) return result.structuredContent;
+    try { return JSON.parse(result.content[0].text); } catch (e) { return null; }
+  }
+  const HOST_VARS = { "--color-background-primary": "--bg", "--color-background-secondary": "--surface",
+    "--color-text-primary": "--ink", "--color-text-secondary": "--muted", "--color-border-primary": "--border",
+    "--font-sans": "--font-sans" };
+  function applyHostVars(vars) {
+    if (!vars || typeof vars !== "object") return;
+    for (const [from, to] of Object.entries(HOST_VARS)) {
+      const v = vars[from];
+      if (typeof v === "string" && v.length <= 200 && /^[#\w\s(),.%"'-]+$/.test(v)) document.documentElement.style.setProperty(to, v);
+    }
+  }
+  function applyContext(ctx) {
+    if (ctx && (ctx.theme === "dark" || ctx.theme === "light")) document.documentElement.dataset.theme = ctx.theme;
+    applyHostVars(ctx && ctx.styles && ctx.styles.variables);
+  }
+  // Everything is set with textContent: card text, deck and course names are never parsed as HTML.
+  function el(tag, text, cls) { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; return e; }
+  const num = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  function count(n, label, sub) {
+    const d = document.createElement("div");
+    d.appendChild(el("b", num(n)));
+    d.appendChild(document.createTextNode(label));
+    if (sub) { d.appendChild(document.createElement("br")); d.appendChild(el("span", sub, "where")); }
+    return d;
+  }
+  function courseSelect(label, chosen, leaveOut) {
+    const s = document.createElement("select");
+    s.setAttribute("aria-label", label);
+    s.appendChild(el("option", leaveOut ? "Leave out" : "Choose a course…")).value = "";
+    for (const c of deck.courses) { const o = el("option", c.title); o.value = c.id; s.appendChild(o); }
+    s.value = chosen || "";
+    s.addEventListener("change", update);
+    return s;
+  }
+  function render(v) {
+    deck = v;
+    const subdecks = v.subdecks || [];
+    ui.title.textContent = v.deck + (subdecks.length > 1 ? " · " + subdecks.length + " sub-decks" : " · " + num(v.notes) + " notes");
+    ui.counts.replaceChildren(count(v.facts, " facts"));
+    if (v.counts.long) ui.counts.appendChild(count(v.counts.long, " long answers", "one Markdown file"));
+    if (v.counts.skipped) {
+      const why = (v.skipped_reasons || []).slice(0, 2).map((r) => r.reason).join(", ");
+      ui.counts.appendChild(count(v.counts.skipped, " skipped", why));
+    }
+    ui.examples.replaceChildren();
+    const ex = [...(v.examples.short || []), ...(v.examples.cloze || [])].slice(0, 2);
+    for (const e of ex) { const p = el("p", e.prompt, "ex"); p.appendChild(el("span", "  →  " + e.answer, "a")); ui.examples.appendChild(p); }
+    ui.where.replaceChildren(); selects.length = 0;
+    if (subdecks.length > 1) {
+      for (const s of subdecks) {
+        const name = s.name.split("::").pop() + " (" + num(s.notes) + ")";
+        ui.where.appendChild(el("span", name));
+        const sel = courseSelect("Course for " + s.name, s.suggested_course_id, true);
+        sel.dataset.deck = s.name;
+        selects.push(sel); ui.where.appendChild(sel);
+      }
+      ui.whereNote.hidden = false;
+    } else {
+      ui.where.appendChild(el("span", "Into"));
+      const sel = courseSelect("Course", v.suggested_course_id, false);
+      selects.push(sel); ui.where.appendChild(sel);
+      ui.whereNote.hidden = true;
+    }
+    ui.reverseRow.hidden = !v.counts.reversed;
+    ui.reverseText.textContent = "Also ask the reversed cards the other way (" + num(v.counts.reversed) + ")";
+    ui.historyRow.hidden = !v.has_history;
+    ui.updateRow.hidden = !v.previous;
+    if (v.previous) {
+      ui.updateText.textContent = "Update the facts imported on " + v.previous.imported_on + " into " +
+        (v.previous.course_title || "a course") + " instead (their schedules stay)";
+    }
+    setStatus("");
+    update();
+  }
+  function choice() {
+    if (deck.previous && ui.update.checked) return { update: true };
+    if (selects.length > 1) {
+      const decks = {}, leave = [];
+      for (const s of selects) { if (s.value) decks[s.dataset.deck] = s.value; else leave.push(s.dataset.deck); }
+      return { decks, leave_out: leave };
+    }
+    return { course_id: selects[0] ? selects[0].value : "" };
+  }
+  function factsChosen() {
+    if (selects.length <= 1) return deck.facts;
+    const left = new Set(selects.filter((s) => !s.value).map((s) => s.dataset.deck));
+    const share = deck.subdecks.filter((s) => !left.has(s.name)).reduce((a, s) => a + s.notes, 0) / Math.max(1, deck.notes);
+    return Math.round(deck.facts * share);
+  }
+  function update() {
+    if (!deck) return;
+    const c = choice();
+    const ready = c.update || (c.decks ? Object.keys(c.decks).length > 0 : !!c.course_id);
+    ui.go.textContent = c.update ? "Update the facts" : (selects.length > 1 && c.leave_out.length ? "Import about " : "Import ") + num(factsChosen()) + " facts";
+    ui.go.disabled = busy || finished || !ready;
+    ui.discard.disabled = busy || finished;
+    for (const s of selects) s.disabled = busy || finished || !!c.update;
+  }
+  async function call(tool, args) {
+    const res = await request("tools/call", { name: tool, arguments: args });
+    const data = resultData(res);
+    if (res.isError || !data) throw new Error((res.content && res.content[0] && res.content[0].text) || "Not done.");
+    return data;
+  }
+  async function doImport() {
+    if (!deck || busy || finished) return;
+    busy = true; update(); setStatus("Importing…");
+    try {
+      const c = choice();
+      const out = await call("import_anki_deck", { import_id: deck.id, client_request_id: keys.import,
+        reverse: !ui.reverseRow.hidden && ui.reverse.checked, history: !ui.historyRow.hidden && ui.history.checked, ...c });
+      busy = false; finished = true; update();
+      const where = (out.courses || []).map((x) => x.title).join(", ");
+      const text = out.update
+        ? "Updated " + out.updated + " facts, " + out.created + " new."
+        : "Imported " + out.created + " facts into " + where + (out.sources && out.sources.length ? ", long answers as a Markdown file" : "") + ".";
+      setStatus(text);
+      request("ui/message", { role: "user", content: { type: "text", text: "I imported my Anki deck " + deck.deck + " in RecallSpring. " + text } }).catch(() => {});
+    } catch (err) {
+      busy = false; update();
+      setStatus("Not imported: " + (err && err.message ? err.message : "unknown error"), true);
+    }
+  }
+  async function doDiscard() {
+    if (!deck || busy || finished) return;
+    busy = true; update();
+    try {
+      await call("discard_anki_deck", { import_id: deck.id, client_request_id: keys.discard });
+      busy = false; finished = true; update();
+      setStatus("Not imported. The deck was removed from RecallSpring.");
+      request("ui/message", { role: "user", content: { type: "text", text: "I chose not to import the Anki deck " + deck.deck + "." } }).catch(() => {});
+    } catch (err) {
+      busy = false; update();
+      setStatus("Not done: " + (err && err.message ? err.message : "unknown error"), true);
+    }
+  }
+  window.addEventListener("message", (event) => {
+    if (event.source !== window.parent) return;
+    const msg = event.data;
+    if (!msg || msg.jsonrpc !== "2.0") return;
+    if (msg.id !== undefined && !msg.method) {
+      const entry = pending.get(msg.id);
+      if (!entry) return;
+      pending.delete(msg.id);
+      if (msg.error) entry.reject(new Error(msg.error.message || "Request failed")); else entry.resolve(msg.result);
+      return;
+    }
+    if (msg.method === "ui/notifications/tool-result") {
+      const data = resultData(msg.params);
+      if (data && data.id && data.counts && Array.isArray(data.courses) && !deck) render(data);
+    } else if (msg.method === "ui/notifications/host-context-changed") applyContext(msg.params);
+    else if (msg.method === "ui/resource-teardown" && msg.id !== undefined) send({ jsonrpc: "2.0", id: msg.id, result: {} });
+  });
+  ui.update.addEventListener("change", update);
+  ui.go.addEventListener("click", doImport);
+  ui.discard.addEventListener("click", doDiscard);
+  if (window.ResizeObserver) {
+    new ResizeObserver(() => notify("ui/notifications/size-changed",
+      { width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight })).observe(document.body);
+  }
+  request("ui/initialize", { protocolVersion: "2026-01-26",
+    appInfo: { name: "recallspring-anki", version: "1" }, appCapabilities: {} })
+    .then((res) => { applyContext(res && res.hostContext); notify("ui/notifications/initialized"); })
+    .catch(() => setStatus("This chat could not open the form. Import the deck in RecallSpring (Move in › Anki) instead.", true));
+})();
+</script>
+</body>
+</html>

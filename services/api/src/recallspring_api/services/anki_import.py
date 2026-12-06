@@ -336,6 +336,7 @@ def run(
     history: bool,
     update: bool,
     request_id: str | None,
+    leave_out: list[str] | None = None,
 ) -> dict[str, Any]:
     plan = _read_plan(user.id, import_id)
     now = clock.now()
@@ -349,6 +350,7 @@ def run(
     # where each note goes
     subdecks = {s["name"] for s in _subdecks(notes, plan["deck"])}
     split = bool(decks) and len(subdecks) > 1
+    left = set(leave_out or []) & subdecks if split else set()  # sub-decks the learner left out (2026-12-06)
     targets: dict[str, Course] = {}
 
     def course_of(cid: uuid.UUID) -> Course:
@@ -371,7 +373,7 @@ def run(
         def where(note: dict[str, Any]) -> Course:
             return course_of(uuid.UUID(deck_course.get(note["deck"], main)))
     elif split:
-        missing = sorted(subdecks - set(decks or {}))
+        missing = sorted(subdecks - set(decks or {}) - left)
         if missing:
             raise ApiError(422, "deck_without_course", f"Choose a course or interest for {missing[0]}.")
 
@@ -441,6 +443,8 @@ def run(
     for note in notes:
         if note["kind"] == "skip":
             continue
+        if left and (note["deck"] or plan["deck"]) in left:
+            continue
         course = where(note)
         if note["kind"] == "long":
             if not update:
@@ -489,6 +493,7 @@ def run(
         "with_history": replayed,
         "sources": sources,
         "skipped": sum(1 for n in notes if n["kind"] == "skip"),
+        "left_out": sorted(left),
         "courses": [{"id": str(c.id), "title": c.title, "kind": c.kind} for c in targets.values()],
         "update": update,
     }

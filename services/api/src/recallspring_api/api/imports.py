@@ -29,7 +29,7 @@ router = APIRouter(tags=["imports"])
 MULTIPART_OVERHEAD = 64 * 1024
 
 
-def _check_upload(request: Request, staging_factor: int) -> int:
+def check_upload(request: Request, staging_factor: int) -> int:
     """Refuse an upload that is too large, or that would leave the disk too full once staged."""
     settings = get_settings()
     declared = int(request.headers.get("content-length") or 0)
@@ -61,7 +61,7 @@ def stage_chatgpt_export(
 ) -> JSONResponse:
     """Upload a ChatGPT data export (ZIP). It is kept privately for a few days while the learner picks what to
     keep; nothing is added to the library yet."""
-    declared = _check_upload(request, staging_factor=3)
+    declared = check_upload(request, staging_factor=3)
     fingerprint = {"filename": file.filename, "declared": declared}
     if replay := replay_if_seen(db, ctx, fingerprint):
         return replay
@@ -136,7 +136,7 @@ def stage_anki_deck(
 ) -> JSONResponse:
     """Read an Anki deck (.apkg, .colpkg or Anki's text export) and say what it would make; nothing is added yet.
     The file itself is not kept, only the text of its cards until the learner imports or discards it (F1)."""
-    declared = _check_upload(request, staging_factor=3)
+    declared = check_upload(request, staging_factor=3)
     fingerprint = {"anki": file.filename, "declared": declared}
     if replay := replay_if_seen(db, ctx, fingerprint):
         return replay
@@ -173,6 +173,7 @@ def import_anki_deck(
         history=payload.history,
         update=payload.update,
         request_id=ctx.request_id,
+        leave_out=payload.leave_out,
     )
     response = commit_with_response(db, ctx, fingerprint, 200, result)
     anki_import.finish(ctx.user, import_id)
@@ -215,7 +216,7 @@ def zip_into_course(
     db: Session,
 ) -> JSONResponse:
     """The ZIP import behind the web upload and the connector's import_folder (2026-12-06)."""
-    _check_upload(request, staging_factor=2)
+    check_upload(request, staging_factor=2)
     owned(db, Course, course_id, ctx.user.id)
     try:
         tmp, sha256, _size = spool(file.file, get_settings().max_import_bytes)

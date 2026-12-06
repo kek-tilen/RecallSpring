@@ -327,6 +327,9 @@ async def test_every_ui_tool_is_registered_with_its_resource() -> None:
         "confirm_change",
         "decline_change",
         "undo_change",
+        "preview_anki_import",
+        "import_anki_deck",
+        "discard_anki_deck",
     }
     assert {u["resourceUri"] for u in ui.values()} <= resources
     assert {n for n, u in ui.items() if u.get("visibility") == ["app"]} == {
@@ -338,6 +341,8 @@ async def test_every_ui_tool_is_registered_with_its_resource() -> None:
         "confirm_change",
         "decline_change",
         "undo_change",
+        "import_anki_deck",
+        "discard_anki_deck",
     }
 
 
@@ -1322,4 +1327,90 @@ async def test_the_form_buttons_send_the_typed_name_and_their_own_key(api: FakeA
         undone = await client.call_tool("undo_change", {"proposal_id": "p1", "client_request_id": "r2"})
     assert done.structured_content["state"] == "done" and undone.structured_content["state"] == "undone"
     assert json.loads(api.requests[0].content) == {"confirm_title": "Physics"}
+    assert [r.headers.get("Idempotency-Key") for r in api.requests] == ["r1", "r2"]
+
+
+# ---------------------------------------------------------------- an Anki deck through the chat (2026-12-06)
+
+DECK = {
+    "id": "i1",
+    "deck": "Networks",
+    "notes": 412,
+    "facts": 388,
+    "counts": {"short": 380, "cloze_notes": 4, "cloze": 8, "long": 19, "skipped": 5, "reversed": 61},
+    "subdecks": [],
+    "courses": [{"id": "k1", "title": "Computer Networks"}],
+}
+
+
+async def test_the_anki_form_is_self_contained_and_text_only() -> None:
+    async with Client(mcp) as client:
+        html = (await client.read_resource("ui://recallspring/anki")).contents[0].text
+    assert "<script src" not in html and "https://" not in html and "http://" not in html
+    assert "innerHTML" not in html and "eval(" not in html
+    assert '"import_anki_deck"' in html and '"discard_anki_deck"' in html and "Leave out" in html
+
+
+async def test_an_anki_deck_is_only_staged_and_shown_on_the_form(
+    api: FakeApi, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "Networks.apkg").write_bytes(b"PK deck")
+    (tmp_path / "notes.md").write_text("x", encoding="utf-8")
+    monkeypatch.setenv("RS_IMPORT_ROOTS", str(tmp_path))
+    api.route("POST", "/imports/anki", 201, DECK)
+    async with Client(mcp, extensions=APPS) as client:
+        shown = await client.call_tool("preview_anki_import", {"path": str(tmp_path / "Networks.apkg")})
+        wrong = await client.call_tool("preview_anki_import", {"path": str(tmp_path / "notes.md")})
+    assert [(r.method, r.url.path) for r in api.requests] == [("POST", "/api/v1/connector/imports/anki")]
+    assert b'filename="Networks.apkg"' in api.requests[0].content
+    assert "Nothing is added" in text_of(shown) and shown.structured_content["link"].endswith("anki=i1")
+    assert wrong.is_error and "Anki deck" in text_of(wrong)
+
+
+async def test_without_forms_or_on_the_server_the_learner_imports_in_the_app(
+    api: FakeApi, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "Networks.apkg").write_bytes(b"PK deck")
+    monkeypatch.setenv("RS_IMPORT_ROOTS", str(tmp_path))
+    api.route("POST", "/imports/anki", 201, DECK)
+    async with Client(mcp) as client:
+        staged = await client.call_tool("preview_anki_import", {"path": str(tmp_path / "Networks.apkg")})
+        refused = await client.call_tool(
+            "import_anki_deck", {"import_id": "i1", "client_request_id": "r1", "course_id": "k1"}
+        )
+    assert "Move in" in text_of(staged) and "/library/import?anki=i1" in text_of(staged)
+    assert refused.is_error and "Only the learner" in text_of(refused)
+    reset = server.request_client.set(server.get_client())
+    monkeypatch.setattr(server, "_remote", True)
+    try:
+        async with Client(mcp, extensions=APPS) as client:
+            remote = await client.call_tool("preview_anki_import", {"path": str(tmp_path / "Networks.apkg")})
+    finally:
+        server.request_client.reset(reset)
+    assert remote.is_error and "/library/import?anki=1" in text_of(remote)
+    assert len(api.requests) == 1  # only the first staging
+
+
+async def test_the_form_imports_what_the_learner_chose(api: FakeApi) -> None:
+    api.route("POST", "/imports/anki/i1/import", 200, {"created": 300, "courses": [{"title": "A"}]})
+    api.route("POST", "/imports/anki/i1/discard", 200, {"discarded": True})
+    async with Client(mcp, extensions=APPS) as client:
+        await client.call_tool(
+            "import_anki_deck",
+            {
+                "import_id": "i1",
+                "client_request_id": "r1",
+                "decks": {"Med::Anatomy": "k1"},
+                "leave_out": ["Med::Old stuff"],
+                "reverse": True,
+            },
+        )
+        await client.call_tool("discard_anki_deck", {"import_id": "i1", "client_request_id": "r2"})
+    assert json.loads(api.requests[0].content) == {
+        "reverse": True,
+        "history": False,
+        "update": False,
+        "decks": {"Med::Anatomy": "k1"},
+        "leave_out": ["Med::Old stuff"],
+    }
     assert [r.headers.get("Idempotency-Key") for r in api.requests] == ["r1", "r2"]

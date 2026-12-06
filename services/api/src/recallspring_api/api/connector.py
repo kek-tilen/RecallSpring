@@ -47,6 +47,7 @@ from ..models import (
     User,
 )
 from ..schemas import (
+    AnkiImportIn,
     AssessmentBatchIn,
     AvailabilityIn,
     ChatNoteIn,
@@ -100,6 +101,7 @@ from ..schemas import (
     WebSourceIn,
 )
 from ..services import (
+    anki_import,
     assistants,
     bloom,
     cheat_sheets,
@@ -148,7 +150,7 @@ from ..services.targets import (
 )
 from ..services.targets import confirm_profile as confirm_exam_profile
 from .attempts import save_attempt
-from .imports import zip_into_course
+from .imports import check_upload, zip_into_course
 from .questions import _add_question, _course_concepts, question_view
 from .reviews import _item as review_item
 from .settings import apply_study_settings
@@ -2207,3 +2209,74 @@ def undo_proposal(
     p = proposal_svc.owned_proposal(db, ctx.user, proposal_id, lock=True)
     proposal_svc.undo(db, ctx.user, p, clock.now(), ctx.request_id)
     return commit_with_response(db, ctx, key, 200, _proposal_view(db, p))
+
+
+# ---------------------------------------------------------------- Anki deck through the chat (2026-12-06)
+# The assistant only stages the deck (nothing is added); the learner picks the course(s) and options on the form.
+
+
+def _anki_view(db: Session, ctx: Ctx, view: dict[str, Any]) -> dict[str, Any]:
+    courses = db.scalars(
+        select(Course).where(Course.user_id == ctx.user.id, Course.deleted_at.is_(None)).order_by(Course.title)
+    )
+    return {**view, "courses": [{"id": str(c.id), "title": c.title} for c in courses]}
+
+
+@router.post("/imports/anki", status_code=201)
+def stage_anki_deck(
+    request: Request,
+    file: UploadFile = File(...),
+    ctx: WriteCtx = Depends(connector_write_ctx),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    """A deck the learner asked to bring in (same checks as the web's Move in › Anki). Nothing is added yet."""
+    declared = check_upload(request, staging_factor=3)
+    fingerprint = {"anki": file.filename, "declared": declared}
+    if replay := replay_if_seen(db, ctx, fingerprint):
+        return replay
+    view = anki_import.stage(db, ctx.user, file.file, file.filename or "deck.apkg", ctx.request_id)
+    return commit_with_response(db, ctx, fingerprint, 201, _anki_view(db, ctx, view))
+
+
+@router.get("/imports/anki/{import_id}")
+def get_anki_deck(import_id: uuid.UUID, ctx: Ctx = Depends(connector_ctx), db: Session = Depends(get_db)) -> Any:
+    return _anki_view(db, ctx, anki_import.get_view(db, ctx.user, import_id))
+
+
+@router.post("/imports/anki/{import_id}/import")
+def import_anki_deck(
+    import_id: uuid.UUID,
+    payload: AnkiImportIn,
+    ctx: WriteCtx = Depends(connector_write_ctx),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    """The learner's click on the Anki form: the same import as the web's."""
+    fingerprint = {"anki_import": str(import_id), **payload.model_dump(mode="json")}
+    if replay := replay_if_seen(db, ctx, fingerprint):
+        return replay
+    result = anki_import.run(
+        db,
+        ctx.user,
+        import_id,
+        course_id=payload.course_id,
+        decks=payload.decks,
+        reverse=payload.reverse,
+        history=payload.history,
+        update=payload.update,
+        request_id=ctx.request_id,
+        leave_out=payload.leave_out,
+    )
+    response = commit_with_response(db, ctx, fingerprint, 200, result)
+    anki_import.finish(ctx.user, import_id)
+    return response
+
+
+@router.post("/imports/anki/{import_id}/discard")
+def discard_anki_deck(
+    import_id: uuid.UUID, ctx: WriteCtx = Depends(connector_write_ctx), db: Session = Depends(get_db)
+) -> JSONResponse:
+    fingerprint = {"anki_discard": str(import_id)}
+    if replay := replay_if_seen(db, ctx, fingerprint):
+        return replay
+    anki_import.discard(db, ctx.user, import_id, ctx.request_id)
+    return commit_with_response(db, ctx, fingerprint, 200, {"discarded": True})

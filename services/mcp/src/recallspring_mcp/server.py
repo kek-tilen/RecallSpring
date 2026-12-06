@@ -721,6 +721,99 @@ apps.add_html_resource(
 )
 
 
+# ---------------------------------------------------------------- an Anki deck through the chat (2026-12-06)
+
+ANKI_URI = "ui://recallspring/anki"
+ANKI_EXTENSIONS = {".apkg", ".colpkg", ".txt", ".csv", ".tsv"}
+
+
+def _anki_file(path: str) -> Path:
+    try:
+        resolved = Path(path).expanduser().resolve(strict=True)
+    except OSError as exc:
+        raise ToolError(f"File not found: {path}") from exc
+    roots = [r.resolve() for r in import_roots() if r.exists()]
+    if not any(resolved.is_relative_to(root) for root in roots):
+        raise ToolError("Only files inside these folders can be imported: " + ", ".join(str(r) for r in roots))
+    if not resolved.is_file() or resolved.suffix.lower() not in ANKI_EXTENSIONS:
+        raise ToolError("Choose an Anki deck: an .apkg or .colpkg file, or Anki's text export (.txt).")
+    if resolved.stat().st_size > MAX_IMPORT_BYTES:
+        raise ToolError("The deck is larger than 100 MB.")
+    return resolved
+
+
+@apps.tool(resource_uri=ANKI_URI, annotations=APPEND, title="Read an Anki deck for the learner to import")
+async def preview_anki_import(path: str, ctx: Context | None = None) -> CallToolResult:
+    """Read an Anki deck (.apkg, .colpkg or Anki's text export) from this computer and show what it would make:
+    facts, long answers (one Markdown file), skipped cards, examples. Nothing is added: the learner picks the course
+    (or one per sub-deck), whether reversed cards are asked the other way and whether their Anki history is kept, on
+    the form. Allowed: files in the learner's Documents, Downloads or Desktop folders. Only when the learner asks."""
+    if _remote:
+        link = web_link("/library/import", anki="1")
+        raise ToolError(
+            "This connector runs on the RecallSpring server and cannot read files on the learner's computer. Ask the "
+            f"learner to choose the deck in RecallSpring instead: {link}"
+        )
+    file = _anki_file(path)
+    data = await asyncio.to_thread(file.read_bytes)
+    # A new staging each time: a deck staged before may have been imported or discarded since.
+    view = await get_client().post_file("/imports/anki", {}, (file.name, data), idempotency_key=str(uuid.uuid4()))
+    link = web_link("/library/import", anki=view["id"])
+    out = {**view, "link": link}
+    counts = view["counts"]
+    summary = f"{view['deck']}: {view['facts']} facts, {counts['long']} long answers, {counts['skipped']} skipped"
+    if not shows_forms(ctx):
+        text = (
+            f"Read {summary}. Nothing is added yet. This app cannot show RecallSpring's import form, so the learner "
+            f"chooses the course and options in RecallSpring (Move in › Anki): {link}\nTell them so."
+        )
+        return CallToolResult(content=[TextContent(type="text", text=text)], structured_content=out)
+    text = (
+        f"Showing the Anki import form: {summary}. Nothing is added until the learner chooses where it goes and "
+        "clicks Import; wait for them. Their next message says what was imported." + if_not_shown(link) + form_last(ctx)
+    )
+    return CallToolResult(content=[TextContent(type="text", text=text)], structured_content=out)
+
+
+@apps.tool(resource_uri=ANKI_URI, visibility=["app"], annotations=APPEND, title="Import the Anki deck")
+async def import_anki_deck(
+    import_id: str,
+    client_request_id: str,
+    course_id: str | None = None,
+    decks: dict[str, str] | None = None,
+    leave_out: list[str] | None = None,
+    reverse: bool = False,
+    history: bool = False,
+    update: bool = False,
+    ctx: Context | None = None,
+) -> CallToolResult:
+    """Called only by the Anki form when the learner clicks Import."""
+    payload: dict[str, Any] = {"reverse": reverse, "history": history, "update": update}
+    if course_id:
+        payload["course_id"] = course_id
+    if decks:
+        payload["decks"] = decks
+    if leave_out:
+        payload["leave_out"] = leave_out
+    return await _form_call(f"/imports/anki/{import_id}/import", payload, client_request_id, ctx)
+
+
+@apps.tool(resource_uri=ANKI_URI, visibility=["app"], annotations=APPEND, title="Not now")
+async def discard_anki_deck(import_id: str, client_request_id: str, ctx: Context | None = None) -> CallToolResult:
+    """Called only by the Anki form: the learner chose Not now; the staged deck is removed."""
+    return await _form_call(f"/imports/anki/{import_id}/discard", None, client_request_id, ctx)
+
+
+apps.add_html_resource(
+    ANKI_URI,
+    form_html("anki_form.html"),
+    name="anki",
+    title="RecallSpring: import an Anki deck",
+    description="Choose where the cards of an Anki deck go, and import them.",
+    prefers_border=True,
+)
+
+
 apps.add_html_resource(
     SUMMARY_URI,
     form_html("summary_form.html"),

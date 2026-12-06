@@ -1638,6 +1638,10 @@ class AnkiImportIn(BaseModel):
     reverse: bool = False
     history: bool = False
     update: bool = False
+    # Sub-decks not to import (2026-12-06), with ``decks`` for the others.
+    leave_out: list[Annotated[str, StringConstraints(min_length=1, max_length=300)]] = Field(
+        default_factory=list, max_length=200
+    )
 
 
 # ---------------------------------------------------------------- assistant: course, study, files (2026-12-06)
