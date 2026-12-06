@@ -88,6 +88,7 @@ function setup(first: ReturnType<typeof status>, routes: Record<string, (body: u
     calls.push({ method, url, body });
     for (const [path, fn] of Object.entries(routes)) if (url.includes(path)) return json(fn(body));
     if (url.includes("/deleted")) return json({ restorable_days: 30, items: [] });
+    if (url.includes("/auth/session")) return json({ user: { id: "u1", username: "owner", timezone: "Europe/Ljubljana", assistant: null, operator: true }, expires_at: "2027-01-01T00:00:00Z" }); // the operator sees backups (ADR-016)
     if (url.includes("/settings/backup")) return json(first);
     return new Response(JSON.stringify({ code: "not_found", message: "Not found." }), { status: 404, headers: { "Content-Type": "application/json" } });
   });
@@ -271,6 +272,7 @@ describe("Cloud copy", () => {
       }
       if (url.includes("/cloud/dropbox/finish")) return json({ code: "cloud_expired", message: "This sign-in expired. Start again." }, 409);
       if (url.includes("/deleted")) return json({ restorable_days: 30, items: [] });
+      if (url.includes("/auth/session")) return json({ user: { id: "u1", username: "owner", timezone: "Europe/Ljubljana", assistant: null, operator: true }, expires_at: "2027-01-01T00:00:00Z" }); // the operator sees backups (ADR-016)
       if (url.includes("/settings/backup") && (init?.method ?? "GET") === "GET") return json(status(off));
       return json({ code: "not_found", message: "Not found." }, 404);
     });

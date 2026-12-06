@@ -48,6 +48,8 @@ ufw status verbose
 
 **Request bodies and sign-in (2026-12-06):** before a route reads a body, the API checks its size and who sends it (`body_limit.py`). File uploads may be up to the file limit, imports and ZIPs up to `RS_MAX_IMPORT_BYTES`, every other body up to `RS_MAX_JSON_BODY_BYTES` (16 MiB); larger is `413 body_too_large`, also when a body turns out longer than it said. A body over `RS_ANONYMOUS_BODY_BYTES` (64 KiB), or of unknown length, needs a valid session, connector token or transcriber token first (`401 not_authenticated`), so an anonymous request cannot fill the temp space. Uploads spool to `storage_dir/tmp`, not `/tmp`. Password hashing (Argon2id, 64 MiB each) runs at most two at a time; a sign-in that cannot get a turn within 10 seconds gets `429 sign_in_busy`. The failed-sign-in limiter forgets a key once it has no recent failures. The reverse proxy should still cap bodies (`client_max_body_size`).
 
+**Operator and suspended accounts (2026-12-06, ADR-016 §1):** `users.role` is `operator` or `learner` (migration 0065). What belongs to the whole server is the operator's only (`403 operator_only` for everyone else): backup status, settings and *Back up now*, the backups' cloud copy, the synced folder, transcriber nodes. Backup warnings show in the operator's Today only; learners see in Settings that the operator backs up the server and use Export for a copy of their own. The oldest account became the operator in the migration, and a new server's first account becomes one, so an install with one owner works as before; `recallspring create-owner` makes an operator. A suspended account (`users.suspended_at`) cannot sign in by any method (password, passkey) and its sessions and connector tokens are refused (`403 account_suspended`); the password is checked first, so a stranger does not learn that an account is suspended. `RS_DEPLOYMENT=cloud` turns on the stricter rules for a server of unrelated learners; so far: no synced folder (it would put every learner's material, readable, in the operator's own account).
+
 **Untrusted files, model addresses, passkeys, deleted recordings (2026-12-06):**
 - **Anki decks and ChatGPT exports** are read in a separate `python -I` process (`ingest/isolated.py`), like PDFs: a timeout (`RS_IMPORT_TIMEOUT_SECONDS`, 300 s), a 2 GiB address-space limit where the OS allows it, and unpacked decks under `storage_dir/tmp`. A file that breaks the reader fails its own import (`import_timeout`, `import_unreadable`), not the API. The deck reader reads only real tables (a view named like an Anki table is ignored) and refuses more than 200 000 cards, 2 000 000 reviews or a plan over 64 MB (`deck_too_large`). The preview still comes back in the same request.
 - **A learner's own model address** (OpenAI-compatible): the reply is read in pieces and refused above 1 MB, and the whole call ends after `RS_GRADING_TIMEOUT_SECONDS`, not only each read. The address is refused unless every address its name resolves to is on the internet: names are resolved (so `localhost.`, Docker service names, intranet names, `127.1` and `2130706433` are refused), and the check runs again before every call, since a name can change. `RS_GRADING_ALLOW_PRIVATE_URLS=true` still allows a model on the own network. For Cloud a list of allowed providers is planned.
@@ -127,7 +129,7 @@ hashes; no OAuth credential, `.env` file or password is copied. The page-render 
 - **When (2026-11-27):** on a schedule: every `RS_BACKUP_EVERY_DAYS` (1) days at `RS_BACKUP_TIME` (03:00) in the
   first account's time zone (UTC before there is one). Settings → Data & backups → *How often* chooses daily, every
   3 days, weekly, every 2 weeks, monthly (on that day of the month; the last day of a shorter month) or every 1-90
-  days, and the time; kept in `RS_BACKUP_SETTINGS_FILE` like the folder, first account only, locked by
+  days, and the time; kept in `RS_BACKUP_SETTINGS_FILE` like the folder, the operator only, locked by
   `RS_BACKUP_SETTINGS_FROM_WEB=false`, audited as `backup.schedule_changed`. Every N days counts from the day of
   the last good backup. The worker checks every 10 minutes, so a backup missed while RecallSpring was off runs as
   soon as it runs again; after a failure it waits an hour. *Back up now* in Settings → Backups and
@@ -146,7 +148,7 @@ hashes; no OAuth credential, `.env` file or password is copied. The page-render 
   Google Drive, iCloud Drive; a hint only). The choice is kept in `RS_BACKUP_SETTINGS_FILE` (default
   `local-data/backup-settings.json`, not learner data) and replaces `RS_BACKUP_DIR`; *Use the server's folder* goes
   back. Backups already made stay in the old folder (restore from there with `backup-restore --from <old folder>`). Only the
-  first account may change it, because a backup holds the whole installation; `RS_BACKUP_SETTINGS_FROM_WEB=false`
+  operator may change it, because a backup holds the whole installation; `RS_BACKUP_SETTINGS_FROM_WEB=false`
   keeps the folder to the server settings (a hosted operator). Refused while a backup runs (same advisory lock);
   audited as `backup.folder_changed` with the old and new folder.
 - **Where:** the folder chosen in Settings, else `RS_BACKUP_DIR`, default `local-data/backups` (gitignored), next to
@@ -273,7 +275,7 @@ stays the main copy.
   says the learner can remove RecallSpring in their Microsoft account); the files stay unless the learner chooses to
   delete them too (asked once more; Dropbox and OneDrive keep deleted files in their own bin for a while).
 - **Audited:** `backup.cloud_connected`, `backup.cloud_disconnected` (files kept or deleted), `backup.cloud_failed`
-  (once per run of failures), `backup.cloud_files_deleted`. Only the first account may connect or disconnect.
+  (once per run of failures), `backup.cloud_files_deleted`. Only the operator may connect or disconnect.
 - **Not yet:** a restore command that downloads by itself; telling whether a sync app has finished uploading.
 
 ### Export (`services/exports.py`, 2026-11-27)
@@ -310,11 +312,11 @@ RecallSpring keeps working from its own copy.
   their own account (docs/cloud-copy-onedrive.md). Names OneDrive refuses (`" * : < > ? / \ |`, a trailing dot or
   space, `CON`, `desktop.ini` and the like) are made safe with `_`; a clash regardless of case gets " 1"; uploads
   are 10 MiB pieces.
-  A synced folder (docs/cloud-copy-synced-folder.md): the first account chooses one folder on the server
+  A synced folder (docs/cloud-copy-synced-folder.md): the operator chooses one folder on the server
   (`drive_folder` in the backup settings file, or `RS_DRIVE_FOLDER_DIR`); each learner who uses it gets
   `<folder>/<sign-in name>/<course>/…`, numbered when another learner's subfolder has the same name regardless of
   case, so two learners never share one. A learner cannot type a path (it would write anywhere on the server's
-  disk), and only the first account sees the server's own path. The folder syncs to the account of whoever runs
+  disk), and only the operator sees the server's own path. The folder syncs to the account of whoever runs
   RecallSpring, and Settings tells both sides so. Items are referred to by their path inside the folder; a renamed
   course or folder renames it there and updates the references under it. *Stop offering the synced folder* leaves
   learners' files in place; their copying stops with a plain message (Today at once). Audited as

@@ -77,6 +77,7 @@ function setup(list: unknown) {
     calls.push({ method, url });
     if (url.endsWith("/restore")) return json({});
     if (url.includes("/deleted")) return json(list);
+    if (url.includes("/auth/session")) return json({ user: { id: "u1", username: "owner", timezone: "Europe/Ljubljana", assistant: null, operator: true }, expires_at: "2027-01-01T00:00:00Z" }); // the operator sees backups (ADR-016)
     if (url.includes("/settings/backup")) return json(status);
     return new Response(JSON.stringify({ code: "not_found", message: "Not found." }), { status: 404, headers: { "Content-Type": "application/json" } });
   });

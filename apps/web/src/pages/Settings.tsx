@@ -927,7 +927,8 @@ export function SettingsPage() {
   const study = useStudySettings();
   const connector = useConnector();
   const assistants = useAssistants();
-  const backup = useBackup();
+  const operator = useSession().data?.user.operator === true;
+  const backup = useBackup(operator);
   const { hash } = useLocation();
   const current = sectionOf(hash);
   useEffect(() => {
@@ -992,10 +993,21 @@ export function SettingsPage() {
           {current === "data" && (
             <Section id="data">
               <div className="settings-rows">
-                <div id="backups">
-                  <h3 className="sr-only">Backups</h3>
-                  <Async q={backup}>{(b) => <BackupPanel b={b} />}</Async>
-                </div>
+                {operator ? (
+                  <div id="backups">
+                    <h3 className="sr-only">Backups</h3>
+                    <Async q={backup}>{(b) => <BackupPanel b={b} />}</Async>
+                  </div>
+                ) : (
+                  <div className="settings-row" id="backups">
+                    <span>
+                      <h3 className="settings-row-title">Backups</h3>
+                      <span className="small muted">
+                        The operator of this RecallSpring backs up the whole server. To keep a copy of your own, use Export below.
+                      </span>
+                    </span>
+                  </div>
+                )}
                 {backup.data && (
                   <div id="backup-schedule">
                     <BackupSchedule b={backup.data} />

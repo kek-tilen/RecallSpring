@@ -26,6 +26,8 @@ export interface User {
   greeting_name?: string | null;
   /** how assistants explain new material by default (2026-11-26) */
   explanation_pace?: ExplanationPace;
+  /** The operator manages the whole server: backups, transcribers, invitations, accounts (ADR-016). */
+  operator?: boolean;
 }
 
 export type ExplanationPace = "step" | "balanced" | "chunks" | "auto";

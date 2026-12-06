@@ -33,7 +33,7 @@ from ..schemas import (
     UserOut,
 )
 from ..security import sha256_hex
-from ..services import assistants, chatgpt_import, explanation_pace, interests, timezones
+from ..services import assistants, chatgpt_import, explanation_pace, interests, operators, timezones
 from ..services.events import audit
 from ..services.planner import today_plan
 
@@ -96,16 +96,14 @@ class BackupEncryptionIn(BaseModel):
 
 
 def _backup_owner(db: Session, user: User) -> bool:
-    """A backup holds the whole installation, so only its first account may move it (2026-11-27)."""
-    first = db.scalar(select(User.id).order_by(User.created_at, User.id).limit(1))
-    return first == user.id
+    """A backup holds the whole installation, so only the operator may change it (ADR-016 §1)."""
+    return operators.is_operator(user)
 
 
 def _require_backup_owner(db: Session, user: User) -> None:
+    operators.require_operator(user, "backups")
     if not get_settings().backup_settings_from_web:
         raise ApiError(403, "backup_folder_locked", "Backups are set in the server settings here.")
-    if not _backup_owner(db, user):
-        raise ApiError(403, "not_backup_owner", "Only the first account on this RecallSpring can change backups.")
 
 
 def _backup_view(db: Session, user: User) -> dict[str, Any]:
@@ -118,7 +116,9 @@ def _backup_view(db: Session, user: User) -> dict[str, Any]:
 
 @router.get("/settings/backup")
 def backup_status(ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
-    """When the last backup ran, whether it was checked, where backups are kept (no secrets)."""
+    """When the last backup ran, whether it was checked, where backups are kept (no secrets). The operator's only:
+    it names the server's folders and errors (ADR-016 §1)."""
+    operators.require_operator(ctx.user, "backups")
     return _backup_view(db, ctx.user)
 
 
@@ -180,6 +180,7 @@ def backup_now(ctx: WriteCtx = Depends(write_ctx), db: Session = Depends(get_db)
     ``backup.failed`` by the backup itself, so a failure is on record although the request fails."""
     if replay := replay_if_seen(db, ctx, None):
         return replay
+    operators.require_operator(ctx.user, "backups")  # a full dump of the whole server (ADR-016 §1)
     db.rollback()  # no transaction stays open while pg_dump runs
     try:
         backup.run("manual", actor_id=ctx.user.id, request_id=ctx.request_id)

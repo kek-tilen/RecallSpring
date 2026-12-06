@@ -33,7 +33,7 @@ Days are UTC days. The server needs ffmpeg (the full image has it).
 
 ## Running a node
 
-The first account (the server's owner) adds a node in **Settings › Account & system › Transcription**. The token is
+The operator (on a server of one owner, its first account) adds a node in **Settings › Account & system › Transcription**. The token is
 shown once, inside a ready `docker run` command (tick "The machine has an NVIDIA GPU" for a GPU). Build the image
 once from this repository:
 

@@ -112,7 +112,7 @@ def test_only_the_first_account_or_the_server_sets_it(
         other = Api(other_client)
         assert other.login("second").status_code == 200
         r = other.put("/settings/backup/schedule", {"every": "days", "days": 7, "at": "03:00"})
-        assert r.status_code == 403 and r.json()["code"] == "not_backup_owner"
+        assert r.status_code == 403 and r.json()["code"] == "operator_only"
     assert owner_api.put("/settings/backup/schedule", {"every": "days", "days": 7, "at": "03:00"}).status_code == 200
     monkeypatch.setattr(settings, "backup_settings_from_web", False)
     view = owner_api.get("/settings/backup").json()

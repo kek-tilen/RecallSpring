@@ -262,7 +262,7 @@ def test_each_learner_gets_a_subfolder(owner_api: Api, synced: Path) -> None:
         seen = other.get("/drive").json()
         assert seen["available"]["folder"] is True and seen["synced_folder"]["can_choose"] is False
         assert seen["synced_folder"]["path"] is None  # the server's own path only for the first account
-        assert other.put("/drive/folder", {"path": str(base)}).json()["code"] == "not_backup_owner"
+        assert other.put("/drive/folder", {"path": str(base)}).json()["code"] == "operator_only"
         assert other.post("/drive/folder/check", {"path": str(base)}).status_code == 403
         r = other.post("/drive/folder/connect")
         assert r.status_code == 200 and r.json()["drive"]["folder"] == "iCloud Drive › RecallSpring › Owner (1)"

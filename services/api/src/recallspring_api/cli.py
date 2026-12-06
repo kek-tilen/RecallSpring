@@ -61,7 +61,7 @@ def create_owner(username: str, timezone: str | None = None) -> int:
         if db.scalar(select(User).where(User.username == username)):
             print(f"User {username!r} already exists.", file=sys.stderr)
             return 1
-        user = User(username=username, password_hash=hash_password(password), timezone=zone)
+        user = User(username=username, password_hash=hash_password(password), timezone=zone, role="operator")
         db.add(user)
         db.flush()
         audit(db, actor_id=user.id, action="user.created", target_type="user", target_id=user.id)

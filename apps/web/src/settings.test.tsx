@@ -97,6 +97,7 @@ describe("Settings", () => {
       const url = String(input);
       const method = init?.method ?? "GET";
       calls.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : null });
+      if (url.includes("/auth/session")) return json({ user: { id: "u1", username: "owner", timezone: "Europe/Ljubljana", assistant: null, operator: true }, expires_at: "2027-01-01T00:00:00Z" }); // the operator sees backups (ADR-016)
       if (url.includes("/settings/backup/folder/check"))
         return json({
           path: target,
@@ -179,6 +180,7 @@ describe("Settings", () => {
       const url = String(input);
       const method = init?.method ?? "GET";
       calls.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : null });
+      if (url.includes("/auth/session")) return json({ user: { id: "u1", username: "owner", timezone: "Europe/Ljubljana", assistant: null, operator: true }, expires_at: "2027-01-01T00:00:00Z" }); // the operator sees backups (ADR-016)
       if (url.includes("/settings/backup/schedule")) return json(saved);
       if (url.includes("/settings/backup")) return json(status);
       return new Response(JSON.stringify({ code: "not_found", message: "Not found." }), { status: 404, headers: { "Content-Type": "application/json" } });
@@ -248,6 +250,7 @@ describe("Settings", () => {
       const url = String(input);
       const method = init?.method ?? "GET";
       calls.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : null });
+      if (url.includes("/auth/session")) return json({ user: { id: "u1", username: "owner", timezone: "Europe/Ljubljana", assistant: null, operator: true }, expires_at: "2027-01-01T00:00:00Z" }); // the operator sees backups (ADR-016)
       if (url.includes("/settings/backup/key")) return json({ identity, recipient: "age1publichalf", key_id: "AB12CD34" });
       if (url.includes("/settings/backup/encryption"))
         return json({ ...status, encryption: { on: true, key_id: "AB12CD34", key_created_at: "2026-11-27T09:00:00+00:00" } });

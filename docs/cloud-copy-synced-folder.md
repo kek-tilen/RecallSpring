@@ -17,7 +17,7 @@ There is no sign-in, no app to register and nothing secret to keep.
 
 ## Cloud copy
 
-Only the first account, because a backup holds the whole installation. Settings › Data & backups: turn on
+Only the operator (the first account on a server of one owner), because a backup holds the whole installation. Settings › Data & backups: turn on
 **Encryption** first, then **Cloud copy › Connect › A synced folder**. Folders that sync apps usually make are
 offered (**Use** fills in, for example, `…\iCloudDrive\RecallSpring backups`); any other folder can be pasted.
 **Check folder** shows whether RecallSpring can write there, how much room is free on that disk and which sync app
@@ -29,7 +29,7 @@ another sync app) restores with `recallspring backup-restore --from <folder> --k
 
 ## Your cloud folder
 
-The first account chooses one folder for everyone: Settings › Data & backups › **Your cloud folder › Connect ›
+The operator chooses one folder for everyone (not offered with `RS_DEPLOYMENT=cloud`): Settings › Data & backups › **Your cloud folder › Connect ›
 Choose a synced folder**. Each learner who chooses **Use a synced folder** gets a subfolder of their own, named by
 their sign-in name (`RecallSpring › maja › <course>`). Two learners never share one: a name that differs only in
 letter case is numbered (`Maja (1)`).

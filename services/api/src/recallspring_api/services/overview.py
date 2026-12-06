@@ -42,6 +42,7 @@ from . import assistants, check_first, exports, mastery, my_drive, readiness
 from .attempts import assessments_for
 from .folders import tree as folder_tree
 from .learning import effective_status
+from .operators import is_operator
 from .quizzes import results_view
 from .reviews import effective_assessment
 from .sources import source_view
@@ -695,10 +696,11 @@ def attention(db: Session, user: User) -> list[dict[str, Any]]:
     """Things that need the learner: a failed or overdue backup, duplicate exams, failed extractions, open
     simulations, answers waiting for feedback."""
     items: list[dict[str, Any]] = []
-    if item := backup.attention_item():
-        items.append(item)
-    if item := cloud.attention_item():
-        items.append(item)
+    if is_operator(user):  # the server's backups are the operator's to look after (ADR-016 §1)
+        if item := backup.attention_item():
+            items.append(item)
+        if item := cloud.attention_item():
+            items.append(item)
     if item := exports.attention_item(db, user):
         items.append(item)
     if item := my_drive.attention_item(db, user):

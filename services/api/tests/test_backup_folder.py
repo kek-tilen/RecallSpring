@@ -101,9 +101,9 @@ def test_only_the_first_account_may_change_it(owner_api: Api, chosen: Path) -> N
     with TestClient(create_app()) as other_client:
         other = Api(other_client)
         assert other.login("second").status_code == 200
-        assert other.get("/settings/backup").json()["can_change"] is False
+        assert other.get("/settings/backup").json()["code"] == "operator_only"  # not a learner's
         r = other.put("/settings/backup/folder", {"path": str(chosen / "x")})
-        assert r.status_code == 403 and r.json()["code"] == "not_backup_owner"
+        assert r.status_code == 403 and r.json()["code"] == "operator_only"
         assert other.post("/settings/backup/folder/check", {"path": str(chosen / "x")}).status_code == 403
 
 

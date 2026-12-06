@@ -406,13 +406,16 @@ def _prepare(transcription_id: uuid.UUID) -> None:
 
 
 def is_owner(db: Session, user: User) -> bool:
-    first = db.scalar(select(User.id).order_by(User.created_at, User.id).limit(1))
-    return first == user.id
+    """The operator manages transcriber nodes (ADR-016 §1): a node can read any learner's audio pieces."""
+    from .operators import is_operator
+
+    return is_operator(user)
 
 
 def require_owner(db: Session, user: User) -> None:
-    if not is_owner(db, user):
-        raise ApiError(403, "not_server_owner", "Only the first account on this RecallSpring manages transcribers.")
+    from .operators import require_operator
+
+    require_operator(user, "transcribers")
 
 
 def _hash(token: str) -> str:

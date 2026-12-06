@@ -28,6 +28,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    event,
     func,
     text,
 )
@@ -117,10 +118,21 @@ class User(Base):
     # Learn first (migration 0057, 2026-12-04): practice only on studied concepts. False = assistants may also ask
     # about concepts not studied yet (they stay not_studied).
     learn_first: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"), default=True)
+    # ADR-016 §1 (migration 0065): "operator" manages what belongs to the whole server; everyone else is a
+    # "learner". Left unset, a new account becomes the operator when there is none yet (the first account).
+    role: Mapped[str] = mapped_column(String(16), nullable=False, server_default="learner")
+    # Set by the operator: the account cannot sign in, its sessions and connector tokens are ended.
+    suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _updated()
 
+    @property
+    def operator(self) -> bool:
+        """For the user view (``UserOut.operator``)."""
+        return self.role == "operator"
+
     __table_args__ = (
+        CheckConstraint("role IN ('learner','operator')", name="role"),
         CheckConstraint(
             "assistant IS NULL OR assistant IN ('claude','codex','chatgpt','antigravity','mix')", name="assistant"
         ),
@@ -1811,3 +1823,13 @@ class ChangeProposal(Base):
         CheckConstraint("state IN (" + ",".join(f"'{s}'" for s in PROPOSAL_STATES) + ")", name="state"),
         Index("ix_change_proposals_waiting", "user_id", "state", "expires_at"),
     )
+
+
+@event.listens_for(User, "before_insert")
+def _first_account_operates(_mapper: Any, connection: Any, user: User) -> None:
+    """A new account whose role was not chosen becomes the operator when the server has none yet (the first
+    account, ADR-016 §1); every later one is a learner."""
+    if user.role:
+        return
+    has_operator = connection.execute(text("SELECT 1 FROM users WHERE role = 'operator' LIMIT 1")).first()
+    user.role = "learner" if has_operator else "operator"

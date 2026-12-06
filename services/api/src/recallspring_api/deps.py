@@ -19,6 +19,7 @@ from .db import get_db
 from .errors import ApiError, request_id_var
 from .models import AuthSession, IdempotencyRecord, User
 from .security import CSRF_HEADER, SESSION_COOKIE, constant_time_equal, find_active_session, sha256_hex
+from .services.operators import refuse_suspended
 
 
 @dataclass
@@ -47,6 +48,7 @@ def current_ctx(request: Request, db: Session = Depends(get_db)) -> Ctx:
     user = db.get(User, session.user_id)
     if user is None:
         raise ApiError(401, "not_authenticated", "Sign in to continue.")
+    refuse_suspended(user)
     return Ctx(user=user, session=session, request_id=request_id_var.get())
 
 

@@ -210,7 +210,7 @@ def test_nodes_only_reach_their_own_pieces_and_learners_cannot_act_as_nodes(owne
     with TestClient(create_app()) as c:
         learner = Api(c)
         learner.login("learner")
-        assert learner.get("/transcriber/nodes").json()["code"] == "not_server_owner"
+        assert learner.get("/transcriber/nodes").json()["code"] == "operator_only"
         assert learner.get(f"/sources/{source}/transcription").status_code == 404
 
     # Removing a node revokes its token at once and puts its pieces back in the queue.

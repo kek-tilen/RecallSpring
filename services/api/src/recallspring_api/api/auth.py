@@ -27,6 +27,7 @@ from ..security import (
 )
 from ..services import passkeys, timezones
 from ..services.events import audit
+from ..services.operators import refuse_suspended
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -56,6 +57,7 @@ def _signed_in(
 ) -> JSONResponse:
     """Start a session for ``user`` (audited) and set its cookies. Over HTTPS (also behind a trusted proxy that says
     so) the cookies are always Secure, even where RS_COOKIE_SECURE is off for http://127.0.0.1 (Docker)."""
+    refuse_suspended(user)  # every way of signing in ends here (password, passkey, first run)
     settings = get_settings()
     secure = settings.cookie_secure or request.url.scheme == "https"
     token, csrf, session = create_session(db, user, settings.session_ttl_hours)

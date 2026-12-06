@@ -98,7 +98,9 @@ export const useRationale = (id: string) =>
   useQuery({ queryKey: keys.rationale(id), queryFn: () => get<PlanRationale>(`/targets/${id}/rationale`) });
 export const useWeek = (weeksAgo: number) =>
   useQuery({ queryKey: keys.week(weeksAgo), queryFn: () => get<WeekReview>("/overview/week", { weeks_ago: weeksAgo }) });
-export const useBackup = () => useQuery({ queryKey: keys.backup, queryFn: () => get<BackupStatus>("/settings/backup") });
+/** The server's backups: the operator's only (ADR-016), so everyone else does not ask. */
+export const useBackup = (enabled = true) =>
+  useQuery({ queryKey: keys.backup, queryFn: () => get<BackupStatus>("/settings/backup"), enabled });
 export const useConnector = () => useQuery({ queryKey: keys.connector, queryFn: () => get<ConnectorSettings>("/settings/connector") });
 export const useAssistants = () =>
   useQuery({ queryKey: keys.assistants, queryFn: () => get<AssistantsStatus>("/settings/assistants"), staleTime: 60_000 });

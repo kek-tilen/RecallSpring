@@ -61,7 +61,10 @@ def from_web() -> bool:
 
 
 def drive_base() -> Path | None:
-    """The folder learners' copies go under (each in a subfolder named by their sign-in name), or None."""
+    """The folder learners' copies go under (each in a subfolder named by their sign-in name), or None. Never in
+    Cloud: it would put every learner's material, readable, in the operator's own account (ADR-016 §10)."""
+    if get_settings().deployment == "cloud":
+        return None
     if not from_web():
         value = get_settings().drive_folder_dir
         return Path(value) if value else None

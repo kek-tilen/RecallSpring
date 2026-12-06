@@ -360,7 +360,7 @@ def test_only_the_first_account_connects(owner_api: Api, google: FakeGoogle) -> 
         other = Api(other_client)
         assert other.login("second").status_code == 200
         r = other.post("/settings/backup/cloud/google/start")
-        assert r.status_code == 403 and r.json()["code"] == "not_backup_owner"
+        assert r.status_code == 403 and r.json()["code"] == "operator_only"
         assert other.post("/settings/backup/cloud/disconnect", {"delete_files": True}).status_code == 403
 
 

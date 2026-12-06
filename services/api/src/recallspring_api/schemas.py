@@ -41,6 +41,8 @@ class UserOut(_Out):
     assistant_mix: list[AssistantKey] = []
     greeting_name: str | None = None
     explanation_pace: ExplanationPace = "auto"
+    # ADR-016 §1: the operator manages the whole server (backups, transcribers, invitations, accounts).
+    operator: bool = False
 
 
 class FirstRunIn(BaseModel):

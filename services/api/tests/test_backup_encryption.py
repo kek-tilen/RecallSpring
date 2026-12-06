@@ -77,7 +77,7 @@ def test_only_the_first_account_manages_encryption(owner_api: Api, backups: Path
         assert other.login("second").status_code == 200
         assert other.post("/settings/backup/key").status_code == 403
         r = other.put("/settings/backup/encryption", {"recipient": backup.new_key()["recipient"]})
-        assert r.status_code == 403 and r.json()["code"] == "not_backup_owner"
+        assert r.status_code == 403 and r.json()["code"] == "operator_only"
 
 
 @needs_pg_dump

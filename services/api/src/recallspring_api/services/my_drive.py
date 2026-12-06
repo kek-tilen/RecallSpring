@@ -190,8 +190,10 @@ def _remember(db: Session, user: User, name: str, root: str, request_id: str | N
 
 
 def _is_first(db: Session, user: User) -> bool:
-    """The first account chooses the folder: it is on the computer RecallSpring runs on."""
-    return db.scalar(select(User.id).order_by(User.created_at, User.id).limit(1)) == user.id
+    """The operator chooses the folder: it is on the computer RecallSpring runs on (ADR-016 §1)."""
+    from .operators import is_operator
+
+    return is_operator(user)
 
 
 def _subfolder(user: User) -> str:
@@ -202,7 +204,7 @@ def _subfolder(user: User) -> str:
 
 def folder_check(db: Session, user: User, raw: str | None) -> dict[str, Any]:
     if not _is_first(db, user):
-        raise ApiError(403, "not_backup_owner", "Only the first account on this RecallSpring chooses the folder.")
+        raise ApiError(403, "operator_only", "Only the operator of this RecallSpring chooses the folder.")
     return cloud_folder.check(raw, "drive")
 
 
@@ -210,7 +212,7 @@ def set_folder(db: Session, user: User, raw: str | None, request_id: str | None)
     """The first account chooses (or, with None, stops offering) the synced folder learners' copies go under.
     Learners already using it keep their files; their copying stops with a plain message. Audited."""
     if not _is_first(db, user):
-        raise ApiError(403, "not_backup_owner", "Only the first account on this RecallSpring chooses the folder.")
+        raise ApiError(403, "operator_only", "Only the operator of this RecallSpring chooses the folder.")
     if not cloud_folder.from_web():
         raise ApiError(
             409, "drive_folder_locked", "The folder is set in the server settings here (RS_DRIVE_FOLDER_DIR)."
