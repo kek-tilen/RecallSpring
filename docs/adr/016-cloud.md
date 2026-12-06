@@ -85,6 +85,25 @@ learner's own, confirmed second step (or the account deletion they confirm), and
   through text alone.
 - When the server's disk is low (`min_free_disk_bytes`), uploads pause as today and the operator is told.
 
+### 3a. Disks and how full the server may get
+
+- **Disks by role:** the database and working space (temporary files, staged imports, exports) on one disk; the
+  learners' files (`storage_dir`) on their own disk, so neither can fill the other; backups on a third disk (an
+  always-on HDD is fine), apart from live data, plus the encrypted off-site copy.
+- **Allowances are not reserved.** Most learners use a fraction of theirs, so reserving every allowance would turn
+  away learners while most of the disk stays empty. The operator instead sets how many accounts the server takes
+  (`RS_MAX_ACCOUNTS`) from the disk size, the allowance and the measured average use, and the server watches what is
+  really used:
+  - **70 %** of the learners' disk: the operator is told (Today, log).
+  - **80 %**: new invitations stop; existing learners carry on.
+  - **`min_free_disk_bytes`**: uploads pause for everyone with a clear message; studying, reviews and grading go
+    on, they hardly use space.
+- **More room**, in this order: purge and allowances (§2, §3) make deleting give space back; then a bigger or second
+  disk for learners' files. Several file disks are supported by storing which disk holds each file, new files going
+  to the one with the most free space. Moving originals nobody opened for months to a slower disk is possible the
+  same way, since grading, search and citations use the text in the database, not the original; it is built only if
+  measurements show the need.
+
 ### 4. One process per server
 
 - One API process and one worker per server. At start each takes a PostgreSQL advisory lock (`api`, `worker`); a
