@@ -56,8 +56,6 @@ location /mcp {
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_read_timeout 120s;
-    limit_req zone=recallspring_mcp burst=20;  # define the zone in the http block
-    limit_req_status 429;
 }
 ```
 
@@ -66,7 +64,9 @@ changes nothing on other sites served there.
 
 Each token sends at most 4 calls to the API at once (`RS_MCP_API_CONCURRENCY`) and the connector at most 16 in all
 (`RS_MCP_API_TOTAL`), so one learner's assistant never slows another's; a refused token is answered for a minute
-without asking the API again (ADR-016 §7).
+without asking the API again, and each learner has a per-minute limit in the API (ADR-016 §7). Do not limit `/mcp`
+per address in the proxy: assistants such as Claude call from their provider's cloud, so many learners share a few
+addresses and would slow one another.
 
 ## Set up an assistant
 
