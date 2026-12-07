@@ -58,6 +58,12 @@ def verify_password(password_hash: str | None, password: str) -> bool:
             return False
 
 
+def fold_username(name: str) -> str:
+    """Sign-in names are one rule for everyone (ADR-016 §10, migration 0069): stored and compared in small letters,
+    outer spaces dropped. "Ana.B" and "ana.b" are one account."""
+    return name.strip().lower()
+
+
 def sha256_hex(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
@@ -87,7 +93,8 @@ def find_active_session(db: Session, token: str) -> AuthSession | None:
 
 
 class LoginRateLimiter:
-    """In-process sliding-window limiter for failed logins (single API worker; see ADR-001)."""
+    """In-process sliding-window limiter for failed logins: right only with one API process per server, which
+    ``recallspring serve`` makes sure of (singleton.py, ADR-016 §4)."""
 
     def __init__(self, max_failures: int, window_seconds: int) -> None:
         self.max_failures = max_failures

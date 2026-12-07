@@ -36,7 +36,7 @@ from .. import clock
 from ..config import get_settings
 from ..db import new_session
 from ..errors import ApiError
-from ..ingest.storage import blob_path
+from ..ingest.storage import blob_path, render_key
 from ..models import (
     AiConversation,
     AuditEvent,
@@ -146,13 +146,13 @@ def plan(root: Table, where: ColumnElement[bool]) -> Plan:
 @dataclass
 class Files:
     blobs: dict[str, int] = field(default_factory=dict)  # storage key -> size
-    shas: set[str] = field(default_factory=set)
+    renders: set[tuple[uuid.UUID, str]] = field(default_factory=set)  # (learner, digest): see render_key
     transcriptions: set[uuid.UUID] = field(default_factory=set)
     accounts: set[uuid.UUID] = field(default_factory=set)
 
     def merge(self, other: Files) -> None:
         self.blobs.update(other.blobs)
-        self.shas |= other.shas
+        self.renders |= other.renders
         self.transcriptions |= other.transcriptions
         self.accounts |= other.accounts
 
@@ -160,13 +160,13 @@ class Files:
 def _files_of(db: Session, p: Plan) -> Files:
     files = Files()
     if "sources" in p.where:
-        for key, sha, size in db.execute(
-            select(Source.storage_key, Source.sha256, func.max(Source.byte_size))
+        for key, uid, sha, size in db.execute(
+            select(Source.storage_key, Source.user_id, Source.sha256, func.max(Source.byte_size))
             .where(Source.id.in_(p.ids("sources")))
-            .group_by(Source.storage_key, Source.sha256)
+            .group_by(Source.storage_key, Source.user_id, Source.sha256)
         ):
             files.blobs[key] = int(size or 0)
-            files.shas.add(sha)
+            files.renders.add((uid, sha))
     if "transcriptions" in p.where:
         table = Base.metadata.tables["transcriptions"]
         files.transcriptions = set(db.scalars(select(table.c.id).where(p.condition("transcriptions"))))
@@ -198,9 +198,14 @@ def remove_files(files: Files) -> int:
                     freed += _remove(blob_path(key))
                 except ValueError:  # pragma: no cover - not a storage key
                     log.warning("purge: skipped an invalid storage key")
-        for sha in files.shas:
-            if db.scalar(select(Source.id).where(Source.sha256 == sha).limit(1)) is None:
-                for path in (settings.storage_dir / "renders" / sha[:2]).glob(f"{sha}.*"):
+        cloud = settings.deployment == "cloud"
+        for uid, sha in files.renders:
+            still = select(Source.id).where(Source.sha256 == sha)
+            if cloud:  # each learner has their own pages (render_key)
+                still = still.where(Source.user_id == uid)
+            if db.scalar(still.limit(1)) is None:
+                name = render_key(uid, sha)
+                for path in (settings.storage_dir / "renders" / name[:2]).glob(f"{name}.*"):
                     freed += _remove(path)
     for tid in files.transcriptions:
         freed += _remove(settings.storage_dir / "transcription" / str(tid))

@@ -124,6 +124,19 @@ def storage_key(user_id: uuid.UUID, sha256: str) -> str:
     return f"{user_id}/{sha256[:2]}/{sha256}"
 
 
+def render_key(user_id: uuid.UUID, sha256: str) -> str:
+    """The name of a file's drawn pages, office PDF and waveform under storage_dir/renders (ADR-016 §10).
+
+    On a server of one's own it is the file's digest, so the same file is drawn once for everyone on it. In Cloud
+    each learner has their own copy: a digest of (learner, file), so whether another learner's pages are already
+    drawn (a faster first page) never tells anyone that they hold the same file."""
+    if not _HEX64.match(sha256):
+        raise ValueError("invalid digest")
+    if get_settings().deployment != "cloud":
+        return sha256
+    return hashlib.sha256(f"{user_id}:{sha256}".encode()).hexdigest()
+
+
 def blob_path(key: str) -> Path:
     if not _KEY.match(key):
         raise ValueError("invalid storage key")

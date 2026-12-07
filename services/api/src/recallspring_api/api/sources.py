@@ -21,6 +21,7 @@ from ..ingest.storage import (
     blob_path,
     check_office_package,
     check_text_encoding,
+    render_key,
     sanitize_filename,
     sniff,
     spool,
@@ -420,7 +421,7 @@ def audio_waveform(
     source = owned(db, Source, source_id, ctx.user.id)
     if source.kind != "audio":
         raise ApiError(409, "not_audio", "This file is not audio.")
-    view = waveform.view(source.sha256)
+    view = waveform.view(render_key(source.user_id, source.sha256))
     if view["state"] == "preparing" and not _queued(db, source, jobs.AUDIO_WAVEFORM):
         jobs.enqueue(db, user_id=ctx.user.id, type=jobs.AUDIO_WAVEFORM, payload={"source_id": str(source.id)})
         db.commit()
@@ -446,7 +447,13 @@ def save_chapters(
         request_id=ctx.request_id,
     )
     db.flush()
-    return commit_with_response(db, ctx, payload, 200, audio_svc.chapter_view(db, source, waveform.view(source.sha256)))
+    return commit_with_response(
+        db,
+        ctx,
+        payload,
+        200,
+        audio_svc.chapter_view(db, source, waveform.view(render_key(source.user_id, source.sha256))),
+    )
 
 
 @router.delete("/sources/{source_id}/chapters")
@@ -456,7 +463,7 @@ def reset_chapters(
     """Back to the file's or the transcript's chapters (the learner's own are kept soft-deleted and audited)."""
     source = owned(db, Source, source_id, ctx.user.id, for_update=True)
     audio_svc.reset_chapters(db, ctx.user, source, now=clock.now(), request_id=ctx.request_id)
-    view = audio_svc.chapter_view(db, source, waveform.view(source.sha256))
+    view = audio_svc.chapter_view(db, source, waveform.view(render_key(source.user_id, source.sha256)))
     db.commit()
     return view
 
@@ -468,7 +475,7 @@ def dismiss_chapter_suggestion(
     """The learner does not want the assistant's suggested chapters."""
     source = owned(db, Source, source_id, ctx.user.id, for_update=True)
     audio_svc.dismiss_suggestion(db, ctx.user, source, now=clock.now(), request_id=ctx.request_id)
-    view = audio_svc.chapter_view(db, source, waveform.view(source.sha256))
+    view = audio_svc.chapter_view(db, source, waveform.view(render_key(source.user_id, source.sha256)))
     db.commit()
     return view
 
@@ -550,7 +557,7 @@ def page_info(source_id: uuid.UUID, ctx: Ctx = Depends(current_ctx), db: Session
     """Whether the file's pages can be shown, how many there are and whether they are called pages or slides.
     An Office file uploaded before pages existed (or before LibreOffice was installed) is queued here once."""
     source = owned(db, Source, source_id, ctx.user.id)
-    info = pages.info(source.kind, source.sha256, source.page_count, source.parse_state)
+    info = pages.info(source.kind, render_key(source.user_id, source.sha256), source.page_count, source.parse_state)
     if info.state == "preparing" and source.kind != "pdf" and not _queued(db, source):
         jobs.enqueue(db, user_id=ctx.user.id, type=jobs.RENDER_PAGES, payload={"source_id": str(source.id)})
         db.commit()
@@ -583,7 +590,7 @@ async def page_image(
 
 def _page_file(db: Session, user_id: uuid.UUID, source_id: uuid.UUID) -> tuple[str, str, Any]:
     source = owned(db, Source, source_id, user_id)
-    found = source.kind, source.sha256, blob_path(source.storage_key)
+    found = source.kind, render_key(source.user_id, source.sha256), blob_path(source.storage_key)
     db.close()  # drawing can take a few seconds: no database connection is held meanwhile
     return found
 

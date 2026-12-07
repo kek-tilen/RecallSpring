@@ -55,6 +55,8 @@ def create_app() -> FastAPI:
         redoc_url=None,
     )
     app.state.login_limiter = LoginRateLimiter(config.login_max_failures, config.login_failure_window_seconds)
+    # Per account across addresses (ADR-016 §10): password sign-in only.
+    app.state.account_limiter = LoginRateLimiter(config.login_account_max_failures, config.login_failure_window_seconds)
     errors.install(app)
     app.add_middleware(BodyLimit)  # bodies bounded, and big ones only from signed-in callers (2026-12-06)
     spool_uploads_to(config.storage_dir / "tmp")  # not /tmp: in Docker a small memory-backed tmpfs

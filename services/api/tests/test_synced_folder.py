@@ -17,7 +17,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from recallspring_api import backup, cloud, cloud_folder
+from recallspring_api import backup, cli, cloud, cloud_folder
 from recallspring_api.db import new_session
 from recallspring_api.main import create_app
 from recallspring_api.models import Course, DriveItem
@@ -254,21 +254,22 @@ def test_each_learner_gets_a_subfolder(owner_api: Api, synced: Path) -> None:
     my_drive.sync_all()
     assert {"Cell Biology/Week 1/c.txt", "Cell Biology/Week 1/b.txt"} <= _files(mine)
 
-    # Another learner whose sign-in name differs only in letter case never shares the folder.
-    make_user("Owner")
+    # A learner was renamed (recallspring rename-user) and a new one took the old name: the folder is not shared.
+    assert cli.rename_user("owner", "owner.k") == 0
+    make_user("owner")
     with TestClient(create_app()) as other_client:
         other = Api(other_client)
-        assert other.login("Owner").status_code == 200
+        assert other.login("owner").status_code == 200
         seen = other.get("/drive").json()
         assert seen["available"]["folder"] is True and seen["synced_folder"]["can_choose"] is False
         assert seen["synced_folder"]["path"] is None  # the server's own path only for the first account
         assert other.put("/drive/folder", {"path": str(base)}).json()["code"] == "operator_only"
         assert other.post("/drive/folder/check", {"path": str(base)}).status_code == 403
         r = other.post("/drive/folder/connect")
-        assert r.status_code == 200 and r.json()["drive"]["folder"] == "iCloud Drive › RecallSpring › Owner (1)"
-        assert (base / "Owner (1)").is_dir()
+        assert r.status_code == 200 and r.json()["drive"]["folder"] == "iCloud Drive › RecallSpring › owner (1)"
+        assert (base / "owner (1)").is_dir()
         assert other.post("/drive/disconnect", {"delete_files": True}).status_code == 200
-        assert not (base / "Owner (1)").exists() and (base / "owner").is_dir()
+        assert not (base / "owner (1)").exists() and (base / "owner").is_dir()
 
     history = owner_api.get("/history").json()
     connected = next(h for h in history if h["type"] == "drive.connected")

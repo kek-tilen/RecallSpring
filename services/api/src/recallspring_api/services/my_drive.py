@@ -197,12 +197,25 @@ def _is_first(db: Session, user: User) -> bool:
 
 
 def _subfolder(user: User) -> str:
-    """The learner's sign-in name, made safe (connect_folder numbers it when another learner's folder has the same
-    name regardless of letter case: two learners never share a folder)."""
+    """The learner's sign-in name, made safe (connect_folder numbers it when another learner's folder already has
+    that name, e.g. after ``recallspring rename-user``: two learners never share a folder)."""
     return safe_name(user.username, "learner", 64)
 
 
+NOT_IN_CLOUD = (
+    "A synced folder is not offered on a shared server: it would be a folder of the server's operator, not yours. "
+    "Use Google Drive, Dropbox or OneDrive."
+)
+
+
+def _offered() -> bool:
+    """A synced folder only on a server of one's own (ADR-016 §10, 2026-12-07)."""
+    return get_settings().deployment != "cloud"
+
+
 def folder_check(db: Session, user: User, raw: str | None) -> dict[str, Any]:
+    if not _offered():
+        raise ApiError(409, "drive_folder_not_offered", NOT_IN_CLOUD)
     if not _is_first(db, user):
         raise ApiError(403, "operator_only", "Only the operator of this RecallSpring chooses the folder.")
     return cloud_folder.check(raw, "drive")
@@ -211,6 +224,8 @@ def folder_check(db: Session, user: User, raw: str | None) -> dict[str, Any]:
 def set_folder(db: Session, user: User, raw: str | None, request_id: str | None) -> None:
     """The first account chooses (or, with None, stops offering) the synced folder learners' copies go under.
     Learners already using it keep their files; their copying stops with a plain message. Audited."""
+    if not _offered():
+        raise ApiError(409, "drive_folder_not_offered", NOT_IN_CLOUD)
     if not _is_first(db, user):
         raise ApiError(403, "operator_only", "Only the operator of this RecallSpring chooses the folder.")
     if not cloud_folder.from_web():
@@ -240,6 +255,8 @@ def set_folder(db: Session, user: User, raw: str | None, request_id: str | None)
 
 def connect_folder(db: Session, user: User, request_id: str | None) -> None:
     """Use the synced folder: the learner's own subfolder in it, made now (never the folder above it)."""
+    if not _offered():
+        raise CloudError("folder_not_offered", NOT_IN_CLOUD)
     base = cloud_folder.drive_base()
     if base is None:
         raise CloudError("folder_missing", "Whoever runs this RecallSpring has not chosen a synced folder yet.")
@@ -741,7 +758,7 @@ def view(db: Session, user: User) -> dict[str, Any]:
     conn = connection(db, user.id)
     chosen = cloud_folder.drive_base()
     first = _is_first(db, user)
-    can_choose = first and cloud_folder.from_web()
+    can_choose = first and cloud_folder.from_web() and _offered()
     base: dict[str, Any] = {
         "available": {name: cloud.configured(name) for name in cloud.PROVIDERS} | {"folder": chosen is not None},
         "state": "off",
@@ -753,6 +770,7 @@ def view(db: Session, user: User) -> dict[str, Any]:
             "mine": cloud_folder.display(chosen / _subfolder(user)) if chosen else None,
             "sync": cloud_folder.app_of(chosen) if chosen else None,
             "can_choose": can_choose,
+            "offered": _offered(),
             "suggestions": cloud_folder.suggestions() if can_choose and chosen is None else [],
         },
     }

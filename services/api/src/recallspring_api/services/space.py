@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..errors import ApiError
+from ..ingest.storage import render_key
 from ..models import Source, Transcription, User
 
 CLOUD_DEFAULT = 200 * 1024**2
@@ -56,7 +57,8 @@ def _derived(db: Session, user_id: uuid.UUID) -> int:
     root = get_settings().storage_dir
     total = 0
     for sha in db.scalars(select(Source.sha256).where(Source.user_id == user_id).distinct()):
-        for path in (root / "renders" / sha[:2]).glob(f"{sha}.*"):
+        name = render_key(user_id, sha)
+        for path in (root / "renders" / name[:2]).glob(f"{name}.*"):
             total += _folder_bytes(path) if path.is_dir() else path.stat().st_size if path.exists() else 0
     for tid in db.scalars(select(Transcription.id).where(Transcription.user_id == user_id)):
         total += _folder_bytes(root / "transcription" / str(tid))

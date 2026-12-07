@@ -29,6 +29,7 @@ STATUS = {
     "expired": 409,
     "not_supported": 409,
     "folder_missing": 409,
+    "folder_not_offered": 409,
     "folder_refused": 422,
     "conflict": 409,
     "missing": 409,

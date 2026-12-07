@@ -1605,6 +1605,8 @@ export interface DriveView {
     mine: string | null;
     sync: string | null;
     can_choose: boolean;
+    /** False on a shared server (Cloud): no synced folder is offered there (ADR-016 §10, 2026-12-07). */
+    offered?: boolean;
     suggestions: FolderSuggestion[];
   };
 }

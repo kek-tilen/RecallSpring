@@ -22,7 +22,7 @@ from ..errors import ApiError
 from ..ingest import waveform
 from ..ingest.extract import decode_text
 from ..ingest.formats import decode_lenient, parse_cues
-from ..ingest.storage import blob_path
+from ..ingest.storage import blob_path, render_key
 from ..models import AudioChapterSet, AudioPosition, Concept, ConceptSource, Source, SourceSection, User
 from .events import learning_event
 from .ownership import course_alive
@@ -439,7 +439,7 @@ def suggest_chapters(
     snapped.sort(key=lambda x: x[0])
     if snapped and snapped[0][0] <= starts[0]:
         snapped[0] = (0.0, snapped[0][1])
-    chapters = _clean_items(snapped, _duration(source, waveform.view(source.sha256), cues))
+    chapters = _clean_items(snapped, _duration(source, waveform.view(render_key(source.user_id, source.sha256)), cues))
     old = _live_set(db, source, "suggested", lock=True)
     if old is not None:
         old.deleted_at = now

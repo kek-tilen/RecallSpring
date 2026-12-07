@@ -161,7 +161,14 @@ export function JoinPage() {
           autoFocus
         />
         <span id="join-username-hint" className="hint">
-          Letters, digits and . _ @ - (at least 3). Capitals do not make a different name.
+          Letters, digits and . _ @ - (at least 3).{" "}
+          {username.trim() !== username.trim().toLowerCase() ? (
+            <>
+              Saved in small letters: you sign in as <strong>{username.trim().toLowerCase()}</strong>.
+            </>
+          ) : (
+            "Capitals do not make a different name."
+          )}
         </span>
       </label>
       <PasswordFields password={password} setPassword={setPassword} repeat={repeat} setRepeat={setRepeat} />

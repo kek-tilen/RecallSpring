@@ -27,7 +27,7 @@ from typing import Any
 from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.orm import Session
 
-from .. import backup, clock, cloud, runtime
+from .. import backup, clock, cloud, runtime, singleton
 from ..config import get_settings
 from ..db import new_session
 from ..models import Job, Source, SourceSection
@@ -36,7 +36,7 @@ from ..services.events import learning_event
 from ..services.exports import MAKE_EXPORT
 from . import extract as extractor
 from . import pages, waveform
-from .storage import blob_path
+from .storage import blob_path, render_key
 
 log = logging.getLogger("recallspring.worker")
 
@@ -319,14 +319,14 @@ def _start_render(db: Session, job: Job) -> tuple[str, str, Path] | None:
     source = db.get(Source, uuid.UUID(job.payload["source_id"]))
     if source is None or source.deleted_at is not None:
         return None
-    return source.kind, source.sha256, blob_path(source.storage_key)
+    return source.kind, render_key(source.user_id, source.sha256), blob_path(source.storage_key)
 
 
 def _start_waveform(db: Session, job: Job) -> tuple[uuid.UUID, str, Path, str] | None:
     source = db.get(Source, uuid.UUID(job.payload["source_id"]))
     if source is None or source.deleted_at is not None or source.kind != "audio":
         return None
-    return source.id, source.sha256, blob_path(source.storage_key), source.mime_type
+    return source.id, render_key(source.user_id, source.sha256), blob_path(source.storage_key), source.mime_type
 
 
 def _finish_waveform(source_id: uuid.UUID, result: dict[str, Any]) -> None:
@@ -460,6 +460,7 @@ def run_worker(poll_seconds: float = 2.0, should_stop: Callable[[], bool] = lamb
 def _round(due: dict[str, float]) -> bool:
     """The heartbeat when due, then at most one job. Returns whether a job was done."""
     if time.monotonic() >= due["heartbeat"]:
+        singleton.keep("worker")  # still the only worker (ADR-016 §4); stops this one if another took over
         runtime.write_heartbeat()  # Settings shows whether the worker runs (runtime.worker_status)
         due["heartbeat"] = time.monotonic() + runtime.HEARTBEAT_SECONDS
     return run_once()

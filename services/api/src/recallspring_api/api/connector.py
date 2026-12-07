@@ -25,7 +25,7 @@ from ..db import get_db
 from ..deps import Ctx, WriteCtx, commit_with_response, replay_if_seen
 from ..errors import ApiError
 from ..ingest import renderer, visuals
-from ..ingest.storage import blob_path
+from ..ingest.storage import blob_path, render_key
 from ..learning.grading import GRADE_NAMES, GRADING_SCALE, LEARNER_NOTE_HINT, TELL_THE_LEARNER, UNSURE_NOTE
 from ..models import (
     Assessment,
@@ -1730,7 +1730,13 @@ def _visual_source(db: Session, user_id: uuid.UUID, source_id: uuid.UUID) -> dic
     path = blob_path(source.storage_key)
     if not path.is_file():
         raise ApiError(410, "original_missing", "The original file is no longer available.")
-    found = {"id": source.id, "filename": source.filename, "kind": source.kind, "sha256": source.sha256, "path": path}
+    found = {
+        "id": source.id,
+        "filename": source.filename,
+        "kind": source.kind,
+        "render": render_key(source.user_id, source.sha256),
+        "path": path,
+    }
     db.close()  # rendering can take a while: no database connection is held meanwhile
     return found
 
@@ -1743,7 +1749,7 @@ def _visual(source: dict[str, Any], page: int | None, picture: int | None) -> di
         slides = source["kind"] in ("pptx", "odp")
         if renderer.available():
             try:
-                target = renderer.to_pdf(path, source["sha256"], source["kind"])
+                target = renderer.to_pdf(path, source["render"], source["kind"])
                 kind, whole = ("rendered-slides" if slides else "rendered-pages"), True
             except renderer.RenderFailure as exc:
                 if not slides:  # slides fall back to their own pictures

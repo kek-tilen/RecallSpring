@@ -25,7 +25,10 @@ const FOLDER: Record<Exclude<CloudProvider, "folder">, string> = {
 };
 
 function summary(d: DriveView): string {
-  if (d.state === "off") return "Off · a readable copy of your material in your own Google Drive, Dropbox, OneDrive or a synced folder";
+  if (d.state === "off")
+    return d.synced_folder?.offered === false
+      ? "Off · a readable copy of your material in your own Google Drive, Dropbox or OneDrive"
+      : "Off · a readable copy of your material in your own Google Drive, Dropbox, OneDrive or a synced folder";
   if (d.state === "copying") {
     const p = d.progress;
     return p?.total_files ? `Copying ${Math.min(p.done_files + 1, p.total_files)} of ${p.total_files}` : "Copying…";
@@ -185,6 +188,8 @@ export function DriveRow() {
   const label = provider === "folder" ? "synced folder" : PROVIDER_LABEL[provider];
   const company = COMPANY[provider];
   const sf = d.synced_folder;
+  /** Not on a shared server (Cloud): it would be a folder of the operator's, not the learner's (ADR-016 §10). */
+  const folderOffered = sf?.offered !== false;
   return (
     <div id="drive">
       <div className="settings-row">
@@ -270,14 +275,20 @@ export function DriveRow() {
             >
               Connect OneDrive
             </button>
-            <button type="button" className="btn small" disabled={!d.available.folder} onClick={() => setStep("folder")}>
-              Use a synced folder
-            </button>
+            {folderOffered && (
+              <button type="button" className="btn small" disabled={!d.available.folder} onClick={() => setStep("folder")}>
+                Use a synced folder
+              </button>
+            )}
             <button type="button" className="btn small" onClick={() => setStep(null)}>
               Not now
             </button>
           </div>
-          {sf?.can_choose ? (
+          {!folderOffered ? (
+            <p className="tiny muted" style={{ margin: 0 }}>
+              A synced folder is not offered on a shared server: it would be a folder of the server's operator, not yours.
+            </p>
+          ) : sf?.can_choose ? (
             <p className="tiny muted" style={{ margin: 0 }}>
               {sf.where ? `Synced folder: ${sf.where}, a subfolder for each learner. ` : "No synced folder is offered yet. "}
               <button type="button" className="btn ghost small" onClick={() => setStep("choose-folder")}>

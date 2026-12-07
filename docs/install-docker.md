@@ -157,6 +157,8 @@ you are sure.
 
 - One image for the API, the worker, the connector and the one-time `migrate` step, plus PostgreSQL 16; base images
   are pinned by digest, Python packages by hash.
+- One API and one worker per database (ADR-016 §4): a second one (another install pointed at the same database, or
+  `docker compose up --scale`) waits a minute, then stops with a message saying so. Do not scale them.
 - Every container runs as a normal user (never root), with a read-only file system, no Linux capabilities,
   `no-new-privileges`, and memory and process limits. No host network, no privileged mode, no Docker socket.
 - The database is on an internal network with no way out and no port on your computer.

@@ -7,6 +7,9 @@ a network drive, or the desktop apps of Dropbox, OneDrive and Google Drive.
 
 There is no sign-in, no app to register and nothing secret to keep.
 
+On a server for many unrelated learners (`RS_DEPLOYMENT=cloud`) Your cloud folder offers no synced folder: it would
+be a folder of the server's operator, not the learner's (ADR-016 §10). Encrypted backups to a synced folder stay.
+
 ## What it needs
 
 - RecallSpring runs on a computer where the sync app runs, as the same user. iCloud Drive: Windows (iCloud for

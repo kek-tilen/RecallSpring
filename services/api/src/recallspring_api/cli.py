@@ -36,7 +36,7 @@ from sqlalchemy import select
 from . import clock
 from .db import new_session
 from .models import Concept, Course, Question, QuestionConcept, SyllabusItem, User
-from .security import hash_password
+from .security import fold_username, hash_password
 from .services.events import audit
 
 DEMO_TITLE = "Demo — Cellular respiration (sample data)"
@@ -58,15 +58,49 @@ def create_owner(username: str, timezone: str | None = None) -> int:
         print("Passwords do not match.", file=sys.stderr)
         return 2
     with new_session() as db:
-        if db.scalar(select(User).where(User.username == username)):
+        if db.scalar(select(User).where(User.username == fold_username(username))):
             print(f"User {username!r} already exists.", file=sys.stderr)
             return 1
-        user = User(username=username, password_hash=hash_password(password), timezone=zone, role="operator")
+        user = User(
+            username=fold_username(username), password_hash=hash_password(password), timezone=zone, role="operator"
+        )
         db.add(user)
         db.flush()
         audit(db, actor_id=user.id, action="user.created", target_type="user", target_id=user.id)
         db.commit()
     print(f"Owner account {username!r} created.")
+    return 0
+
+
+def rename_user(old: str, new: str) -> int:
+    """Give an account another sign-in name (ADR-016 §10). Needed before migration 0069 when two names differ only
+    in capitals; the new name is stored in small letters. Sessions, passkeys and connector tokens keep working."""
+    import re
+
+    from sqlalchemy import func
+
+    name = fold_username(new)
+    if not re.fullmatch(r"[a-z0-9._@-]{3,64}", name):
+        print("The new name needs 3 to 64 letters, digits or . _ @ -", file=sys.stderr)
+        return 2
+    with new_session() as db:
+        user = db.scalar(select(User).where(User.username == old.strip()))  # the exact spelling first
+        if user is None:
+            found = list(db.scalars(select(User).where(func.lower(User.username) == old.strip().lower())))
+            if len(found) > 1:
+                print(f"Several accounts match {old!r} in other capitals; give the exact spelling.", file=sys.stderr)
+                return 1
+            user = found[0] if found else None
+        if user is None:
+            print(f"User {old!r} not found.", file=sys.stderr)
+            return 1
+        if db.scalar(select(User.id).where(func.lower(User.username) == name, User.id != user.id)):
+            print(f"The name {name!r} is taken.", file=sys.stderr)
+            return 1
+        user.username = name
+        audit(db, actor_id=None, action="user.renamed", target_type="user", target_id=user.id, details={"by": "cli"})
+        db.commit()
+    print(f"Renamed: the account now signs in as {name!r}.")
     return 0
 
 
@@ -76,7 +110,7 @@ def reset_password(username: str) -> int:
     from .api.auth import set_password
 
     with new_session() as db:
-        user = db.scalar(select(User).where(User.username == username))
+        user = db.scalar(select(User).where(User.username == fold_username(username)))
         if user is None:
             print(f"User {username!r} not found.", file=sys.stderr)
             return 1
@@ -103,7 +137,7 @@ def reset_password(username: str) -> int:
 
 def seed_demo(username: str) -> int:
     with new_session() as db:
-        user = db.scalar(select(User).where(User.username == username))
+        user = db.scalar(select(User).where(User.username == fold_username(username)))
         if user is None:
             print(f"User {username!r} not found. Run create-owner first.", file=sys.stderr)
             return 1
@@ -176,7 +210,7 @@ def connector_token(username: str, label: str | None, path: Path, client: str = 
     from .api.settings import issue_token
 
     with new_session() as db:
-        user = db.scalar(select(User).where(User.username == username))
+        user = db.scalar(select(User).where(User.username == fold_username(username)))
         if user is None:
             print(f"User {username!r} not found. Run create-owner first.", file=sys.stderr)
             return 1
@@ -359,7 +393,7 @@ def shadow_report(username: str | None, save: bool) -> int:
     with new_session() as db:
         query = select(User).order_by(User.created_at)
         if username:
-            query = query.where(User.username == username)
+            query = query.where(User.username == fold_username(username))
         users = list(db.scalars(query))
         if username and not users:
             print(f"No account named {username}.", file=sys.stderr)
@@ -445,9 +479,15 @@ def serve_api(host: str, port: int, log_file: Path | None) -> int:
     """scripts/start-local.ps1 runs this without a window, logging to local-data/logs/api.log."""
     import uvicorn
 
-    from . import runtime
+    from . import runtime, singleton
     from .config import get_settings
 
+    try:  # one API process per server (ADR-016 §4): a second one waits a minute, then refuses
+        singleton.hold("api")
+    except singleton.AlreadyRunning as exc:
+        print(exc.code, file=sys.stderr)
+        return 1
+    singleton.keep_in_background("api")
     # Forwarded headers count only from RS_TRUSTED_PROXIES (default 127.0.0.1); empty trusts no proxy.
     trusted = get_settings().trusted_proxies
     proxy = {"proxy_headers": bool(trusted), "forwarded_allow_ips": trusted or None}
@@ -468,6 +508,9 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--username", required=True)
         if name == "create-owner":
             p.add_argument("--timezone", help="IANA time zone, e.g. Europe/Ljubljana (default: RS_DEFAULT_TIMEZONE)")
+    rn = sub.add_parser("rename-user", help="give an account another sign-in name (stored in small letters)")
+    rn.add_argument("old")
+    rn.add_argument("new")
     token = sub.add_parser("connector-token")
     token.add_argument("--username", required=True)
     token.add_argument(
@@ -513,6 +556,8 @@ def main(argv: list[str] | None = None) -> int:
         return backup_restore(args.snapshot, args.database, args.storage, args.key, args.root)
     if args.command == "create-owner":
         return create_owner(args.username, args.timezone)
+    if args.command == "rename-user":
+        return rename_user(args.old, args.new)
     if args.command == "reset-password":
         return reset_password(args.username)
     if args.command == "connector-token":
@@ -543,6 +588,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.once:
             print(f"Processed {run_pending()} job(s).")
         else:
+            from . import singleton
+
+            try:  # one worker per server (ADR-016 §4); the worker checks it every heartbeat (jobs._round)
+                singleton.hold("worker")
+            except singleton.AlreadyRunning as exc:
+                print(exc.code, file=sys.stderr)
+                return 1
             run_worker()
         return 0
     return seed_demo(args.username)

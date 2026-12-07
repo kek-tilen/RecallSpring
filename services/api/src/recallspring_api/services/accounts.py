@@ -39,7 +39,7 @@ from ..config import get_settings
 from ..db import new_session
 from ..errors import ApiError
 from ..models import AuthSession, ConnectorToken, Invitation, SignInLink, User
-from ..security import hash_password
+from ..security import fold_username, hash_password
 from . import space, timezones
 from .events import audit
 from .operators import is_operator
@@ -305,7 +305,8 @@ def join(db: Session, code: str, username: str, password: str, timezone: str) ->
     limit = get_settings().max_accounts
     if limit is not None and _account_count(db) >= limit:
         raise ApiError(409, "server_full", "This RecallSpring has no room for another account right now.")
-    if db.scalar(select(User.id).where(func.lower(User.username) == username.lower())):
+    username = fold_username(username)  # stored in small letters (ADR-016 §10)
+    if db.scalar(select(User.id).where(User.username == username)):
         raise ApiError(409, "username_taken", "This sign-in name is taken. Choose another one.")
     user = User(username=username, password_hash=hash_password(password), timezone=timezone, role="learner")
     db.add(user)

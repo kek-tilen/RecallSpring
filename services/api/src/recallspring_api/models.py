@@ -138,6 +138,8 @@ class User(Base):
 
     __table_args__ = (
         CheckConstraint("role IN ('learner','operator')", name="role"),
+        # Sign-in names in small letters (ADR-016 §10, migration 0069): one rule for sign-in, limits and folders.
+        CheckConstraint("username = lower(username)", name="username_folded"),
         CheckConstraint(
             "assistant IS NULL OR assistant IN ('claude','codex','chatgpt','antigravity','mix')", name="assistant"
         ),

@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     session_ttl_hours: int = 24
     login_max_failures: int = 5
     login_failure_window_seconds: int = 900
+    # Wrong passwords for one account from any address within the window (ADR-016 §10); then password sign-in waits.
+    login_account_max_failures: int = Field(default=20, ge=1, le=10_000)
     # ADR-016 §7: requests a minute per learner, web and assistants together (limits.py); 0 turns the limit off.
     learner_requests_per_minute: int = Field(default=300, ge=0, le=100_000)
 

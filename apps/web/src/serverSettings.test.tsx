@@ -174,7 +174,12 @@ describe("Invitation and sign-in link pages", () => {
     page(<JoinPage />, "/join", "#inv=abcDEF123_-xyz");
     expect(window.location.hash).toBe("");
     expect(await screen.findByRole("heading", { name: "You are invited" })).toBeTruthy();
-    fireEvent.change(screen.getByLabelText(/Sign-in name/), { target: { value: "ana.b" } });
+    const name = screen.getByLabelText(/Sign-in name/);
+    expect(screen.getByText(/Capitals do not make a different name/)).toBeTruthy();
+    fireEvent.change(name, { target: { value: "Ana.B" } }); // stored in small letters (ADR-016 §10)
+    expect(screen.getByText(/Saved in small letters: you sign in as/).querySelector("strong")?.textContent).toBe("ana.b");
+    fireEvent.change(name, { target: { value: "ana.b" } });
+    expect(screen.queryByText(/Saved in small letters/)).toBeNull();
     fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: "twelve chars long" } });
     fireEvent.change(screen.getByLabelText("Repeat password"), { target: { value: "twelve chars long" } });
     fireEvent.click(screen.getByRole("button", { name: "Make my account" }));

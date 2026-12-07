@@ -228,6 +228,21 @@ describe("Your cloud folder row", () => {
     expect(screen.getByText("Keep the files in the folder")).toBeTruthy();
   });
 
+  it("offers no synced folder on a shared server, not even to the operator", async () => {
+    const cloud: DriveView = {
+      ...off,
+      synced_folder: { path: null, where: null, mine: null, sync: null, can_choose: false, offered: false, suggestions: [] },
+    };
+    serve(cloud);
+    show(<DriveRow />);
+    expect(await screen.findByText("Off · a readable copy of your material in your own Google Drive, Dropbox or OneDrive")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    expect(screen.queryByRole("button", { name: "Use a synced folder" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^(Choose a|Change the) synced folder$/ })).toBeNull();
+    expect(screen.getByText(/not offered on a shared server: it would be a folder of the server's operator, not yours/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Connect Google Drive" })).toBeTruthy();
+  });
+
   it("lets the first account choose the synced folder", async () => {
     const choosing: DriveView = {
       ...off,

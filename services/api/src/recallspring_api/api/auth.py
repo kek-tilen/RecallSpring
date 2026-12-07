@@ -22,6 +22,7 @@ from ..security import (
     SESSION_COOKIE,
     LoginRateLimiter,
     create_session,
+    fold_username,
     hash_password,
     verify_password,
 )
@@ -35,20 +36,33 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 @router.post("/login", response_model=SessionOut)
 def login(payload: LoginIn, request: Request, db: Session = Depends(get_db)) -> JSONResponse:
     limiter: LoginRateLimiter = request.app.state.login_limiter
+    per_account: LoginRateLimiter = request.app.state.account_limiter
     client = request.client.host if request.client else "unknown"
-    limit_key = f"{client}|{payload.username.casefold()}"
+    name = fold_username(payload.username)
+    limit_key = f"{client}|{name}"
     if limiter.blocked(limit_key):
         raise ApiError(429, "too_many_attempts", "Too many failed sign-in attempts. Try again later.")
+    # Also per account from any address (ADR-016 §10): only password sign-in waits; a passkey and a sign-in link
+    # still work, so someone guessing cannot lock the learner out. Counted for any name, so it reveals no account.
+    if per_account.blocked(name):
+        raise ApiError(
+            429,
+            "too_many_attempts_account",
+            f"Too many failed sign-ins for this account. Try again in {per_account.window // 60} minutes, or sign in "
+            "with a passkey or a sign-in link from the operator.",
+        )
 
-    user = db.scalar(select(User).where(User.username == payload.username, User.deleted_at.is_(None)))
+    user = db.scalar(select(User).where(User.username == name, User.deleted_at.is_(None)))
     if not verify_password(user.password_hash if user else None, payload.password):
         limiter.record_failure(limit_key)
+        per_account.record_failure(name)
         audit(db, actor_id=user.id if user else None, action="auth.login_failed")
         db.commit()
         raise ApiError(401, "invalid_credentials", "Username or password is incorrect.")
     assert user is not None
 
     limiter.reset(limit_key)
+    per_account.reset(name)  # the learner's own password: the guesses before it no longer count
     return _signed_in(db, user, request)
 
 
@@ -169,7 +183,7 @@ def confirm_password(
     payload: ConfirmIn, request: Request, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)
 ) -> dict[str, Any]:
     """ "Confirm it is you" with the password: adding and removing passkeys are allowed for 5 minutes."""
-    limiter, key = _limiter(request), f"{_client(request)}|{ctx.user.username.casefold()}"
+    limiter, key = _limiter(request), f"{_client(request)}|{ctx.user.username}"
     if limiter.blocked(key):
         raise ApiError(429, "too_many_attempts", "Too many failed attempts. Try again later.")
     if not verify_password(ctx.user.password_hash, payload.password):
@@ -198,7 +212,7 @@ def confirm_passkey(
     origin: str | None = Header(default=None),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    limiter, key = _limiter(request), f"{_client(request)}|{ctx.user.username.casefold()}"
+    limiter, key = _limiter(request), f"{_client(request)}|{ctx.user.username}"
     if limiter.blocked(key):
         raise ApiError(429, "too_many_attempts", "Too many failed attempts. Try again later.")
     try:
@@ -311,7 +325,7 @@ def set_password(db: Session, user: User, new_password: str, keep_session: uuid.
 def change_password(
     payload: PasswordIn, request: Request, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)
 ) -> dict[str, Any]:
-    limiter, key = _limiter(request), f"{_client(request)}|{ctx.user.username.casefold()}"
+    limiter, key = _limiter(request), f"{_client(request)}|{ctx.user.username}"
     if limiter.blocked(key):
         raise ApiError(429, "too_many_attempts", "Too many failed attempts. Try again later.")
     user = db.merge(ctx.user)
@@ -412,7 +426,11 @@ def first_run(payload: FirstRunIn, request: Request, db: Session = Depends(get_d
     db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": _FIRST_RUN_LOCK})
     if _has_users(db):
         raise ApiError(409, "already_set_up", "RecallSpring already has an account. Sign in instead.")
-    user = User(username=payload.username, password_hash=hash_password(payload.password), timezone=payload.timezone)
+    user = User(
+        username=fold_username(payload.username),
+        password_hash=hash_password(payload.password),
+        timezone=payload.timezone,
+    )
     db.add(user)
     db.flush()
     audit(
@@ -503,4 +521,5 @@ def use_sign_in_link(payload: NewPasswordIn, request: Request, db: Session = Dep
         if exc.code == "sign_in_link_invalid":
             limiter.record_failure(key)
         raise
+    request.app.state.account_limiter.reset(user.username)  # the new password works at once (ADR-016 §10)
     return _signed_in(db, user, request, method="sign_in_link")
