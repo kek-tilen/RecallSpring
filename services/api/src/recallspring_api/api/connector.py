@@ -14,8 +14,9 @@ from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
-from .. import clock
+from .. import clock, limits
 from ..ai.provider import ProviderInvalidOutput
 from ..ai.tasks import validate_assessment
 from ..config import get_settings
@@ -1706,7 +1707,7 @@ VISUAL_KINDS = {"pdf", "pptx", "docx", "odp", "odt", "notebook"}
 
 
 @router.get("/sources/{source_id}/visual")
-def source_visual(
+async def source_visual(
     source_id: uuid.UUID,
     page: int | None = Query(None, ge=1, le=100_000),
     picture: int | None = Query(None, ge=1, le=100_000),
@@ -1715,20 +1716,34 @@ def source_visual(
 ) -> dict[str, Any]:
     """A PDF page rendered as an image, a whole slide or page of an Office/OpenDocument file (when LibreOffice is
     installed), or the pictures inside a slide, document or notebook, so Claude can look at scanned pages,
-    diagrams and formulas. Rendering runs in a separate, time-limited process."""
-    source = owned(db, Source, source_id, ctx.user.id)
+    diagrams and formulas. Rendering runs in a separate, time-limited process, in the learner's drawing slot
+    (limits.py: one per learner, two on the server), waiting for it without holding a thread."""
+    found = await run_in_threadpool(_visual_source, db, ctx.user.id, source_id)
+    async with limits.drawing.slot(ctx.user.id):
+        return await run_in_threadpool(_visual, found, page, picture)
+
+
+def _visual_source(db: Session, user_id: uuid.UUID, source_id: uuid.UUID) -> dict[str, Any]:
+    source = owned(db, Source, source_id, user_id)
     if source.kind not in VISUAL_KINDS:
         raise _visual_error("no_visuals", 0)
     path = blob_path(source.storage_key)
     if not path.is_file():
         raise ApiError(410, "original_missing", "The original file is no longer available.")
+    found = {"id": source.id, "filename": source.filename, "kind": source.kind, "sha256": source.sha256, "path": path}
+    db.close()  # rendering can take a while: no database connection is held meanwhile
+    return found
+
+
+def _visual(source: dict[str, Any], page: int | None, picture: int | None) -> dict[str, Any]:
     settings = get_settings()
-    kind, target, whole = source.kind, path, False
-    if source.kind in renderer.RENDERABLE and page and not picture:
-        slides = source.kind in ("pptx", "odp")
+    path = source["path"]
+    kind, target, whole = source["kind"], path, False
+    if source["kind"] in renderer.RENDERABLE and page and not picture:
+        slides = source["kind"] in ("pptx", "odp")
         if renderer.available():
             try:
-                target = renderer.to_pdf(path, source.sha256, source.kind)
+                target = renderer.to_pdf(path, source["sha256"], source["kind"])
                 kind, whole = ("rendered-slides" if slides else "rendered-pages"), True
             except renderer.RenderFailure as exc:
                 if not slides:  # slides fall back to their own pictures
@@ -1749,9 +1764,9 @@ def source_visual(
     if result.error:
         raise _visual_error(result.error, result.count)
     return {
-        "source_id": str(source.id),
-        "filename": source.filename,
-        "kind": source.kind,
+        "source_id": str(source["id"]),
+        "filename": source["filename"],
+        "kind": source["kind"],
         "count": result.count,
         "whole_page": whole,
         "images": [

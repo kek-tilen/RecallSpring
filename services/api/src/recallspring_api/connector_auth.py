@@ -11,6 +11,9 @@ from __future__ import annotations
 
 import math
 import secrets
+import threading
+import time
+from collections import OrderedDict
 from datetime import date
 from zoneinfo import ZoneInfo
 
@@ -19,7 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from . import clock
+from . import clock, limits
 from .config import get_settings
 from .db import get_db, new_session
 from .deps import Ctx, WriteCtx, to_write_ctx
@@ -30,6 +33,39 @@ from .services import accounts
 from .services.operators import refuse_suspended
 
 TOKEN_PREFIX = "rsc_"
+
+# Refused tokens are remembered for a minute (ADR-016 §7, 2026-12-07): a client that keeps sending a wrong or revoked
+# token is answered without asking the database again. Only the token's hash is kept, at most 10,000 of them. A
+# token is never valid after being refused (new tokens are random), so remembering cannot shut out a good one.
+REFUSED_SECONDS = 60.0
+REFUSED_MAX = 10_000
+_refused: OrderedDict[str, float] = OrderedDict()
+_refused_lock = threading.Lock()
+
+
+def refused_recently(token_hash: str) -> bool:
+    with _refused_lock:
+        until = _refused.get(token_hash)
+        if until is None:
+            return False
+        if time.monotonic() < until:
+            return True
+        del _refused[token_hash]
+        return False
+
+
+def remember_refused(token_hash: str) -> None:
+    with _refused_lock:
+        _refused[token_hash] = time.monotonic() + REFUSED_SECONDS
+        _refused.move_to_end(token_hash)
+        while len(_refused) > REFUSED_MAX:
+            _refused.popitem(last=False)
+
+
+def forget_refused() -> None:
+    """Tests: start with nothing remembered."""
+    with _refused_lock:
+        _refused.clear()
 
 
 def new_token() -> str:
@@ -102,17 +138,21 @@ def _count_request(user: User, token_id: object) -> None:
 def connector_ctx(authorization: str | None = Header(default=None), db: Session = Depends(get_db)) -> Ctx:
     if not authorization or not authorization.startswith("Bearer "):
         raise ApiError(401, "connector_token_required", "This endpoint needs a RecallSpring connector token.")
-    token = db.scalar(select(ConnectorToken).where(ConnectorToken.token_hash == sha256_hex(authorization[7:].strip())))
-    if token is None or token.revoked_at is not None:
-        raise ApiError(
-            401,
-            "connector_token_invalid",
-            "This connector token is invalid or was revoked. Create a new one in RecallSpring settings.",
-        )
-    user = db.get(User, token.user_id)
-    if user is None:
-        raise ApiError(401, "connector_token_invalid", "This connector token is invalid.")
+    digest = sha256_hex(authorization[7:].strip())
+    invalid = ApiError(
+        401,
+        "connector_token_invalid",
+        "This connector token is invalid or was revoked. Create a new one in RecallSpring settings.",
+    )
+    if refused_recently(digest):
+        raise invalid
+    token = db.scalar(select(ConnectorToken).where(ConnectorToken.token_hash == digest))
+    user = db.get(User, token.user_id) if token is not None and token.revoked_at is None else None
+    if token is None or user is None:
+        remember_refused(digest)
+        raise invalid
     refuse_suspended(user)
+    limits.count_request(user.id)
     _count_request(user, token.id)
     accounts.touch(user)
     return Ctx(user=user, session=None, request_id=request_id_var.get(), client=token.client)

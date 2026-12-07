@@ -145,6 +145,22 @@ def server_view(db: Session) -> dict[str, Any]:
         },
         "invitations": {"open": _open_invitations(db), "stopped": stopped, "days": INVITATION_DAYS},
         "deployment": get_settings().deployment,
+        "background": _background(db),
+    }
+
+
+def _background(db: Session) -> dict[str, Any]:
+    """Background work for the operator (ADR-016 §7): the worker, its queue, the last backup and how often the
+    per-learner request limit answered today. Numbers only, no names or titles."""
+    from .. import backup, limits, runtime
+    from ..ingest import jobs
+
+    return {
+        "worker": runtime.worker_status()["state"],
+        **jobs.queue_view(db),
+        "last_backup_at": backup.read_status().get("last_success_at"),
+        "limited_today": limits.limited.view(),
+        "requests_per_minute": get_settings().learner_requests_per_minute,
     }
 
 

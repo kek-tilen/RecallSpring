@@ -91,6 +91,16 @@ def test_a_revoked_token_is_refused_by_the_api_check(http: TestClient, fake: Fak
     assert fake.calls == [("/hello", "rsc_revoked")]
 
 
+def test_a_refused_token_is_answered_without_the_api_for_a_minute(http: TestClient, fake: FakeApi) -> None:
+    """ADR-016 §7: a client that keeps sending a wrong token costs one API check a minute, not one per request."""
+    for _ in range(5):
+        r = http.post("/mcp", json=INIT, headers=bearer("rsc_revoked"))
+        assert r.status_code == 401 and r.json()["error"] == "invalid_token"
+    assert fake.calls == [("/hello", "rsc_revoked")]
+    connect(http)  # a good token is unaffected
+    assert fake.calls[-1] == ("/hello", GOOD)
+
+
 def test_tools_use_the_token_of_the_request(http: TestClient, fake: FakeApi) -> None:
     session = connect(http)
     r = call(http, GOOD, session, "list_courses")

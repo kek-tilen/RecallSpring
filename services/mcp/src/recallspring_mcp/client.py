@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import os
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -13,21 +15,31 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 DEFAULT_API_URL = "http://127.0.0.1:4318"
 
-# At most this many calls to the API at once from this process (2026-12-01): an assistant may run 20 tool calls in
-# parallel (e.g. reading every section of a chapter); the rest wait their turn instead of arriving together.
+# Calls to the API at once (2026-12-01; per token since ADR-016 §7, 2026-12-07): an assistant may run 20 tool calls
+# in parallel (e.g. reading every section of a chapter); each connector token sends at most API_CONCURRENCY of them
+# at a time, and the whole process at most API_TOTAL, so one learner's assistant never slows another's and a burst
+# never takes every database connection. The rest wait their turn instead of arriving together.
 API_CONCURRENCY = max(1, min(int(os.environ.get("RS_MCP_API_CONCURRENCY", "4") or 4), 32))
-_slots: dict[asyncio.AbstractEventLoop, asyncio.Semaphore] = {}
+API_TOTAL = max(1, min(int(os.environ.get("RS_MCP_API_TOTAL", "16") or 16), 256))
+_total: dict[asyncio.AbstractEventLoop, asyncio.Semaphore] = {}
 
 
-def _api_slot() -> asyncio.Semaphore:
-    """One limit per event loop, shared by every client (the remote server makes a client per token)."""
+def _per_loop(slots: dict[asyncio.AbstractEventLoop, asyncio.Semaphore], size: int) -> asyncio.Semaphore:
+    """One semaphore per event loop (tests and the stdio server each run their own)."""
     loop = asyncio.get_running_loop()
-    slot = _slots.get(loop)
+    slot = slots.get(loop)
     if slot is None:
-        for old in [lp for lp in _slots if lp.is_closed()]:
-            del _slots[old]
-        slot = _slots[loop] = asyncio.Semaphore(API_CONCURRENCY)
+        for old in [lp for lp in slots if lp.is_closed()]:
+            del slots[old]
+        slot = slots[loop] = asyncio.Semaphore(size)
     return slot
+
+
+@asynccontextmanager
+async def _api_slot(own: dict[asyncio.AbstractEventLoop, asyncio.Semaphore]) -> AsyncIterator[None]:
+    """The token's own slot first, then one of the process's."""
+    async with _per_loop(own, API_CONCURRENCY), _per_loop(_total, API_TOTAL):
+        yield
 
 
 def default_token_file() -> Path:
@@ -43,6 +55,7 @@ class ConnectorError(ToolError):
 class RecallSpringClient:
     def __init__(self, api_url: str, token: str, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self.api_url = api_url.rstrip("/")
+        self._slots: dict[asyncio.AbstractEventLoop, asyncio.Semaphore] = {}  # this token's own (_api_slot)
         self._http = httpx.AsyncClient(
             base_url=f"{self.api_url}/api/v1/connector",
             headers={"Authorization": f"Bearer {token}", "User-Agent": "recallspring-mcp"},
@@ -72,7 +85,7 @@ class RecallSpringClient:
     async def get_bytes(self, path: str) -> tuple[bytes, str]:
         """Raw response body and its content type (images)."""
         try:
-            async with _api_slot():
+            async with _api_slot(self._slots):
                 response = await self._http.request("GET", path)
         except httpx.TransportError as exc:
             raise ConnectorError(
@@ -94,7 +107,7 @@ class RecallSpringClient:
 
     async def _send(self, method: str, path: str, **kwargs: Any) -> Any:
         try:
-            async with _api_slot():
+            async with _api_slot(self._slots):
                 response = await self._http.request(method, path, **kwargs)
         except httpx.TransportError as exc:
             raise ConnectorError(
@@ -108,7 +121,7 @@ class RecallSpringClient:
         """The status of ``GET /hello`` (the remote connector's token check): 200 accepted, 401 invalid or revoked,
         429 daily limit, 0 when the API is not reachable."""
         try:
-            async with _api_slot():
+            async with _api_slot(self._slots):
                 response = await self._http.get("/hello")
         except httpx.TransportError:
             return 0
@@ -126,6 +139,13 @@ def _error_message(response: httpx.Response) -> str:
     code = body.get("code", "error")
     message = body.get("message", "RecallSpring could not complete the request.")
     details = body.get("details") or {}
+    if code == "too_many_requests":  # the learner's per-minute limit (ADR-016 §7): wait, then go on
+        wait = details.get("retry_after") if isinstance(details, dict) else None
+        wait = wait if isinstance(wait, int) and 0 < wait <= 3600 else 10
+        return (
+            f"[429 too_many_requests] RecallSpring is getting too many requests from this account right now. "
+            f"Nothing was lost. Wait about {wait} seconds, then try again, one call at a time."
+        )
     reason = details.get("reason") if isinstance(details, dict) else None
     suffix = f" ({reason})" if reason else ""
     return f"[{response.status_code} {code}] {message}{suffix}"

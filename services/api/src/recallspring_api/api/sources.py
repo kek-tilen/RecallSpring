@@ -7,8 +7,9 @@ from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
-from .. import clock
+from .. import clock, limits
 from ..db import get_db
 from ..deps import Ctx, WriteCtx, commit_with_response, current_ctx, replay_if_seen, write_ctx
 from ..errors import ApiError
@@ -336,7 +337,11 @@ def upload_limits(ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db)
 
 @router.get("/sources/{source_id}", response_model=SourceOut)
 def get_source(source_id: uuid.UUID, ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
-    return svc.source_view(db, owned(db, Source, source_id, ctx.user.id))
+    source = owned(db, Source, source_id, ctx.user.id)
+    view = svc.source_view(db, source)
+    if source.parse_state == "pending":
+        view["files_ahead"] = jobs.files_ahead(db, ctx.user.id, source.id)
+    return view
 
 
 @router.get("/sources/{source_id}/sections", response_model=SectionPageOut)
@@ -553,29 +558,42 @@ def page_info(source_id: uuid.UUID, ctx: Ctx = Depends(current_ctx), db: Session
 
 
 @router.get("/sources/{source_id}/pages/{page}")
-def page_image(
+async def page_image(
     source_id: uuid.UUID,
     page: int,
     size: pages.Size = Query("screen"),
     ctx: Ctx = Depends(current_ctx),
     db: Session = Depends(get_db),
 ) -> FileResponse:
-    """One page or slide as WebP, drawn on first view and then kept (ingest/pages.py)."""
+    """One page or slide as WebP, drawn on first view and then kept (ingest/pages.py). A page not drawn yet waits
+    for a drawing slot (limits.py: two on the server, one per learner) without holding a thread meanwhile."""
     if not 1 <= page <= 100_000:
         raise ApiError(404, "page_out_of_range", PAGE_ERRORS["page_out_of_range"][1])
-    source = owned(db, Source, source_id, ctx.user.id)
-    kind, sha, original = source.kind, source.sha256, blob_path(source.storage_key)
-    db.close()  # drawing can take a few seconds: no database connection is held meanwhile
-    try:
-        path = pages.image(kind, sha, original, page, size)
-    except pages.PageFailure as exc:
-        status, message = PAGE_ERRORS.get(exc.code, (422, "This page could not be drawn."))
-        raise ApiError(status, exc.code, message) from exc
+    kind, sha, original = await run_in_threadpool(_page_file, db, ctx.user.id, source_id)
+    path = pages.drawn(sha, page, size)
+    if path is None:
+        async with limits.drawing.slot(ctx.user.id):
+            path = await run_in_threadpool(_draw_page, kind, sha, original, page, size)
     return FileResponse(
         path,
         media_type="image/webp",
         headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=604800"},
     )
+
+
+def _page_file(db: Session, user_id: uuid.UUID, source_id: uuid.UUID) -> tuple[str, str, Any]:
+    source = owned(db, Source, source_id, user_id)
+    found = source.kind, source.sha256, blob_path(source.storage_key)
+    db.close()  # drawing can take a few seconds: no database connection is held meanwhile
+    return found
+
+
+def _draw_page(kind: str, sha: str, original: Any, page: int, size: pages.Size) -> Any:
+    try:
+        return pages.image(kind, sha, original, page, size)
+    except pages.PageFailure as exc:
+        status, message = PAGE_ERRORS.get(exc.code, (422, "This page could not be drawn."))
+        raise ApiError(status, exc.code, message) from exc
 
 
 @router.post("/sources/{source_id}/reprocess", status_code=202, response_model=SourceOut)

@@ -34,6 +34,23 @@ export function newKey(): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
+/**
+ * Whether React Query fetches a read again (ADR-016 §7, 2026-12-07): over the learner's per-minute limit (429) up to
+ * three times after the wait the server names; other client errors never; server errors twice.
+ */
+export function retryRead(count: number, error: unknown): boolean {
+  if (error instanceof ApiError && error.status === 429) return count < 3;
+  return !(error instanceof ApiError && error.status >= 400 && error.status < 500) && count < 2;
+}
+
+export function retryDelay(count: number, error: unknown): number {
+  if (error instanceof ApiError && error.status === 429) {
+    const wait = Number(error.details?.retry_after);
+    return (Number.isFinite(wait) && wait > 0 ? Math.min(wait, 60) : 5) * 1000;
+  }
+  return Math.min(1000 * 2 ** count, 30_000);
+}
+
 let onUnauthenticated: (() => void) | null = null;
 
 export function setUnauthenticatedHandler(fn: () => void): void {

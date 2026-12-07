@@ -16,7 +16,7 @@ import type { Course, Folder, Group, MaterialCategory, SearchHit, Source } from 
 import type { ConceptRow } from "../types";
 
 const STATE: Record<Source["parse_state"], { tone: string; label: string }> = {
-  pending: { tone: "chip", label: "Queued" },
+  pending: { tone: "chip", label: "Waiting its turn" }, // fair turns between learners (ADR-016 §7)
   processing: { tone: "chip", label: "Processing" },
   ready: { tone: "chip good", label: "Ready" },
   needs_attention: { tone: "chip warn", label: "Needs attention" },

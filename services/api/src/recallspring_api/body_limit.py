@@ -90,8 +90,16 @@ def _signed_in(headers: dict[bytes, bytes]) -> bool:
                     return True
                 except Exception:  # noqa: BLE001 - not valid: refused below
                     return False
-            row = db.scalar(select(ConnectorToken).where(ConnectorToken.token_hash == sha256_hex(token)))
-            return row is not None and row.revoked_at is None
+            from .connector_auth import refused_recently, remember_refused
+
+            digest = sha256_hex(token)
+            if refused_recently(digest):
+                return False
+            row = db.scalar(select(ConnectorToken).where(ConnectorToken.token_hash == digest))
+            if row is None or row.revoked_at is not None:
+                remember_refused(digest)
+                return False
+            return True
     return False
 
 

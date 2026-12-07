@@ -45,6 +45,13 @@ function saveView(v: SourceView): void {
   }
 }
 
+/** A file waiting its turn (ADR-016 §7): only the learner's own files ahead are counted, never others'. */
+export function waitingText(ahead: number | null | undefined): string {
+  const before =
+    ahead && ahead > 0 ? ` ${ahead === 1 ? "1 of your files is" : `${ahead} of your files are`} read before it.` : "";
+  return `Waiting its turn.${before} Each learner's files are read one at a time, taking turns with others on this server. You can study meanwhile; this page updates by itself.`;
+}
+
 export function pageUrl(sourceId: string, page: number, size: "screen" | "large", version: string): string {
   return `${API}/sources/${sourceId}/pages/${page}?size=${size}&v=${version}`;
 }
@@ -505,7 +512,9 @@ function TextBody({ s, sections, onFromStart, onSeePage, label }: {
           ? "Loading…"
           : s.parse_state === "failed"
             ? s.parse_message ?? "Text couldn't be extracted. Try a text-based file or paste the content."
-            : "Extraction is running in the background."}
+            : s.parse_state === "pending"
+              ? waitingText(s.files_ahead)
+              : "Reading the file… this page updates by itself."}
       </p>
     );
   }

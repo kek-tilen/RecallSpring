@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     session_ttl_hours: int = 24
     login_max_failures: int = 5
     login_failure_window_seconds: int = 900
+    # ADR-016 §7: requests a minute per learner, web and assistants together (limits.py); 0 turns the limit off.
+    learner_requests_per_minute: int = Field(default=300, ge=0, le=100_000)
 
     # Learner defaults: accounts made with the CLI get this time zone (the first-run page uses the browser's).
     default_timezone: str = "UTC"

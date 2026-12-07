@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { RouterProvider } from "react-router";
-import { ApiError, setUnauthenticatedHandler } from "./api";
+import { retryDelay, retryRead, setUnauthenticatedHandler } from "./api";
 import { dropOldDrafts } from "./pages/Answer";
 import { router } from "./routes";
 import { applyTheme } from "./theme";
@@ -14,7 +14,8 @@ const queryClient = new QueryClient({
     queries: {
       staleTime: 15_000,
       refetchOnWindowFocus: true,
-      retry: (count, error) => !(error instanceof ApiError && error.status >= 400 && error.status < 500) && count < 2,
+      retry: retryRead, // a read over the learner's per-minute limit is fetched again after the wait (api.ts)
+      retryDelay,
     },
   },
 });

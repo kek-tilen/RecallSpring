@@ -927,12 +927,15 @@ class Job(Base):
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0", default=0)
     run_after: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # When a worker last claimed it: the next job goes to the learner whose last job started longest ago (0068).
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_error: Mapped[str | None] = mapped_column(String(80))
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _updated()
 
     __table_args__ = (
         Index("ix_jobs_claim", "state", "run_after"),
+        Index("ix_jobs_user_started", "user_id", "started_at"),
         CheckConstraint("state IN ('queued','running','succeeded','failed')", name="state"),
     )
 

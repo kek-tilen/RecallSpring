@@ -28,6 +28,15 @@ const status = {
   accounts: { count: 2, max: 2000, average_bytes: 50 * 1024 ** 2, allowance_bytes: 2 * 1024 ** 3 },
   invitations: { open: 1, stopped: null, days: 7 },
   deployment: "cloud",
+  background: {
+    worker: "running",
+    waiting: 12,
+    learners: 3,
+    longest_wait_seconds: 240,
+    last_backup_at: new Date().toISOString(),
+    limited_today: { times: 2, learners: 1 },
+    requests_per_minute: 300,
+  },
 };
 const invitations = {
   items: [
@@ -80,6 +89,17 @@ describe("Settings › Server (ADR-016)", () => {
     expect(screen.getByText("Used by marko.k · 3 Dec 2026")).toBeTruthy();
     expect(screen.getByText("From the invitation for Marko")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Suspend owner" })).toBeNull(); // not the operator's own account
+  });
+
+  it("shows the background work in numbers only (ADR-016 §7)", async () => {
+    settings(true);
+    const card = (await screen.findByRole("heading", { name: "Background work" })).closest("section, div")!.parentElement!;
+    const text = card.textContent ?? "";
+    expect(text).toContain("12 jobs from 3 learners");
+    expect(text).toContain("4 min");
+    expect(text).toMatch(/last backup today \d\d:\d\d/);
+    expect(text).toContain("2 times (1 learner)");
+    expect(within(card).getByText("Running")).toBeTruthy();
   });
 
   it("makes a link that is shown once and sends only the note", async () => {

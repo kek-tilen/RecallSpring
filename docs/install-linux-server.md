@@ -85,6 +85,10 @@ An nginx example: one new site in its own file (for example `/etc/nginx/sites-av
 `systemctl reload nginx` (no restart).
 
 ```nginx
+# Requests per address (ADR-016 §7): a coarse guard against floods. Each learner also has a per-minute limit in the
+# API. Keep the rate generous: many learners may share one address (a university network).
+limit_req_zone $binary_remote_addr zone=recallspring:10m rate=30r/s;
+
 server {
     listen 443 ssl http2;         # nginx 1.25.1 and newer: "listen 443 ssl;" and "http2 on;" instead
     server_name study.example.org;
@@ -100,6 +104,8 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_buffering off;
         proxy_read_timeout 120s;
+        limit_req zone=recallspring burst=120 nodelay;
+        limit_req_status 429;
     }
 
     location / {
@@ -109,6 +115,8 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_buffering off;      # replies that arrive piece by piece (chat)
         proxy_read_timeout 300s;
+        limit_req zone=recallspring burst=120 nodelay;
+        limit_req_status 429;
     }
 }
 

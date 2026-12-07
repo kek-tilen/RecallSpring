@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { get, request } from "../api";
-import { bytes, dateLabel, dateTime, relativeDay } from "../format";
+import { bytes, dateLabel, dateTime, plural, relativeDay, timeOnly } from "../format";
 import type { ServerAccount, ServerInvitation, ServerStatus } from "../types";
 import { CopyButton } from "./Copy";
 import { DeleteAccountDialog } from "./DeleteForGood";
@@ -35,6 +35,51 @@ export function ServerSettings() {
       <Card title="Accounts" id="accounts" level={3}>
         <Async q={accounts}>{(d) => <Accounts items={d.items} />}</Async>
       </Card>
+      {status.data?.background && (
+        <Card title="Background work" id="background-work" level={3}>
+          <BackgroundWork b={status.data.background} />
+        </Card>
+      )}
+    </div>
+  );
+}
+
+function waitLabel(seconds: number): string {
+  if (seconds < 60) return "under a minute";
+  if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
+  return `${Math.round(seconds / 360) / 10} h`;
+}
+
+/** The worker's queue in numbers (ADR-016 §7): no names, no file titles. */
+function BackgroundWork({ b }: { b: NonNullable<ServerStatus["background"]> }) {
+  const chip =
+    b.worker === "running" ? <span className="chip good">Running</span> : b.worker === "stopped" ? <span className="chip bad">Stopped</span> : <span className="chip">Not seen yet</span>;
+  return (
+    <div className="stack">
+      <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
+        <span className="small muted">Files, pages, waveforms and exports are prepared one at a time for each learner, in turns.</span>
+        {chip}
+      </div>
+      <dl className="server-facts small">
+        <dt>Waiting now</dt>
+        <dd>{b.waiting === 0 ? "nothing" : `${plural(b.waiting, "job")} from ${plural(b.learners, "learner")}`}</dd>
+        {b.waiting > 0 && (
+          <>
+            <dt>Longest wait</dt>
+            <dd>{waitLabel(b.longest_wait_seconds)}</dd>
+          </>
+        )}
+        <dt>Backups and clean-up</dt>
+        <dd>on their own{b.last_backup_at ? `; last backup ${relativeDay(b.last_backup_at)} ${timeOnly(b.last_backup_at)}` : "; no backup yet"}</dd>
+        <dt>Requests limited today</dt>
+        <dd>
+          {b.requests_per_minute === 0
+            ? "the limit is off"
+            : b.limited_today.times === 0
+              ? `never (limit ${b.requests_per_minute} a minute per learner)`
+              : `${plural(b.limited_today.times, "time")} (${plural(b.limited_today.learners, "learner")})`}
+        </dd>
+      </dl>
     </div>
   );
 }

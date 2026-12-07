@@ -38,6 +38,7 @@ os.environ.update(
         "RS_AI_QUESTION_PROVIDER": "mock",
         "RS_MOCK_AI_BEHAVIOR": "normal",
         "RS_STORAGE_DIR": tempfile.mkdtemp(prefix="recallspring-test-storage-"),
+        "RS_LEARNER_REQUESTS_PER_MINUTE": "0",  # the limit counts across tests in one process; test_limits.py sets it
         "RS_EXTRACTION_ISOLATION": "inprocess",  # one dedicated test covers the subprocess path
         "RS_OFFICE_RENDERER": "off",  # results must not depend on LibreOffice being installed; tests fake it
         "RS_BACKUP_ENABLED": "false",  # test_backup.py turns it on with its own folder

@@ -734,6 +734,9 @@ class SourceOut(BaseModel):
     web_links: list[dict[str, Any]] = Field(default_factory=list)
     duration_seconds: float | None = None
     transcript_source_id: uuid.UUID | None = None
+    # A file waiting its turn (ADR-016 §7): how many of the learner's own files are read before it. Only on
+    # GET /sources/{id}; None otherwise.
+    files_ahead: int | None = None
 
 
 class SectionOut(BaseModel):

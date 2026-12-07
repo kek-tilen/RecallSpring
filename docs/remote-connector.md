@@ -57,11 +57,16 @@ location /mcp {
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_read_timeout 120s;
     limit_req zone=recallspring_mcp burst=20;  # define the zone in the http block
+    limit_req_status 429;
 }
 ```
 
 Opening an address to the internet is an infrastructure step on the server and proxy: it needs its own approval and
 changes nothing on other sites served there.
+
+Each token sends at most 4 calls to the API at once (`RS_MCP_API_CONCURRENCY`) and the connector at most 16 in all
+(`RS_MCP_API_TOTAL`), so one learner's assistant never slows another's; a refused token is answered for a minute
+without asking the API again (ADR-016 §7).
 
 ## Set up an assistant
 

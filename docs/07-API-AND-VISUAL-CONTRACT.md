@@ -2,7 +2,7 @@
 
 ## API conventions
 
-Prefix `/api/v1`. JSON UTF-8; bearer app session via secure HttpOnly cookie, CSRF protection on mutating requests, authenticated owner access. All write requests require `Idempotency-Key` UUID and optional `If-Match` revision. UTC timestamps ISO 8601. Standard errors `{code,message,request_id,details?}` with no model tokens or document text leaked. File downloads require authorization and safe MIME handling. Generated TypeScript client from OpenAPI definition.
+Prefix `/api/v1`. JSON UTF-8; bearer app session via secure HttpOnly cookie, CSRF protection on mutating requests, authenticated owner access. All write requests require `Idempotency-Key` UUID and optional `If-Match` revision. UTC timestamps ISO 8601. Standard errors `{code,message,request_id,details?}` with no model tokens or document text leaked. Each learner may make `RS_LEARNER_REQUESTS_PER_MINUTE` requests a minute (300 by default, web and connector together; ADR-016 §7): over it `429 too_many_requests` with `Retry-After` and `details.retry_after` (seconds). File downloads require authorization and safe MIME handling. Generated TypeScript client from OpenAPI definition.
 
 ## Proposed routes
 
@@ -18,7 +18,7 @@ Prefix `/api/v1`. JSON UTF-8; bearer app session via secure HttpOnly cookie, CSR
 | POST | `/auth/join` | `{code, username, password (≥ 12), timezone}` makes a learner account with an invitation and signs it in (201). `403 invitation_invalid` (used, expired, withdrawn or unknown), `409 username_taken` (names are compared without case), `409 server_full` (`RS_MAX_ACCOUNTS`), `403 cross_site`. The invitation records the account it made (`used_by`); audited `invite.used` and `user.created` (`via: invitation`) |
 | POST | `/auth/sign-in-link` | `{code}` → `{valid, username}` for a sign-in link the operator made (limited like `/auth/invitation`) |
 | POST | `/auth/sign-in-link/use` | `{code, new_password (≥ 12)}`: once, within 24 hours, sets a new password, ends every session of the account and signs in; passkeys and connector tokens stay. `403 sign_in_link_invalid`; audited `auth.password_reset_by_link` |
-| GET | `/server` | The operator only (`403 operator_only`, ADR-016): `{disk {used_bytes, total_bytes, share, state ok/told/full, tell_at 0.7, stop_at 0.8}, accounts {count, max, average_bytes, allowance_bytes}, invitations {open, stopped: null/disk_full/accounts_full, days}, deployment}`. The disk is the one that holds `RS_STORAGE_DIR` |
+| GET | `/server` | The operator only (`403 operator_only`, ADR-016): `{disk {used_bytes, total_bytes, share, state ok/told/full, tell_at 0.7, stop_at 0.8}, accounts {count, max, average_bytes, allowance_bytes}, invitations {open, stopped: null/disk_full/accounts_full, days}, deployment, background {worker running/stopped/unknown, waiting, learners, longest_wait_seconds, last_backup_at, limited_today {times, learners}, requests_per_minute}}`. The disk is the one that holds `RS_STORAGE_DIR`; `background` is numbers only, never names or titles (ADR-016 §7) |
 | GET/POST | `/server/invitations` | The operator only: the last 50 invitations `{id, note, created_at, expires_at, state waiting/used/withdrawn/expired, used_at, used_by}` / POST `{note? ≤ 120}` makes one (201) with `code` once (only its SHA-256 is stored; a replay returns `code: null`); the web shows `/join#inv=<code>`. `409 invitations_stopped` with `details.reason` `disk_full` (80 %) or `accounts_full` (accounts + open invitations ≥ `RS_MAX_ACCOUNTS`); audited `invite.created` |
 | POST | `/server/invitations/{id}/withdraw` | The operator only: the link stops working (`409 invitation_used` once used); audited `invite.withdrawn` |
 | GET | `/server/accounts` | The operator only: `{items: [{id, username, operator, created_at, last_active_at, bytes, near_limit, suspended_at, invited, invitation_note}]}`. `bytes` = the learner's whole space, the same total as their `/settings/space`; `near_limit` at 90 % of the allowance; never file names, courses or notes |
@@ -43,7 +43,7 @@ Prefix `/api/v1`. JSON UTF-8; bearer app session via secure HttpOnly cookie, CSR
 | POST | `/courses/{id}/restore` | Within 30 days: clears exactly the course's stamp (things deleted on their own before stay deleted); 409 `course_exists` when another course took the name; audit `course.restored` |
 | GET/POST | `/courses/{id}/syllabus` | Syllabus objectives and coverage |
 | POST | `/sources` | Multipart upload; create extraction job |
-| GET | `/sources/{id}` | Status, metadata, sections |
+| GET | `/sources/{id}` | Status, metadata, sections. While the file waits its turn (`parse_state: pending`), `files_ahead`: how many of the learner's own files are read before it (never others'; ADR-016 §7) |
 | GET | `/sources/{id}/sections` | Read extracted source sections (`offset`, `limit`). With `page=N` or `section=<id>` the window that holds that page or section; `offset` in the answer says where it starts |
 | GET | `/sources/{id}/pages` | Whether the file's pages can be shown in the web app: `{state: ready\|preparing\|unavailable\|failed\|none, label: page\|slide, count, reason, version}`. `unavailable` = a Word/PowerPoint/OpenDocument file on a server without LibreOffice; an Office file not prepared yet is queued once here |
 | GET | `/sources/{id}/audio` | An audio file for the player: inline, its stored type, byte ranges, `nosniff`, `Cache-Control: private, no-cache`. 409 `not_audio` |
@@ -347,3 +347,5 @@ When the model proposes an invalid block, log only a sanitized validation reason
 - Provider auth revoked (401) or connector token revoked: app remains usable; prompt reconnection, never redirect away mid-edit.
 - Partial SSE failure: event `turn.failed` and preserve saved input; never mark complete.
 - Malformed model JSON: safe fallback, do not blindly persist a grade or execute visuals.
+- `429 too_many_requests` (the learner's per-minute limit, ADR-016 §7): the web app fetches reads again after `Retry-After` (up to three times); a write shows the message and keeps what was typed; the connector tells the assistant to wait and that nothing was lost.
+- `503 drawing_busy` (a page or an assistant's page image waited a minute for a drawing slot): try again; nothing is lost.

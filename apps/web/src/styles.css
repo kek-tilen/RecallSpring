@@ -7808,6 +7808,23 @@ input.switch:focus-visible {
 }
 
 /* Settings › Server (ADR-016): the learners' disk with its 70 % and 80 % marks, and a link shown once. */
+/* Settings › Server › Background work (ADR-016 §7) */
+.server-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 16px;
+  margin: 0;
+}
+
+.server-facts dt {
+  color: var(--muted);
+}
+
+.server-facts dd {
+  margin: 0;
+  font-weight: 600;
+}
+
 .server-gauge {
   position: relative;
   height: 10px;

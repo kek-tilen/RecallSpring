@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from . import limits
 from .db import get_db
 from .errors import ApiError, request_id_var
 from .models import AuthSession, IdempotencyRecord, User
@@ -50,6 +51,7 @@ def current_ctx(request: Request, db: Session = Depends(get_db)) -> Ctx:
     if user is None:
         raise ApiError(401, "not_authenticated", "Sign in to continue.")
     refuse_suspended(user)
+    limits.count_request(user.id)
     accounts.touch(user)
     return Ctx(user=user, session=session, request_id=request_id_var.get())
 

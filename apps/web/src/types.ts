@@ -38,6 +38,16 @@ export interface ServerStatus {
   accounts: { count: number; max: number | null; average_bytes: number; allowance_bytes: number };
   invitations: { open: number; stopped: "disk_full" | "accounts_full" | null; days: number };
   deployment: "self_hosted" | "cloud";
+  /** Background work (ADR-016 §7): numbers only, never names or titles. */
+  background?: {
+    worker: "running" | "stopped" | "unknown";
+    waiting: number;
+    learners: number;
+    longest_wait_seconds: number;
+    last_backup_at: string | null;
+    limited_today: { times: number; learners: number };
+    requests_per_minute: number;
+  };
 }
 
 export interface ServerInvitation {
@@ -315,6 +325,8 @@ export interface Source {
   web_links?: WebLink[]; // origin "web" only
   duration_seconds?: number | null; // audio: the length a browser read
   transcript_source_id?: string | null; // audio: the linked subtitles or text file
+  /** waiting its turn: how many of the learner's own files are read before it (GET /sources/{id} only) */
+  files_ahead?: number | null;
 }
 
 /** A chapter of an audio file: from the file, the transcript's headings, the learner, or an assistant's suggestion. */

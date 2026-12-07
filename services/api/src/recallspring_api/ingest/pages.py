@@ -155,6 +155,12 @@ def prepare(kind: str, sha256: str, original: Path) -> dict[str, object]:
     return meta
 
 
+def drawn(sha256: str, page: int, size: Size) -> Path | None:
+    """The page's WebP when it was drawn before (no drawing slot needed), else None."""
+    target = pages_dir(sha256) / f"{page}-{size}.webp"
+    return target if target.is_file() else None
+
+
 def image(kind: str, sha256: str, original: Path, page: int, size: Size) -> Path:
     """The WebP of one page, drawn on first request. Raises PageFailure."""
     target = pages_dir(sha256) / f"{page}-{size}.webp"

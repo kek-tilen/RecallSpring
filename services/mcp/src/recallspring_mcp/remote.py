@@ -5,7 +5,8 @@ Every request carries a connector token (``Authorization: Bearer rsc_...``, or `
 custom connectors, which keep Authorization for OAuth). The RecallSpring API checks it as it
 checks any connector request: stored there only as a hash, revocable in Settings, counted towards the daily limit
 and recorded in History. This process keeps no secrets of its own: only, in memory, which tokens the API accepted
-in the last few minutes and which MCP session belongs to which token, so one token cannot use another's session.
+in the last few minutes, which it refused in the last minute, and which MCP session belongs to which token, so one
+token cannot use another's session.
 """
 
 from __future__ import annotations
@@ -26,6 +27,8 @@ from .client import RecallSpringClient
 
 TOKEN_PREFIX = "rsc_"
 MAX_TOKEN_CHARS = 200
+REFUSED_SECONDS = 60.0  # a refused token is answered without asking the API for this long (ADR-016 §7)
+REFUSED_MAX = 10_000
 SESSION_HEADER = b"mcp-session-id"
 
 request_client: contextvars.ContextVar[RecallSpringClient | None] = contextvars.ContextVar(
@@ -97,6 +100,9 @@ class TokenGate:
         self.clock = clock
         self.clients: dict[str, RecallSpringClient] = {}
         self.accepted: dict[str, float] = {}  # token digest -> when the API last accepted it
+        # token digest -> until when it is refused without asking the API (ADR-016 §7): a client that keeps
+        # sending a wrong or revoked token costs nothing. A refused token never becomes valid (tokens are random).
+        self.refused: OrderedDict[str, float] = OrderedDict()
         self.sessions: OrderedDict[str, str] = OrderedDict()  # MCP session id -> token digest
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -112,6 +118,9 @@ class TokenGate:
             await _json(send, 401, "invalid_token", NOT_OURS, INVALID)
             return
         digest = _digest(token)
+        if self.refused.get(digest, float("-inf")) > self.clock():
+            await self._refuse(send, 401)
+            return
         if self.clock() - self.accepted.get(digest, float("-inf")) > self.recheck_seconds:
             client = self.clients.get(digest) or self.client_for(token)
             status = await client.check()
@@ -119,6 +128,8 @@ class TokenGate:
                 self.accepted.pop(digest, None)
                 if self.clients.pop(digest, None) is None:
                     await client.aclose()
+                if status in (401, 403):
+                    self._remember_refused(digest)
                 await self._refuse(send, status)
                 return
             self.clients[digest] = client
@@ -143,6 +154,12 @@ class TokenGate:
             await self.app(scope, receive, remember_session)
         finally:
             request_client.reset(reset)
+
+    def _remember_refused(self, digest: str) -> None:
+        self.refused.pop(digest, None)
+        self.refused[digest] = self.clock() + REFUSED_SECONDS
+        while len(self.refused) > REFUSED_MAX:
+            self.refused.popitem(last=False)
 
     async def _refuse(self, send: Send, status: int) -> None:
         if status in (401, 403):
