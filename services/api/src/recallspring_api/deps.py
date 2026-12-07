@@ -36,6 +36,7 @@ class Ctx:
     model: str | None = field(default=None, kw_only=True)
     # An assistant that signed in (OAuth, ADR-016 §9): when its access token ends (the remote connector asks again).
     token_expires_at: datetime | None = field(default=None, kw_only=True)
+    sign_in_id: str | None = field(default=None, kw_only=True)  # an assistant that signed in (OAuth): its sign-in
 
 
 @dataclass

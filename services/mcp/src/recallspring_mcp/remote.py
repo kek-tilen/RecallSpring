@@ -7,7 +7,11 @@ token of an assistant that signed in (``Bearer rso_...``, OAuth, ADR-016 §9). W
 the token as it checks any connector request: stored there only as a hash, revocable in Settings, counted towards
 the daily limit and recorded in History. This process keeps no secrets of its own: only, in memory, which tokens
 the API accepted in the last few minutes (never past a signed-in token's end), which it refused in the last minute,
-and which MCP session belongs to which token, so one token cannot use another's session.
+and which MCP session belongs to which connector token or sign-in, so one cannot use another's session.
+
+After the review of 2026-12-07: tokens are checked with one shared client (a random token costs no client of its
+own), and there is one API client per connector token or per sign-in, not per access token: a signed-in
+assistant's hourly new token replaces the one its client holds, so its MCP session goes on, and nothing piles up.
 """
 
 from __future__ import annotations
@@ -30,6 +34,7 @@ from .client import RecallSpringClient
 TOKEN_PREFIX = "rsc_"
 SIGNED_IN_PREFIX = "rso_"  # an assistant that signed in (OAuth)
 MAX_TOKEN_CHARS = 200
+MAX_CLIENTS = 5000  # connector tokens and sign-ins served at once; the least recently used is closed past this
 REFUSED_SECONDS = 60.0  # a refused token is answered without asking the API for this long (ADR-016 §7)
 REFUSED_MAX = 10_000
 SESSION_HEADER = b"mcp-session-id"
@@ -96,7 +101,7 @@ def token_from(headers: dict[bytes, bytes]) -> str:
 
 
 class TokenGate:
-    """ASGI middleware in front of the MCP app: a connector token on every request, checked with the API."""
+    """ASGI middleware in front of the MCP app: a connector token or sign-in on every request, checked with the API."""
 
     def __init__(
         self,
@@ -105,6 +110,7 @@ class TokenGate:
         *,
         recheck_seconds: float = 300.0,
         max_sessions: int = 1000,
+        max_clients: int = MAX_CLIENTS,
         clock: Callable[[], float] = time.monotonic,
         resource_metadata: str | None = None,
     ) -> None:
@@ -113,15 +119,19 @@ class TokenGate:
         self.client_for = client_for
         self.recheck_seconds = recheck_seconds
         self.max_sessions = max_sessions
+        self.max_clients = max_clients
         self.clock = clock
-        self.clients: dict[str, RecallSpringClient] = {}
-        # token digest -> until when it counts as accepted without asking the API again: recheck_seconds, or less
-        # when a signed-in assistant's access token ends sooner
-        self.accepted: dict[str, float] = {}
+        self.checker: RecallSpringClient | None = None  # checks every token (one per request), keeps none
+        # identity (a connector token's digest, or "sign-in:<id>") -> its API client, least recently used first
+        self.clients: OrderedDict[str, RecallSpringClient] = OrderedDict()
+        self.held: dict[str, tuple[str, float]] = {}  # identity -> (digest of the token its client holds, its end)
+        # token digest -> (identity, until when it counts as accepted without asking the API again): recheck_seconds,
+        # or less when a signed-in assistant's access token ends sooner
+        self.accepted: OrderedDict[str, tuple[str, float]] = OrderedDict()
         # token digest -> until when it is refused without asking the API (ADR-016 §7): a client that keeps
         # sending a wrong or revoked token costs nothing. A refused token never becomes valid (tokens are random).
         self.refused: OrderedDict[str, float] = OrderedDict()
-        self.sessions: OrderedDict[str, str] = OrderedDict()  # MCP session id -> token digest
+        self.sessions: OrderedDict[str, str] = OrderedDict()  # MCP session id -> identity
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":  # lifespan
@@ -139,23 +149,25 @@ class TokenGate:
         if self.refused.get(digest, float("-inf")) > self.clock():
             await self._refuse(send, 401)
             return
-        if self.clock() >= self.accepted.get(digest, float("-inf")):
-            client = self.clients.get(digest) or self.client_for(token)
-            status = await client.check()
+        entry = self.accepted.get(digest)
+        if entry is None or self.clock() >= entry[1] or entry[0] not in self.clients:
+            if self.checker is None:
+                self.checker = self.client_for(token)
+            status, body = await self.checker.hello(token)
             if status != 200:
-                self.accepted.pop(digest, None)
-                if self.clients.pop(digest, None) is None:
-                    await client.aclose()
+                await self._forget_token(digest)
                 if status in (401, 403):
                     self._remember_refused(digest)
                 await self._refuse(send, status)
                 return
-            self.clients[digest] = client
-            ends = client.expires_in if isinstance(getattr(client, "expires_in", None), float) else None
-            self.accepted[digest] = self.clock() + min(self.recheck_seconds, ends if ends is not None else math.inf)
-        client = self.clients[digest]
+            identity = await self._accept(token, digest, body)
+        else:
+            identity = entry[0]
+            self.accepted.move_to_end(digest)
+        self.clients.move_to_end(identity)
+        client = self.clients[identity]
         session = headers.get(SESSION_HEADER, b"").decode("latin-1")
-        if session and self.sessions.get(session) != digest:
+        if session and self.sessions.get(session) != identity:
             await _json(send, 404, "session_not_found", NO_SESSION)
             return
 
@@ -163,7 +175,7 @@ class TokenGate:
             if message["type"] == "http.response.start" and not session:
                 new = dict(message.get("headers", [])).get(SESSION_HEADER)
                 if new:
-                    self.sessions[new.decode("latin-1")] = digest
+                    self.sessions[new.decode("latin-1")] = identity
                     while len(self.sessions) > self.max_sessions:
                         self.sessions.popitem(last=False)
             await send(message)
@@ -173,6 +185,42 @@ class TokenGate:
             await self.app(scope, receive, remember_session)
         finally:
             request_client.reset(reset)
+
+    async def _accept(self, token: str, digest: str, body: dict[str, Any]) -> str:
+        """Remember an accepted token; its identity's client holds the newest of its tokens."""
+        sign_in = body.get("sign_in")
+        identity = f"sign-in:{sign_in}" if isinstance(sign_in, str) and sign_in else digest
+        seconds = body.get("expires_in")
+        ends = self.clock() + (float(seconds) if isinstance(seconds, (int, float)) else math.inf)
+        held = self.held.get(identity)
+        client = self.clients.get(identity)
+        if client is None:
+            client = self.clients[identity] = self.client_for(token)
+            self.held[identity] = (digest, ends)
+        elif held is not None and held[0] != digest and ends >= held[1]:
+            client.set_token(token)  # the sign-in's next hourly token: same client, same MCP session
+            self.accepted.pop(held[0], None)
+            self.held[identity] = (digest, ends)
+        self.accepted.pop(digest, None)
+        self.accepted[digest] = (identity, min(self.clock() + self.recheck_seconds, ends))
+        while len(self.accepted) > 4 * self.max_clients:
+            self.accepted.popitem(last=False)
+        while len(self.clients) > self.max_clients:
+            old, gone = self.clients.popitem(last=False)
+            self.held.pop(old, None)
+            await gone.aclose()
+        return identity
+
+    async def _forget_token(self, digest: str) -> None:
+        """A token the API no longer accepts: if its identity's client holds it, that client is closed (a session
+        still holding it fails its next call, as it should: the token is no longer valid)."""
+        entry = self.accepted.pop(digest, None)
+        identity = entry[0] if entry is not None else digest
+        held = self.held.get(identity)
+        if held is not None and held[0] == digest:
+            self.held.pop(identity, None)
+            if (gone := self.clients.pop(identity, None)) is not None:
+                await gone.aclose()
 
     def _remember_refused(self, digest: str) -> None:
         self.refused.pop(digest, None)

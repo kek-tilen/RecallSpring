@@ -184,3 +184,56 @@ def test_a_signed_in_assistant_is_accepted_only_until_its_token_ends(fake: FakeA
         r = c.post("/mcp", json=INIT, headers=bearer(SIGNED_IN))
         assert r.status_code == 401 and r.json()["error"] == "invalid_token"
         assert calls == [SIGNED_IN, SIGNED_IN]
+
+
+# ---------------------------------------------------------------- after the review of 2026-12-07 (O3, O11)
+
+
+def signed_in_app(tokens: set[str], calls: list[tuple[str, str]], built: list[str]) -> Any:
+    """A fake API where every token in ``tokens`` is an access token of one sign-in ("g1")."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        token = request.headers.get("authorization", "")[7:]
+        path = request.url.path.removeprefix("/api/v1/connector")
+        calls.append((path, token))
+        if token not in tokens:
+            return httpx.Response(401, json={"code": "connector_token_invalid", "message": "Expired."})
+        if path == "/hello":
+            return httpx.Response(200, json={"client": "claude", "expires_in": 3600, "sign_in": "g1"})
+        return httpx.Response(200, json=[{"id": "k1", "title": f"Course for {token}"}])
+
+    def client_for(token: str) -> RecallSpringClient:
+        built.append(token)
+        return RecallSpringClient("http://127.0.0.1:4318", token, transport=httpx.MockTransport(handler))
+
+    security = TransportSecuritySettings(allowed_hosts=["testserver"], allowed_origins=["https://study.example.org"])
+    return build_app(server.mcp, client_for, security)
+
+
+def test_a_sign_ins_session_outlives_its_hourly_token(fake: FakeApi) -> None:
+    tokens = {"rso_hour-1"}
+    calls: list[tuple[str, str]] = []
+    built: list[str] = []
+    gate = signed_in_app(tokens, calls, built)
+    with TestClient(gate) as c:
+        session = connect(c, "rso_hour-1")
+        tokens.add("rso_hour-2")  # an hour later the assistant refreshed
+        r = call(c, "rso_hour-2", session, "list_courses")
+        assert r.status_code == 200 and "Course for rso_hour-2" in r.text  # same session, the new token
+        assert len(gate.clients) == 1 and list(gate.clients) == ["sign-in:g1"]
+
+
+def test_tokens_do_not_pile_up(fake: FakeApi) -> None:
+    tokens: set[str] = set()
+    calls: list[tuple[str, str]] = []
+    built: list[str] = []
+    gate = signed_in_app(tokens, calls, built)
+    with TestClient(gate) as c:
+        for hour in range(50):  # one sign-in used every hour
+            tokens.add(f"rso_hour-{hour}")
+            assert c.post("/mcp", json=INIT, headers=bearer(f"rso_hour-{hour}")).status_code == 200
+        assert len(gate.clients) == 1 and len(gate.accepted) == 1
+        for n in range(30):  # random tokens cost a check, never a client
+            assert c.post("/mcp", json=INIT, headers=bearer(f"rso_random-{n}")).status_code == 401
+        assert len(built) == 2  # the shared checker and the sign-in's client
+        assert len(gate.clients) == 1

@@ -56,7 +56,6 @@ class RecallSpringClient:
     def __init__(self, api_url: str, token: str, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self.api_url = api_url.rstrip("/")
         self._slots: dict[asyncio.AbstractEventLoop, asyncio.Semaphore] = {}  # this token's own (_api_slot)
-        self.expires_in: float | None = None  # set by check() for a signed-in assistant's access token
         self._http = httpx.AsyncClient(
             base_url=f"{self.api_url}/api/v1/connector",
             headers={"Authorization": f"Bearer {token}", "User-Agent": "recallspring-mcp"},
@@ -118,23 +117,29 @@ class RecallSpringClient:
             raise ConnectorError(_error_message(response))
         return response.json()
 
-    async def check(self) -> int:
-        """The status of ``GET /hello`` (the remote connector's token check): 200 accepted, 401 invalid or revoked,
-        429 daily limit, 0 when the API is not reachable. For an assistant that signed in (OAuth), ``expires_in``
-        is kept: seconds until its access token ends."""
-        self.expires_in = None
+    async def hello(self, token: str | None = None) -> tuple[int, dict[str, Any]]:
+        """``GET /hello`` (the remote connector's token check) for ``token`` (default: this client's own): the
+        status (200 accepted, 401 invalid or revoked, 429 daily limit, 0 when the API is not reachable) and, on 200,
+        the body: ``client``, and for an assistant that signed in (OAuth) ``expires_in`` (seconds until its access
+        token ends) and ``sign_in`` (its sign-in's id). Nothing is kept on the client, so one client can check
+        many tokens at once."""
+        headers = {"Authorization": f"Bearer {token}"} if token is not None else None
         try:
             async with _api_slot(self._slots):
-                response = await self._http.get("/hello")
+                response = await self._http.get("/hello", headers=headers)
         except httpx.TransportError:
-            return 0
-        if response.status_code == 200:
-            try:
-                seconds = response.json().get("expires_in")
-            except (ValueError, AttributeError):
-                seconds = None
-            self.expires_in = float(seconds) if isinstance(seconds, (int, float)) else None
-        return response.status_code
+            return 0, {}
+        if response.status_code != 200:
+            return response.status_code, {}
+        try:
+            body = response.json()
+        except ValueError:
+            body = {}
+        return 200, body if isinstance(body, dict) else {}
+
+    def set_token(self, token: str) -> None:
+        """A signed-in assistant's next access token (hourly): the same sign-in keeps its client and MCP session."""
+        self._http.headers["Authorization"] = f"Bearer {token}"
 
     async def aclose(self) -> None:
         await self._http.aclose()

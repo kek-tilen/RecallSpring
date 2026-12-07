@@ -488,6 +488,9 @@ SIGN_IN_ENDED = {
     "refresh_reused": "a used sign-in token came back (it may have been copied)",
     "code_reused": "a used sign-in code came back (it may have been copied)",
     "unused": "not used for 30 days",
+    "replaced": "it signed in again",
+    "app_signed_out": "the assistant signed out",
+    "address_changed": "the server's address changed",
 }
 
 

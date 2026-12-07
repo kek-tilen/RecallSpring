@@ -2341,6 +2341,15 @@ def continue_from_chatgpt(course: str = "") -> str:
     )
 
 
+def _sign_in_offered(public: str) -> bool:
+    """Assistants are told where to sign in (ADR-016 §9) only on an https address or this computer's, as the API
+    offers it; on a plain http address over a network they use a connector token."""
+    from urllib.parse import urlsplit
+
+    host = urlsplit(public).hostname or ""
+    return public.startswith("https://") or host in ("127.0.0.1", "localhost", "::1") or host.endswith(".localhost")
+
+
 def serve_http(host: str, port: int) -> None:
     """The remote connector: the same tools at http://<host>:<port>/mcp, for the proxy to serve at
     RS_REMOTE_URL/mcp. Each request brings its own connector token or signed-in assistant's token; there is no
@@ -2361,7 +2370,7 @@ def serve_http(host: str, port: int) -> None:
         mcp,
         lambda token: RecallSpringClient(api_url, token),
         security_for(public, port),
-        resource_metadata=f"{public}/.well-known/oauth-protected-resource/mcp",  # assistants sign in (ADR-016 §9)
+        resource_metadata=f"{public}/.well-known/oauth-protected-resource/mcp" if _sign_in_offered(public) else None,
     )
     uvicorn.run(app, host=host, port=port, log_level="warning", proxy_headers=True, server_header=False)
 

@@ -172,6 +172,12 @@ learner's own, confirmed second step (or the account deletion they confirm), and
   also end on a sign-in link, deletion, a reused code or refresh token, a change of address and 30 days unused;
   connector tokens stay on Cloud too, with sign-in first where the assistant supports it. Every other
   `/.well-known/` path answers `404` JSON. Details: docs/remote-connector.md.
+- Hardened the same day after an independent security review: known = the exact documented callbacks (Claude,
+  ChatGPT) or Claude Code's metadata address, never a name; "allow only if you started it" on every consent page;
+  no automatic error redirects to unknown apps; metadata reads with a whole-read deadline and no database
+  connection held; a 30-second grace for a refresh token used twice; `/oauth/revoke`; a new sign-in of the same app
+  replaces the old one; one remote-connector client per sign-in; sign-in only on https; IPv6 limits by /64 and
+  server-wide ceilings. Still open for Cloud: an operator view of apps and limits for the assistants' own ranges.
 
 ### 10. Small things
 

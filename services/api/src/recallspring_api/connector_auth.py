@@ -183,6 +183,7 @@ def _signed_in_ctx(db: Session, raw: str, digest: str) -> Ctx:
         request_id=request_id_var.get(),
         client=access.grant.assistant,
         token_expires_at=access.expires_at,
+        sign_in_id=str(access.grant.id),
     )
 
 

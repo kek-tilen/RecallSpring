@@ -1,7 +1,8 @@
 """Test harness: a fresh PostgreSQL database per test run (migrated with Alembic), truncated between tests.
 
 Requires the local dev database (infra/compose.dev.yml). Uses the URL from services/api/.env with the
-database name replaced by ``recallspring_test``; override with RS_TEST_DATABASE_URL.
+database name replaced by ``recallspring_test``. RS_TEST_DATABASE_URL gives another server or database; its name
+must start with ``recallspring_test`` (the run drops and creates it), so two runs can use two databases.
 """
 
 from __future__ import annotations
@@ -22,10 +23,15 @@ def _test_url() -> str:
     from dotenv import dotenv_values
     from sqlalchemy import make_url
 
-    base = os.environ.get("RS_TEST_DATABASE_URL") or dotenv_values(API_DIR / ".env").get("RS_DATABASE_URL")
+    own = os.environ.get("RS_TEST_DATABASE_URL")
+    base = own or dotenv_values(API_DIR / ".env").get("RS_DATABASE_URL")
     if not base:
         raise RuntimeError("Set RS_TEST_DATABASE_URL or create services/api/.env (see .env.example)")
-    return make_url(base).set(database=TEST_DB).render_as_string(hide_password=False)
+    url = make_url(base)
+    name = url.database if own and url.database else TEST_DB
+    if not name.startswith(TEST_DB):  # the run drops this database: never a real one
+        raise RuntimeError(f"The test database name must start with {TEST_DB!r}; RS_TEST_DATABASE_URL names {name!r}")
+    return url.set(database=name).render_as_string(hide_password=False)
 
 
 # Configure the environment before any application module reads settings.

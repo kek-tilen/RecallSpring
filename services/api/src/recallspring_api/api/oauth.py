@@ -2,9 +2,9 @@
 
 ``root_router`` sits at the server's root, where the MCP authorization specification expects it:
 ``/.well-known/oauth-protected-resource[/mcp]``, ``/.well-known/oauth-authorization-server``, ``/oauth/authorize``
-(a redirect to the web page ``/oauth/consent``), ``/oauth/token`` and ``/oauth/register``. They answer in OAuth's
-own JSON (``error``, ``error_description``), never with the web app, and only when the remote connector has an
-address (``RS_REMOTE_URL``); otherwise 404.
+(a redirect to the web page ``/oauth/consent``), ``/oauth/token``, ``/oauth/revoke`` and ``/oauth/register``.
+They answer in OAuth's own JSON (``error``, ``error_description``), never with the web app, and only when sign-in is
+offered (``RS_REMOTE_URL`` set, https or this computer); otherwise 404.
 
 ``router`` (under ``/api/v1``) serves the page: what the app asks, and the learner's Allow or Cancel, with the
 learner's session and CSRF token like every other change. The request id travels in the body, not the address.
@@ -12,6 +12,7 @@ learner's session and CSRF token like every other change. The request id travels
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import uuid
 from typing import Any
@@ -35,25 +36,55 @@ router = APIRouter(tags=["oauth"])
 NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
 
 # Per address (ADR-016 §9): reading an app's metadata and registering cost the server something, so a caller
-# cannot make it do either without end. In-process like the sign-in limiter (one API process per server).
-_LIMITS: dict[str, tuple[int, int]] = {"authorize": (60, 60), "token": (120, 60), "register": (20, 3600)}
+# cannot make it do either without end. In-process like the sign-in limiter (one API process per server). An IPv6
+# caller counts by its /64 (one connection's addresses), and registrations have a server-wide ceiling a day too.
+_LIMITS: dict[str, tuple[int, int]] = {
+    "authorize": (60, 60),
+    "token": (120, 60),
+    "register": (20, 3600),
+    "register_all": (500, 86_400),
+}
+SWEEP_KEYS = 10_000  # past this many remembered callers, keys without recent requests are forgotten
 _limiters: dict[str, LoginRateLimiter] = {}
 
 
 def reset_limits() -> None:
     """Tests: start with nothing counted."""
     _limiters.clear()
+    oauth.reset_memory()
 
 
-def _over(request: Request, name: str) -> bool:
+def caller(request: Request) -> str:
+    """The caller's address as the limits count it: IPv4 as is, IPv6 by its /64."""
+    host = request.client.host if request.client else "unknown"
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return host
+    if isinstance(address, ipaddress.IPv6Address):
+        if address.ipv4_mapped is not None:
+            return str(address.ipv4_mapped)
+        return str(ipaddress.ip_network(f"{address}/64", strict=False))
+    return str(address)
+
+
+def _over(request: Request, name: str, key: str | None = None) -> bool:
     limiter = _limiters.get(name)
     if limiter is None:
         limiter = _limiters[name] = LoginRateLimiter(*_LIMITS[name])
-    key = request.client.host if request.client else "unknown"
+    if len(limiter) > SWEEP_KEYS:
+        limiter.sweep()
+    key = key or caller(request)
     if limiter.blocked(key):
         return True
     limiter.record_failure(key)  # every request counts, not only failures
     return False
+
+
+def _too_many(description: str, seconds: int) -> JSONResponse:
+    response = _oauth_error(429, "temporarily_unavailable", description)
+    response.headers["Retry-After"] = str(seconds)
+    return response
 
 
 def _oauth_error(status: int, error: str, description: str) -> JSONResponse:
@@ -103,9 +134,11 @@ def authorize(request: Request, db: Session = Depends(get_db)) -> Response:
         return _not_offered()
     if _over(request, "authorize"):
         return _page(problem="busy")
-    params = {k: v for k, v in request.query_params.items()}
+    items = request.query_params.multi_items()
+    params = dict(items)
+    repeated = frozenset(k for k in params if sum(1 for name, _ in items if name == k) > 1)
     try:
-        started = oauth.start(db, params)
+        started = oauth.start(db, params, repeated=repeated)
     except oauth.PageError as exc:
         db.commit()  # a metadata document read is kept even when the request is refused
         return _page(problem=exc.reason.split(":", 1)[0])
@@ -121,10 +154,10 @@ async def token(request: Request, db: Session = Depends(get_db)) -> Response:
     if not oauth.enabled():
         return _not_offered()
     if _over(request, "token"):
-        return _oauth_error(429, "invalid_request", "Too many requests; try again in a minute.")
-    if not request.headers.get("content-type", "").startswith("application/x-www-form-urlencoded"):
-        return _oauth_error(400, "invalid_request", "Send the request form-encoded.")
-    form = {k: v for k, v in (await request.form()).items() if isinstance(v, str)}
+        return _too_many("Too many requests from this address; try again in a minute.", 60)
+    form = await _form(request)
+    if isinstance(form, Response):
+        return form
     try:
         body = oauth.exchange(db, form)
     except oauth.OAuthError as exc:
@@ -134,15 +167,43 @@ async def token(request: Request, db: Session = Depends(get_db)) -> Response:
     return JSONResponse(body, headers=NO_STORE)
 
 
+async def _form(request: Request) -> dict[str, str] | Response:
+    """The form of a token or revocation request; a parameter sent twice is refused (OAuth 2.1 §3.2)."""
+    if not request.headers.get("content-type", "").startswith("application/x-www-form-urlencoded"):
+        return _oauth_error(400, "invalid_request", "Send the request form-encoded.")
+    items = [(k, v) for k, v in (await request.form()).multi_items() if isinstance(v, str)]
+    form = dict(items)
+    if len(form) != len(items):
+        return _oauth_error(400, "invalid_request", "A parameter was sent more than once.")
+    return form
+
+
+@root_router.post("/oauth/revoke")
+async def revoke(request: Request, db: Session = Depends(get_db)) -> Response:
+    """The app signs out (RFC 7009): its sign-in ends. Always 200 for a well-formed request."""
+    if not oauth.enabled():
+        return _not_offered()
+    if _over(request, "token"):
+        return _too_many("Too many requests from this address; try again in a minute.", 60)
+    form = await _form(request)
+    if isinstance(form, Response):
+        return form
+    oauth.revoke(db, form)
+    db.commit()
+    return Response(status_code=200, headers=NO_STORE)
+
+
 @root_router.post("/oauth/register")
 async def register(request: Request, db: Session = Depends(get_db)) -> Response:
     if not oauth.enabled():
         return _not_offered()
     if _over(request, "register"):
-        return _oauth_error(429, "invalid_request", "Too many registrations from this address; try again later.")
+        return _too_many("Too many registrations from this address; try again later.", 3600)
+    if _over(request, "register_all", "all"):
+        return _too_many("This server takes no more registrations today; try again tomorrow.", 3600)
     try:
         body: Any = json.loads(await request.body())
-    except ValueError:
+    except (ValueError, RecursionError):
         return _oauth_error(400, "invalid_client_metadata", "The registration must be JSON.")
     try:
         answer = oauth.register(db, body)

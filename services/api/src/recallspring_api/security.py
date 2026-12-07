@@ -124,3 +124,13 @@ class LoginRateLimiter:
     def reset(self, key: str) -> None:
         with self._lock:
             self._failures.pop(key, None)
+
+    def sweep(self) -> None:
+        """Forget every key without recent failures (a key is otherwise forgotten only when it comes again)."""
+        with self._lock:
+            now = time.monotonic()
+            for key in list(self._failures):
+                self._trim(key, now)
+
+    def __len__(self) -> int:
+        return len(self._failures)

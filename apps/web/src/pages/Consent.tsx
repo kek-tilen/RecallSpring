@@ -11,6 +11,10 @@ import { Frame } from "./Join";
  * `/oauth/authorize`; the server checks the app and its return address and sends the browser here with a request id
  * (`?request=…`), or with `?problem=…` when the request cannot be used. Signed out, the normal sign-in comes first and
  * returns here. Allow or Cancel sends the browser back to the app, at the address the server checked.
+ *
+ * After the review of 2026-12-07: an app counts as known only when the server verified it (a documented callback, or
+ * Claude Code's published address), never by its name; every page says "allow only if you started this yourself",
+ * as a warning for apps on this computer and unknown apps, because anyone can start a request and send the link.
  */
 
 const PROBLEMS: Record<string, string> = {
@@ -23,7 +27,11 @@ const PROBLEMS: Record<string, string> = {
   metadata_confidential: "The app needs a secret; RecallSpring offers sign-in to apps without one.",
   metadata_redirects: "The app's description names a return address RecallSpring does not accept.",
   not_offered: "Assistants cannot sign in on this server.",
-  busy: "Too many sign-in requests came from your address. Wait a minute.",
+  busy: "Too many sign-in requests right now. Wait a minute and try again.",
+  invalid_request: "The app's request is incomplete or sends a value twice.",
+  unsupported_response_type: "The app asked for a kind of sign-in RecallSpring does not offer.",
+  invalid_scope: "The app asked for a permission RecallSpring does not have.",
+  invalid_target: "The app asked to sign in to another server.",
 };
 
 function Problem({ reason }: { reason: string }) {
@@ -103,7 +111,16 @@ export function ConsentPage() {
           Not you?
         </button>
       </p>
-      {!r.known && !r.on_this_computer && (
+      {r.on_this_computer ? (
+        <p className="notice warn small" style={{ margin: 0 }}>
+          Allow only if you started this sign-in yourself just now, from {r.known ? r.name : "this app"} on this computer. Any app, or a link
+          someone sent you, can start one.
+        </p>
+      ) : r.known ? (
+        <p className="notice small" style={{ margin: 0 }}>
+          Allow only if you just added RecallSpring in your own {r.name}. If someone sent you this link, press Cancel.
+        </p>
+      ) : (
         <p className="notice warn small" style={{ margin: 0 }}>
           RecallSpring does not know this app. It would return you to <strong>{r.return_host}</strong>. Allow it only if you added it yourself just
           now.
@@ -122,7 +139,7 @@ export function ConsentPage() {
       </div>
       <p className="tiny muted" style={{ margin: 0 }}>
         {r.on_this_computer
-          ? `Returns you to an app on this computer. Allow only if you started the sign-in from ${r.known ? r.name : "it"} just now.`
+          ? "Returns you to an app on this computer."
           : `${r.known ? `Its grades are labelled ${r.name}. ` : ""}Returns you to ${r.return_host}.`}{" "}
         Disconnect any time in Settings › Assistants.
       </p>

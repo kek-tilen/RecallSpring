@@ -15,7 +15,14 @@ and apps on the learner's own computer (loopback); a server of one's own accepts
 that RecallSpring does not know it. Every new sign-in shows the page; refreshing a running one never asks.
 
 Codes, refresh and access tokens and request ids are random and stored only as SHA-256 hashes. A code works once
-within a minute; using it again ends the sign-in it made. A refresh token used twice ends its sign-in too.
+within a minute; using it again ends the sign-in it made. A refresh token used twice ends its sign-in too, unless the
+second use comes within a few seconds of the first (an app that retried or refreshed from two places at once).
+
+After the independent review of 2026-12-07: "known" means an exact documented return address (Claude's and
+ChatGPT's callbacks) or Claude Code's published metadata address, never an app's own name; every app on the
+learner's computer gets the "only if you started it" warning; errors go back automatically only to known and
+loopback addresses; reading a metadata document has a deadline for the whole read and holds no database connection;
+sign-in is offered only on an https address (or this computer's).
 """
 
 from __future__ import annotations
@@ -26,6 +33,8 @@ import ipaddress
 import json
 import re
 import secrets
+import threading
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -33,7 +42,8 @@ from typing import Any
 from urllib.parse import urlencode, urlsplit
 
 import httpx
-from sqlalchemy import delete, exists, select, update
+from sqlalchemy import delete, exists, func, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from .. import clock
@@ -54,23 +64,52 @@ REFRESH_DAYS = 30
 REQUEST_MINUTES = 10
 CODE_SECONDS = 60
 METADATA_HOURS = 24  # a client's metadata document is read again after this long
-REGISTERED_UNUSED_HOURS = 24  # a registration never used for a sign-in is removed after this long
+UNSTARTED_HOURS = 24  # an app that never started a sign-in is removed after this long
+KEEP_CLIENT_DAYS = 365  # an app that started one is kept this long after its last use (it holds its client_id)
+REFRESH_GRACE_SECONDS = 30  # a refresh token used again this soon: refused, but the sign-in is not ended
 MAX_METADATA_BYTES = 16_384
-METADATA_TIMEOUT = 5.0
+METADATA_SECONDS = 5.0  # the whole read of a metadata document, connecting included
+METADATA_READ_SECONDS = 2.0  # each step of it (so the deadline is passed by at most this much)
+METADATA_AT_ONCE = 4  # metadata documents read at the same time, server-wide
+FAILED_SECONDS = 60.0  # a metadata address that could not be read is not read again for this long
+FAILED_MAX = 1000
+MAX_OPEN_REQUESTS = 500  # unanswered sign-in requests at once, server-wide
 MAX_REDIRECT_URIS = 10
 MAX_URI_CHARS = 2048
 
-# Return addresses RecallSpring knows (2026-12-07). Claude's connector documentation names claude.ai's callback and
-# says it may move to claude.com; ChatGPT's connectors return to chatgpt.com.
-KNOWN_HOSTS: dict[str, str] = {"claude.ai": "claude", "claude.com": "claude", "chatgpt.com": "chatgpt"}
+# Return addresses RecallSpring knows (2026-12-07): the callbacks Claude's and ChatGPT's connector documentation name.
+# Only these count as Claude or ChatGPT, and only these are accepted from the internet on Cloud.
+KNOWN_CALLBACKS: dict[str, str] = {
+    "https://claude.ai/api/mcp/auth_callback": "claude",
+    "https://claude.com/api/mcp/auth_callback": "claude",
+    "https://chatgpt.com/connector_platform_oauth_redirect": "chatgpt",
+}
+_CHATGPT_CALLBACK = re.compile(r"https://chatgpt\.com/connector/oauth/[A-Za-z0-9_-]{1,100}")  # per-connector form
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 CLAUDE_CODE_CLIENT = "https://claude.ai/oauth/claude-code-client-metadata"
+# An app on the learner's computer names itself; the name only picks the label for its grades, never "known".
 _NAME_HINTS = (("codex", "codex"), ("claude", "claude"), ("antigravity", "antigravity"), ("gemini", "antigravity"))
-_VERIFIER = re.compile(r"^[A-Za-z0-9._~-]{43,128}$")
-_CHALLENGE = re.compile(r"^[A-Za-z0-9_-]{43}$")  # base64url of a SHA-256, no padding
+_VERIFIER = re.compile(r"[A-Za-z0-9._~-]{43,128}")
+_CHALLENGE = re.compile(r"[A-Za-z0-9_-]{43}")  # base64url of a SHA-256, no padding
+_HOST = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 # Tests replace this (httpx.MockTransport); None is the real network.
 TRANSPORT: httpx.BaseTransport | None = None
+
+_fetching = threading.BoundedSemaphore(METADATA_AT_ONCE)
+_failed: dict[str, tuple[float, str]] = {}  # metadata address -> (until, reason)
+_failed_lock = threading.Lock()
+
+
+def reset_memory() -> None:
+    """Tests: forget metadata addresses that could not be read."""
+    with _failed_lock:
+        _failed.clear()
+
+
+def has_control(value: str) -> bool:
+    return bool(_CONTROL.search(value))
 
 
 class OAuthError(Exception):
@@ -95,9 +134,18 @@ class PageError(Exception):
 
 
 def issuer() -> str | None:
-    """This server's address (``RS_REMOTE_URL``); sign-in is offered only when the remote connector is."""
+    """This server's address (``RS_REMOTE_URL``) when sign-in is offered: the remote connector has an address, and
+    it is https or this computer's (codes and tokens never travel unencrypted over a network; connector tokens keep
+    working on an http address as before)."""
     url = get_settings().remote_url
-    return url.rstrip("/") if url else None
+    if not url:
+        return None
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    on_this_computer = host in LOOPBACK or host.endswith(".localhost")
+    if parts.scheme != "https" and not (parts.scheme == "http" and on_this_computer):
+        return None
+    return url.rstrip("/")
 
 
 def enabled() -> bool:
@@ -131,6 +179,8 @@ def authorization_server_metadata() -> dict[str, Any]:
         "authorization_endpoint": f"{base}/oauth/authorize",
         "token_endpoint": f"{base}/oauth/token",
         "registration_endpoint": f"{base}/oauth/register",
+        "revocation_endpoint": f"{base}/oauth/revoke",
+        "revocation_endpoint_auth_methods_supported": ["none"],
         "scopes_supported": [SCOPE],
         "response_types_supported": ["code"],
         "response_modes_supported": ["query"],
@@ -153,11 +203,19 @@ def _loopback(parts: Any) -> bool:
     return parts.scheme == "http" and (parts.hostname or "") in LOOPBACK
 
 
+def known_callback(uri: str) -> str | None:
+    """The assistant behind one of the documented return addresses (exactly), or None."""
+    return KNOWN_CALLBACKS.get(uri) or ("chatgpt" if _CHATGPT_CALLBACK.fullmatch(uri) else None)
+
+
 def redirect_refusal(uri: Any) -> str | None:
-    """Why a return address may not be registered, or None. https (on Cloud only the known hosts), or an app on the
-    learner's own computer (http on loopback, any port). No fragment, no user name, no other scheme."""
+    """Why a return address may not be registered, or None. https with a plain host name and the default port (on
+    Cloud only the known callbacks), or an app on the learner's own computer (http on loopback, any port). No
+    fragment, no user name, no control characters or backslashes, no other scheme."""
     if not isinstance(uri, str) or not uri or len(uri) > MAX_URI_CHARS:
         return "a return address must be text of at most 2048 characters"
+    if has_control(uri) or "\\" in uri or " " in uri:
+        return "a return address must not contain spaces, backslashes or control characters"
     try:
         parts = urlsplit(uri)
         parts.port  # noqa: B018 - raises on a port that is not a number
@@ -169,9 +227,17 @@ def redirect_refusal(uri: Any) -> str | None:
         return None
     if parts.scheme != "https":
         return "a return address must use https, or http on this computer (127.0.0.1, localhost)"
-    if _cloud() and parts.hostname not in KNOWN_HOSTS:
+    if parts.port is not None or not _HOST.fullmatch(parts.hostname) or parts.netloc != parts.hostname:
+        return "a return address must use a plain host name and the default port"
+    if _cloud() and known_callback(uri) is None:
         return "this server accepts sign-ins only from known assistants and apps on your own computer"
     return None
+
+
+def _trusted_return(uri: str) -> bool:
+    """Errors may go back to the app on their own only at a known callback or on the learner's computer; any other
+    app gets RecallSpring's page, so a link on this server cannot send a browser to an address anyone registered."""
+    return known_callback(uri) is not None or _loopback(urlsplit(uri))
 
 
 def _same_redirect(registered: str, given: str) -> bool:
@@ -194,9 +260,9 @@ def _same_redirect(registered: str, given: str) -> bool:
 
 @dataclass(frozen=True)
 class Asking:
-    assistant: str  # claude | codex | antigravity | chatgpt | other
+    assistant: str  # claude | codex | antigravity | chatgpt | other: the label of its grades and in Settings
     name: str  # shown on the page and in Settings
-    known: bool  # RecallSpring knows the app (a known return host, or an assistant on this computer it names)
+    known: bool  # verified: a documented callback, or Claude Code's published metadata address; never a name
     on_this_computer: bool
     return_host: str  # "claude.ai"; "" for this computer
 
@@ -204,17 +270,16 @@ class Asking:
 def asking(client: OAuthClient, redirect_uri: str) -> Asking:
     parts = urlsplit(redirect_uri)
     host = parts.hostname or ""
-    if host in KNOWN_HOSTS:
-        kind = KNOWN_HOSTS[host]
+    if (kind := known_callback(redirect_uri)) is not None:
         return Asking(kind, assistants.name_of(kind), True, False, host)
     if _loopback(parts):
-        lowered = client.client_name.lower()
         if client.client_id == CLAUDE_CODE_CLIENT:
-            kind = "claude"
-        else:
-            kind = next((k for hint, k in _NAME_HINTS if hint in lowered), "other")
-        name = assistants.name_of(kind) if kind != "other" else client.client_name
-        return Asking(kind, name, kind != "other", True, "")
+            return Asking("claude", assistants.name_of("claude"), True, True, "")
+        # Anyone can register an app with any name, so a name never makes it known: the page says "calling
+        # itself" and warns. The name still picks the label for its grades (Codex has no verifiable identity).
+        lowered = client.client_name.lower()
+        kind = next((k for hint, k in _NAME_HINTS if hint in lowered), "other")
+        return Asking(kind, client.client_name, False, True, "")
     return Asking("other", client.client_name, False, False, host)
 
 
@@ -222,8 +287,17 @@ def asking(client: OAuthClient, redirect_uri: str) -> Asking:
 
 
 def _clean_name(value: Any, fallback: str) -> str:
-    text = " ".join(str(value).split())[:100] if isinstance(value, str) else ""
-    return text or fallback
+    """An app's name as shown: one line, no control characters, at most 100 characters."""
+    text = " ".join(_CONTROL.sub(" ", value).split()) if isinstance(value, str) else ""
+    return (text or " ".join(_CONTROL.sub(" ", fallback).split()) or "An app")[:100]
+
+
+def _text_list(value: Any, default: list[str]) -> list[str] | None:
+    if value is None:
+        return default
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        return None
+    return value
 
 
 def _check_redirects(uris: Any) -> list[str]:
@@ -243,11 +317,11 @@ def register(db: Session, body: Any) -> dict[str, Any]:
     method = body.get("token_endpoint_auth_method", "none")
     if method not in ("none", "client_secret_post", "client_secret_basic"):
         raise OAuthError(400, "invalid_client_metadata", "Only public clients (no secret) can register here.")
-    grants = body.get("grant_types", ["authorization_code", "refresh_token"])
-    if not isinstance(grants, list) or not set(grants) <= {"authorization_code", "refresh_token"}:
+    grants = _text_list(body.get("grant_types"), ["authorization_code", "refresh_token"])
+    if grants is None or not set(grants) <= {"authorization_code", "refresh_token"}:
         raise OAuthError(400, "invalid_client_metadata", "Only authorization_code and refresh_token are offered.")
-    types = body.get("response_types", ["code"])
-    if not isinstance(types, list) or set(types) - {"code"}:
+    types = _text_list(body.get("response_types"), ["code"])
+    if types is None or set(types) - {"code"}:
         raise OAuthError(400, "invalid_client_metadata", "Only the response type code is offered.")
     row = OAuthClient(
         client_id=CLIENT_PREFIX + secrets.token_urlsafe(24),
@@ -292,39 +366,78 @@ def _metadata_address_refusal(url: str) -> str | None:
     return None
 
 
+def _read_metadata(url: str) -> bytes:
+    """At most 16 KB, uncompressed, within METADATA_SECONDS for the whole read (each step at most
+    METADATA_READ_SECONDS, so a server that sends a byte now and then is cut off by the deadline)."""
+    deadline = time.monotonic() + METADATA_SECONDS
+    headers = {"Accept": "application/json", "Accept-Encoding": "identity"}
+    with (
+        httpx.Client(transport=TRANSPORT, timeout=METADATA_READ_SECONDS, follow_redirects=False) as client,
+        client.stream("GET", url, headers=headers) as response,
+    ):
+        if response.status_code != 200:
+            raise PageError("metadata_unavailable")
+        if response.headers.get("content-encoding", "identity").strip().lower() not in ("", "identity"):
+            raise PageError("metadata_unavailable")  # asked for identity: never inflate a body here
+        content = bytearray()
+        for chunk in response.iter_bytes():  # identity only (checked above): the bytes as sent
+            content += chunk
+            if len(content) > MAX_METADATA_BYTES:
+                raise PageError("metadata_too_large")
+            if time.monotonic() > deadline:
+                raise PageError("metadata_unavailable")
+        if time.monotonic() > deadline:
+            raise PageError("metadata_unavailable")
+    return bytes(content)
+
+
 def _fetch_metadata(url: str) -> dict[str, Any]:
-    """The app's client ID metadata document: small JSON, https, no redirects, a few seconds at most."""
+    """The app's client ID metadata document: small JSON, https, no redirects, a few seconds at most. A few at once
+    server-wide; an address that could not be read is answered from memory for a minute."""
     if why := _metadata_address_refusal(url):
         raise PageError(f"metadata_address:{why}")
+    now = time.monotonic()
+    with _failed_lock:
+        until, reason = _failed.get(url, (0.0, ""))
+    if until > now:
+        raise PageError(reason)
+    if not _fetching.acquire(blocking=False):
+        raise PageError("busy")
     try:
-        with (
-            httpx.Client(transport=TRANSPORT, timeout=METADATA_TIMEOUT, follow_redirects=False) as client,
-            client.stream("GET", url, headers={"Accept": "application/json"}) as response,
-        ):
-            if response.status_code != 200:
-                raise PageError("metadata_unavailable")
-            content = bytearray()
-            for chunk in response.iter_bytes():
-                content += chunk
-                if len(content) > MAX_METADATA_BYTES:
-                    raise PageError("metadata_too_large")
-        doc = json.loads(bytes(content))
-    except (httpx.HTTPError, ValueError) as exc:
+        doc = json.loads(_read_metadata(url))
+        if not isinstance(doc, dict) or doc.get("client_id") != url:
+            raise PageError("metadata_mismatch")
+        if doc.get("token_endpoint_auth_method", "none") != "none":
+            raise PageError("metadata_confidential")
+        try:
+            doc["redirect_uris"] = _check_redirects(doc.get("redirect_uris"))
+        except OAuthError as exc:
+            raise PageError("metadata_redirects") from exc
+        return doc
+    except PageError as exc:
+        _remember_failure(url, exc.reason)
+        raise
+    except (httpx.HTTPError, ValueError, RecursionError) as exc:
+        _remember_failure(url, "metadata_unavailable")
         raise PageError("metadata_unavailable") from exc
-    if not isinstance(doc, dict) or doc.get("client_id") != url:
-        raise PageError("metadata_mismatch")
-    if doc.get("token_endpoint_auth_method", "none") != "none":
-        raise PageError("metadata_confidential")
-    try:
-        doc["redirect_uris"] = _check_redirects(doc.get("redirect_uris"))
-    except OAuthError as exc:
-        raise PageError("metadata_redirects") from exc
-    return doc
+    finally:
+        _fetching.release()
+
+
+def _remember_failure(url: str, reason: str) -> None:
+    with _failed_lock:
+        _failed.pop(url, None)
+        _failed[url] = (time.monotonic() + FAILED_SECONDS, reason)
+        while len(_failed) > FAILED_MAX:
+            _failed.pop(next(iter(_failed)))
 
 
 def find_client(db: Session, client_id: str) -> OAuthClient | None:
-    """A registered app, or a metadata app (read now when new or older than a day). None: unknown."""
-    if not client_id or len(client_id) > 512:
+    """A registered app, or a metadata app (read now when new or older than a day). None: unknown.
+
+    The document is read with no database connection held (the session is rolled back first; nothing was written),
+    so slow app servers cannot use up the pool; two first requests for one new app both end with the same row."""
+    if not client_id or len(client_id) > 512 or has_control(client_id):
         return None
     row = db.scalar(select(OAuthClient).where(OAuthClient.client_id == client_id))
     if not client_id.startswith("https://"):
@@ -332,15 +445,20 @@ def find_client(db: Session, client_id: str) -> OAuthClient | None:
     now = clock.now()
     if row is not None and row.fetched_at and now - row.fetched_at < timedelta(hours=METADATA_HOURS):
         return row
+    db.rollback()  # gives the connection back while the app's server answers
     doc = _fetch_metadata(client_id)
-    if row is None:
-        row = OAuthClient(client_id=client_id, kind="metadata", client_name="", redirect_uris=[])
-        db.add(row)
-    row.client_name = _clean_name(doc.get("client_name"), urlsplit(client_id).hostname or "An app")
-    row.redirect_uris = doc["redirect_uris"]
-    row.fetched_at = now
-    db.flush()
-    return row
+    values = {
+        "client_name": _clean_name(doc.get("client_name"), urlsplit(client_id).hostname or "An app"),
+        "redirect_uris": doc["redirect_uris"],
+        "fetched_at": now,
+    }
+    db.execute(
+        pg_insert(OAuthClient)
+        .values(id=uuid.uuid4(), client_id=client_id, kind="metadata", **values)
+        .on_conflict_do_update(index_elements=[OAuthClient.client_id], set_=values)
+    )
+    fresh = select(OAuthClient).where(OAuthClient.client_id == client_id).execution_options(populate_existing=True)
+    return db.scalar(fresh)
 
 
 # ---------------------------------------------------------------- the sign-in request
@@ -362,12 +480,14 @@ class Started:
     redirect: str | None = None
 
 
-def start(db: Session, params: dict[str, str]) -> Started:
+def start(db: Session, params: dict[str, str], *, repeated: frozenset[str] = frozenset()) -> Started:
     """``GET /oauth/authorize``. Problems with the app or its return address show RecallSpring's own page
     (``PageError``): the learner is never sent to an address that was not checked. Other problems go back to the
-    app as OAuth errors."""
+    app as OAuth errors, but only to a known callback or the learner's computer; any other app gets the page too."""
     if not enabled():
         raise PageError("not_offered")
+    if repeated & {"client_id", "redirect_uri"}:  # which app, or where to: never a guess (OAuth 2.1 §3.1)
+        raise PageError("invalid_request")
     client = find_client(db, params.get("client_id", ""))
     if client is None:
         raise PageError("unknown_app")
@@ -381,23 +501,36 @@ def start(db: Session, params: dict[str, str]) -> Started:
         if not redirect_uri or redirect_refusal(redirect_uri):
             raise PageError("redirect_uri")
     state = params.get("state")
+    if state is not None and (len(state) > 1024 or has_control(state)):
+        state = None  # not sent back; the request is refused below
 
     def back(error: str, description: str) -> Started:
+        if not _trusted_return(redirect_uri):  # never an automatic redirect to an address anyone registered
+            raise PageError(error)
         return Started(redirect=_error_redirect(redirect_uri, error, description, state))
 
+    if repeated:
+        return back("invalid_request", "A parameter was sent more than once.")
     if params.get("response_type") != "code":
         return back("unsupported_response_type", "Only response_type=code is offered.")
     challenge = params.get("code_challenge", "")
-    if params.get("code_challenge_method") != "S256" or not _CHALLENGE.match(challenge):
+    if params.get("code_challenge_method") != "S256" or not _CHALLENGE.fullmatch(challenge):
         return back("invalid_request", "PKCE with code_challenge_method=S256 is required.")
-    if state is not None and len(state) > 1024:
-        return back("invalid_request", "state is too long.")
+    if params.get("state") is not None and state is None:
+        return back("invalid_request", "state is too long or contains control characters.")
     scopes = set((params.get("scope") or SCOPE).split()) - {"offline_access"}
     if scopes - {SCOPE}:
         return back("invalid_scope", f"The only scope is {SCOPE}.")
     target = params.get("resource")
     if target is not None and target.rstrip("/") != resource():
         return back("invalid_target", f"The resource is {resource()}.")
+    open_now = db.scalar(
+        select(func.count())
+        .select_from(OAuthRequest)
+        .where(OAuthRequest.decision.is_(None), OAuthRequest.expires_at > clock.now())
+    )
+    if (open_now or 0) >= MAX_OPEN_REQUESTS:  # a server-wide ceiling, whatever the callers' addresses (2026-12-07)
+        raise PageError("busy")
     raw = secrets.token_urlsafe(32)
     db.add(
         OAuthRequest(
@@ -473,7 +606,7 @@ def decide(db: Session, raw: str, user: User, allow: bool, request_id: str | Non
 
 
 def _pkce_ok(verifier: str, challenge: str) -> bool:
-    if not _VERIFIER.match(verifier):
+    if not _VERIFIER.fullmatch(verifier):
         return False
     digest = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).rstrip(b"=").decode()
     return secrets.compare_digest(digest, challenge)
@@ -570,6 +703,16 @@ def _from_code(db: Session, form: dict[str, str]) -> dict[str, Any]:
     row.exchanged_at = now
     row.grant_id = grant.id
     client.last_used_at = now
+    # The same app signing in again for the same learner (Claude after its connector was added again) replaces the
+    # earlier sign-in rather than leaving it running. Codex on two computers registers twice: two apps, two sign-ins.
+    earlier = select(OAuthGrant.id).where(
+        OAuthGrant.user_id == user.id,
+        OAuthGrant.client_row_id == client.id,
+        OAuthGrant.ended_at.is_(None),
+        OAuthGrant.id != grant.id,
+    )
+    for gid in db.scalars(earlier).all():
+        end_grant(db, gid, "replaced", None)
     audit(
         db,
         actor_id=user.id,
@@ -594,8 +737,11 @@ def _from_refresh(db: Session, form: dict[str, str]) -> dict[str, Any]:
     if grant is None or grant.ended_at is not None:
         raise OAuthError(400, "invalid_grant", INVALID_GRANT)
     now = clock.now()
-    if token.used_at is not None:  # used twice: one of the two copies was stolen (OAuth 2.1 §4.3.1)
-        end_grant(db, grant.id, "refresh_reused", None)
+    if token.used_at is not None:  # used twice: one of the two copies may have been stolen (OAuth 2.1 §4.3.1)
+        if now - token.used_at > timedelta(seconds=REFRESH_GRACE_SECONDS):
+            end_grant(db, grant.id, "refresh_reused", None)
+        # Within a few seconds it is an app that retried or refreshed from two places at once (decided after the
+        # review of 2026-12-07): refused, but the sign-in and the first answer's tokens keep working.
         raise OAuthError(400, "invalid_grant", INVALID_GRANT)
     client = db.get(OAuthClient, grant.client_row_id)
     user = db.get(User, grant.user_id)
@@ -632,6 +778,22 @@ def check_access(db: Session, raw: str) -> Access | None:
     return Access(grant=grant, expires_at=token.expires_at)
 
 
+def revoke(db: Session, form: dict[str, str]) -> None:
+    """``POST /oauth/revoke`` (RFC 7009): the app signs out. A refresh or access token of the app's own sign-in
+    ends that sign-in; anything else is answered the same way (200), so the answer tells nothing about a token."""
+    raw = form.get("token", "")
+    if not raw.startswith((ACCESS_PREFIX, REFRESH_PREFIX)) or not enabled():
+        return
+    token = db.scalar(select(OAuthToken).where(OAuthToken.token_hash == sha256_hex(raw)))
+    if token is None:
+        return
+    grant = db.get(OAuthGrant, token.grant_id)
+    client = db.get(OAuthClient, grant.client_row_id) if grant is not None else None
+    if grant is None or client is None or form.get("client_id") != client.client_id:
+        return
+    end_grant(db, grant.id, "app_signed_out", None)
+
+
 # ---------------------------------------------------------------- ending sign-ins
 
 
@@ -656,7 +818,19 @@ def end_grant(db: Session, grant_id: uuid.UUID, reason: str, request_id: str | N
 def end_grants(
     db: Session, user_id: uuid.UUID, reason: str, request_id: str | None = None, assistant: str | None = None
 ) -> int:
-    """End every running sign-in of a learner (or of one assistant): Disconnect, a password change, suspension."""
+    """End every running sign-in of a learner (or of one assistant): Disconnect, a password change, suspension.
+    A code allowed in the last minute and not yet exchanged is cancelled too, so it cannot make a new sign-in
+    afterwards (any assistant's: a request does not know its assistant until the code is exchanged)."""
+    db.execute(
+        update(OAuthRequest)
+        .where(
+            OAuthRequest.user_id == user_id,
+            OAuthRequest.decision == "allowed",
+            OAuthRequest.exchanged_at.is_(None),
+            OAuthRequest.code_hash.is_not(None),
+        )
+        .values(code_hash=None, code_expires_at=None)
+    )
     query = select(OAuthGrant.id).where(OAuthGrant.user_id == user_id, OAuthGrant.ended_at.is_(None))
     if assistant is not None:
         query = query.where(OAuthGrant.assistant == assistant)
@@ -664,7 +838,9 @@ def end_grants(
 
 
 def running_grants(db: Session, user_id: uuid.UUID) -> list[OAuthGrant]:
-    """Sign-ins that still work: not ended and with a refresh token that can still be used."""
+    """Sign-ins that still work: not ended, for this server's address, with a refresh token that can still be used."""
+    if not enabled():
+        return []
     live = exists().where(
         OAuthToken.grant_id == OAuthGrant.id,
         OAuthToken.kind == "refresh",
@@ -674,15 +850,22 @@ def running_grants(db: Session, user_id: uuid.UUID) -> list[OAuthGrant]:
     return list(
         db.scalars(
             select(OAuthGrant)
-            .where(OAuthGrant.user_id == user_id, OAuthGrant.ended_at.is_(None), live)
+            .where(
+                OAuthGrant.user_id == user_id,
+                OAuthGrant.ended_at.is_(None),
+                OAuthGrant.resource == resource(),
+                live,
+            )
             .order_by(OAuthGrant.created_at)
         )
     )
 
 
 def tidy(db: Session) -> dict[str, int]:
-    """Worker, with the purge: old requests and tokens go, unused registrations go, sign-ins without a usable refresh
-    token end ("unused", 30 days), and ended ones are kept 30 days for History's details, then removed."""
+    """Worker, with the purge: old requests and tokens go; sign-ins without a usable refresh token end ("unused",
+    30 days) and sign-ins for an earlier server address end ("address_changed"); ended ones are kept 30 days for
+    History's details, then removed. An app that never started a sign-in goes after a day; one that did keeps its
+    registration a year after its last use, because the app keeps its client_id and cannot learn it was forgotten."""
     now = clock.now()
     day_ago = now - timedelta(days=1)
     done = {
@@ -697,22 +880,19 @@ def tidy(db: Session) -> dict[str, int]:
     )
     stale = db.scalars(select(OAuthGrant.id).where(OAuthGrant.ended_at.is_(None), ~live)).all()
     done["ended"] = sum(end_grant(db, gid, "unused", None) for gid in stale)
+    if enabled():
+        moved = select(OAuthGrant.id).where(OAuthGrant.ended_at.is_(None), OAuthGrant.resource != resource())
+        done["ended"] += sum(end_grant(db, gid, "address_changed", None) for gid in db.scalars(moved).all())
     done["grants"] = (
         db.execute(delete(OAuthGrant).where(OAuthGrant.ended_at < now - timedelta(days=REFRESH_DAYS))).rowcount or 0
     )
     used = exists().where(OAuthGrant.client_row_id == OAuthClient.id)
     asked = exists().where(OAuthRequest.client_row_id == OAuthClient.id)
-    done["clients"] = (
-        db.execute(
-            delete(OAuthClient).where(
-                OAuthClient.kind == "registered",
-                OAuthClient.created_at < now - timedelta(hours=REGISTERED_UNUSED_HOURS),
-                ~used,
-                ~asked,
-            )
-        ).rowcount
-        or 0
+    never_started = OAuthClient.last_used_at.is_(None) & (
+        func.coalesce(OAuthClient.fetched_at, OAuthClient.created_at) < now - timedelta(hours=UNSTARTED_HOURS)
     )
+    long_unused = OAuthClient.last_used_at < now - timedelta(days=KEEP_CLIENT_DAYS)
+    done["clients"] = db.execute(delete(OAuthClient).where(~used, ~asked, never_started | long_unused)).rowcount or 0
     return done
 
 

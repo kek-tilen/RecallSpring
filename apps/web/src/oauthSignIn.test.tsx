@@ -74,6 +74,7 @@ describe("the sign-in page", () => {
     expect(screen.getByText(/delete anything, change your settings/)).toBeTruthy();
     expect(screen.getByText(/Its grades are labelled Claude\. Returns you to claude\.ai\./)).toBeTruthy();
     expect(screen.queryByText(/does not know this app/)).toBeNull();
+    expect(screen.getByText(/Allow only if you just added RecallSpring in your own Claude\. If someone sent you this link, press Cancel\./)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Allow" }));
     await waitFor(() => expect(calls.some((c) => c.path === "/oauth/request/allow" && c.body.request === "REQ123")).toBe(true));
     expect(calls.find((c) => c.path === "/oauth/request")?.body).toEqual({ request: "REQ123" }); // in the body, not the address
@@ -88,11 +89,21 @@ describe("the sign-in page", () => {
     expect(screen.getByText(/RecallSpring does not know this app/).textContent).toContain("studybuddy.example.net");
   });
 
-  it("says an app on this computer returns there", async () => {
-    serve({ "POST /oauth/request": { ...CLAUDE, assistant: "codex", name: "Codex", client_name: "Codex CLI", on_this_computer: true, return_host: "" } });
+  it("never trusts an app on this computer by its name, and warns", async () => {
+    serve({
+      "POST /oauth/request": { ...CLAUDE, assistant: "codex", name: "Codex CLI", client_name: "Codex CLI", known: false, on_this_computer: true, return_host: "" },
+    });
     wrap(<ConsentPage />, "/oauth/consent?request=REQ123");
-    expect(await screen.findByRole("heading", { name: "Codex wants to use your RecallSpring" })).toBeTruthy();
-    expect(screen.getByText(/Returns you to an app on this computer\. Allow only if you started the sign-in from Codex just now\./)).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "An app on your computer calling itself “Codex CLI” wants to use your RecallSpring" })).toBeTruthy();
+    expect(screen.getByText(/Allow only if you started this sign-in yourself just now, from this app on this computer\./).className).toContain("warn");
+    expect(screen.getByText(/Returns you to an app on this computer\./)).toBeTruthy();
+  });
+
+  it("warns even for Claude Code, whose address the server verified", async () => {
+    serve({ "POST /oauth/request": { ...CLAUDE, on_this_computer: true, return_host: "" } });
+    wrap(<ConsentPage />, "/oauth/consent?request=REQ123");
+    expect(await screen.findByRole("heading", { name: "Claude wants to use your RecallSpring" })).toBeTruthy();
+    expect(screen.getByText(/Allow only if you started this sign-in yourself just now, from Claude on this computer\./).className).toContain("warn");
   });
 
   it("explains a request that cannot be used, without asking the server", async () => {

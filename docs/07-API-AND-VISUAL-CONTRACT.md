@@ -197,18 +197,20 @@ For streaming, use SSE or chunked fetch response with typed events (`turn.starte
 
 ### At the server's root: assistants sign in (OAuth, ADR-016 §9)
 
-Only when `RS_REMOTE_URL` is set; otherwise `404` JSON. Answers in OAuth's own form (`{error, error_description}`,
+Only when `RS_REMOTE_URL` is set to an https address (or this computer's); otherwise `404` JSON. Answers in OAuth's own form (`{error, error_description}`,
 `Cache-Control: no-store`).
 
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/.well-known/oauth-protected-resource/mcp` (also without `/mcp`) | RFC 9728: `resource` `<RS_REMOTE_URL>/mcp`, `authorization_servers`, `scopes_supported: ["connector"]` |
 | GET | `/.well-known/oauth-authorization-server` | RFC 8414: endpoints, `code_challenge_methods_supported: ["S256"]`, `token_endpoint_auth_methods_supported: ["none"]`, `client_id_metadata_document_supported: true`. Any other `/.well-known/…` is `404` JSON |
-| GET | `/oauth/authorize` | `response_type=code`, `client_id`, `redirect_uri`, `code_challenge` (S256), `state`, `scope` (`connector`), `resource`. 302 to `/oauth/consent?request=…`; an unknown app or return address 302 to `/oauth/consent?problem=…` (never to the app); other problems go back to the app with `error`, `state`, `iss` |
-| POST | `/oauth/token` | Form-encoded. `authorization_code` (`code`, `client_id`, `code_verifier`, `redirect_uri`, `resource`) or `refresh_token` (`refresh_token`, `client_id`) → `{access_token: "rso_…", token_type: "Bearer", expires_in: 3600, refresh_token: "rsr_…", scope}`; `400 invalid_grant` for a wrong, expired or reused one |
+| GET | `/oauth/authorize` | `response_type=code`, `client_id`, `redirect_uri`, `code_challenge` (S256), `state`, `scope` (`connector`), `resource`. 302 to `/oauth/consent?request=…`; an unknown app or return address, or a repeated `client_id`/`redirect_uri`, 302 to `/oauth/consent?problem=…` (never to the app); other problems go back with `error`, `state`, `iss` only to a known callback or loopback address, otherwise also `/oauth/consent?problem=<error>` |
+| POST | `/oauth/token` | Form-encoded. `authorization_code` (`code`, `client_id`, `code_verifier`, `redirect_uri`, `resource`) or `refresh_token` (`refresh_token`, `client_id`) → `{access_token: "rso_…", token_type: "Bearer", expires_in: 3600, refresh_token: "rsr_…", scope}`; `400 invalid_grant` for a wrong, expired or reused one; `400 invalid_request` for a parameter sent twice; `429 temporarily_unavailable` with `Retry-After` |
+| POST | `/oauth/revoke` | RFC 7009, form-encoded `token`, `client_id`: ends the app's own sign-in; always `200` |
 | POST | `/oauth/register` | RFC 7591 JSON → `201 {client_id: "rsoc_…", token_endpoint_auth_method: "none", …}`; `400 invalid_redirect_uri` / `invalid_client_metadata` |
 
-`GET /api/v1/connector/hello` with a signed-in assistant's token also returns `expires_in` (seconds left).
+`GET /api/v1/connector/hello` with a signed-in assistant's token also returns `expires_in` (seconds left) and
+`sign_in` (the sign-in's id: the remote connector keeps one client and MCP session per sign-in).
 
 ## Assistant connector (MCP) tool contract (Claude Desktop, Codex)
 

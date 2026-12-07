@@ -8,7 +8,9 @@ before the route runs:
   limit, imports and ZIPs up to the import limit, everything else up to ``RS_MAX_JSON_BODY_BYTES``;
 - a body larger than a few KB (or of unknown length) needs a valid session, connector token or transcriber token
   first (``401 not_authenticated``); sign-in and first-run bodies are small;
-- bytes are counted as they arrive, so a body longer than it said is cut off with the same 413.
+- bytes are counted as they arrive, so a body longer than it said is cut off with the same 413;
+- an assistant's own sign-in requests (``/oauth/token``, ``/oauth/revoke``, ``/oauth/register``) come without a
+  session by nature: they may have any framing, and are bounded at the anonymous size instead (2026-12-07).
 
 The reverse proxy should cap bodies too (docs/install-linux-server.md); this is the API's own guard.
 """
@@ -33,6 +35,7 @@ from .errors import error_body
 MULTIPART_OVERHEAD = 64 * 1024
 UPLOADS = re.compile(r"^/api/v1(/connector)?/sources$")
 IMPORTS = re.compile(r"^/api/v1(/connector)?/(sources/zip|imports/anki|imports/chatgpt)$")
+SIGN_IN = re.compile(r"^/oauth/(token|revoke|register)$")
 
 
 def spool_uploads_to(folder: Path) -> None:
@@ -58,6 +61,8 @@ class BodyTooLarge(HTTPException):
 
 
 def body_limit(path: str, settings: Settings) -> int:
+    if SIGN_IN.match(path):
+        return settings.anonymous_body_bytes
     if UPLOADS.match(path):
         return settings.max_upload_bytes + MULTIPART_OVERHEAD
     if IMPORTS.match(path):
@@ -134,8 +139,10 @@ class BodyLimit:
         if declared is not None and declared > limit:
             await _refuse(scope, receive, send, 413, "body_too_large", str(BodyTooLarge(limit).detail))
             return
-        if (declared is None or declared > settings.anonymous_body_bytes) and not await run_in_threadpool(
-            _signed_in, headers
+        if (
+            (declared is None or declared > settings.anonymous_body_bytes)
+            and not SIGN_IN.match(scope["path"])
+            and not await run_in_threadpool(_signed_in, headers)
         ):
             await _refuse(scope, receive, send, 401, "not_authenticated", "Sign in first.")
             return

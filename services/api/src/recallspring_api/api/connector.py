@@ -168,10 +168,13 @@ UNTRUSTED = "learner_material"  # marker the MCP server turns into an untrusted-
 def hello(ctx: Ctx = Depends(connector_ctx)) -> dict[str, Any]:
     """The remote connector checks a token with this when an assistant connects (counted like any request; it
     also marks the token as used, which Settings' Check connection waits for). For an assistant that signed in,
-    ``expires_in``: seconds until its access token ends, so the remote connector does not keep accepting it."""
+    ``expires_in``: seconds until its access token ends, so the remote connector does not keep accepting it, and
+    ``sign_in``: the sign-in's id, so its MCP session outlives the hourly access token (2026-12-07)."""
     body: dict[str, Any] = {"client": ctx.client}
     if ctx.token_expires_at is not None:
         body["expires_in"] = max(0, int((ctx.token_expires_at - clock.now()).total_seconds()))
+    if ctx.sign_in_id is not None:
+        body["sign_in"] = ctx.sign_in_id
     return body
 
 
