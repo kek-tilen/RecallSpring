@@ -166,8 +166,12 @@ learner's own, confirmed second step (or the account deletion they confirm), and
   tokens of one hour and refresh tokens of 30 days, scoped to the connector.
 - Tokens end on password change and on suspend; Settings lists connected assistants with *Disconnect*.
 - Bearer connector tokens stay for desktop assistants (Codex, Claude Desktop) on self-hosted installs.
-- Until OAuth ships, the `/.well-known/oauth-*` paths answer `404` JSON (not the web app), and Settings and
-  docs/remote-connector.md say that Claude cannot connect remotely yet.
+- Built 2026-12-07 (migration 0071), after the mockup: client ID metadata documents as well as dynamic
+  registration; on Cloud only known return addresses (claude.ai, claude.com, chatgpt.com) and apps on the learner's
+  computer; one permission; every new sign-in asks; refresh tokens rotate and renew with use (no fixed end); tokens
+  also end on a sign-in link, deletion, a reused code or refresh token, a change of address and 30 days unused;
+  connector tokens stay on Cloud too, with sign-in first where the assistant supports it. Every other
+  `/.well-known/` path answers `404` JSON. Details: docs/remote-connector.md.
 
 ### 10. Small things
 

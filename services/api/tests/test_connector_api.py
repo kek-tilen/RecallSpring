@@ -45,7 +45,7 @@ def test_disconnecting_an_assistant_revokes_all_its_tokens(owner_api: Api, conn:
     owner_api.post("/settings/connector/tokens", {"client": "codex", "label": "Codex laptop"})
     owner_api.post("/settings/connector/tokens", {"client": "codex", "label": "Codex desktop"})
     first = owner_api.post("/settings/connector/clients/codex/disconnect")
-    assert first.status_code == 200 and first.json() == {"client": "codex", "revoked": 2}
+    assert first.status_code == 200 and first.json() == {"client": "codex", "revoked": 2, "sign_ins_ended": 0}
     again = owner_api.post("/settings/connector/clients/codex/disconnect")
     assert again.json()["revoked"] == 0  # nothing left to revoke, nothing audited
     items = {i["key"]: i for i in owner_api.get("/settings/assistants").json()["items"]}

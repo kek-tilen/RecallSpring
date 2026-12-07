@@ -15,12 +15,14 @@ CLIENTS: dict[str, str] = {
     "codex": "codex_app",
     "antigravity": "antigravity_app",
     "chatgpt": "chatgpt",
+    "other": "other_app",  # an app RecallSpring does not know that signed in (OAuth, ADR-016 §9)
 }
 CLIENT_NAMES: dict[str, str] = {
     "claude": "Claude",
     "codex": "Codex",
     "antigravity": "Antigravity",
     "chatgpt": "ChatGPT",
+    "other": "Another assistant",
 }
 DEFAULT_LABEL: dict[str, str] = {"claude": "Claude Desktop", "codex": "Codex", "antigravity": "Antigravity"}
 
@@ -29,6 +31,7 @@ _PROVIDER_NAMES: dict[str, str] = {
     "codex_app": "Codex",
     "antigravity_app": "Antigravity",
     "chatgpt": "ChatGPT",
+    "other_app": "Another assistant",
     "siwc": "ChatGPT",
     "mock": "Simulated AI",
 }

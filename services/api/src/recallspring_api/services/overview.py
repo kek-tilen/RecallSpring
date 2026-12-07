@@ -433,6 +433,8 @@ _EVENT_TEXT = {
     "connector.token_created": "Connector token created",
     "connector.token_revoked": "Connector token revoked",
     "connector.disconnected": "Assistant disconnected",
+    "connector.signed_in": "Assistant signed in",
+    "connector.sign_in_ended": "Assistant's sign-in ended",
     "concepts.marked_known": "You marked concepts as known",
     "study.settings_changed": "Study settings changed",
     "study.availability_changed": "Study time changed",
@@ -476,6 +478,16 @@ _EVENT_TEXT = {
     "fact.deleted": "Fact removed",
     "fact.restored": "Fact restored",
     "facts.pace": "New facts a day changed",
+}
+
+# Why an assistant's sign-in ended (ADR-016 §9), for History.
+SIGN_IN_ENDED = {
+    "disconnected": "disconnected in Settings",
+    "password_changed": "your password changed",
+    "account_closed": "the account was suspended or deleted",
+    "refresh_reused": "a used sign-in token came back (it may have been copied)",
+    "code_reused": "a used sign-in code came back (it may have been copied)",
+    "unused": "not used for 30 days",
 }
 
 
@@ -529,6 +541,12 @@ def _detail(event_type: str, payload: dict[str, Any]) -> str | None:
     if event_type == "connector.disconnected":
         n, client = payload.get("tokens"), str(payload.get("client"))
         return f"{assistants.DEFAULT_LABEL.get(client, client)}, {n} token{'' if n == 1 else 's'}"
+    if event_type == "connector.signed_in":
+        host = payload.get("return_host")
+        return f"{payload.get('name')}" + (f" from {host}" if host else " on your computer")
+    if event_type == "connector.sign_in_ended":
+        why = SIGN_IN_ENDED.get(str(payload.get("reason")), str(payload.get("reason")))
+        return f"{payload.get('name')}: {why}"
     if event_type in ("backup.encryption_on", "backup.key_replaced"):
         return f"key {payload.get('key_id')}"
     if event_type in ("backup.cloud_connected", "backup.cloud_files_deleted", "drive.connected"):
@@ -664,7 +682,7 @@ def history(db: Session, user: User, limit: int) -> list[dict[str, Any]]:
             "type": a.action,
             "text": _EVENT_TEXT.get(a.action, a.action),
             "detail": _detail(a.action, a.details)
-            if a.action.startswith(("backup.", "focus.", "auth.", "drive.", "facts."))
+            if a.action.startswith(("backup.", "focus.", "auth.", "drive.", "facts.", "connector.sign"))
             else None,
             "entity_type": a.target_type,
             "entity_id": str(a.target_id) if a.target_id else None,

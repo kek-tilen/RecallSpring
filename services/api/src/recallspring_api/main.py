@@ -25,6 +25,7 @@ from .api import (
     library,
     my_drive,
     notes,
+    oauth,
     organise,
     overview,
     proposals,
@@ -88,9 +89,12 @@ def create_app() -> FastAPI:
         learning,
         transcription,
         connector,
+        oauth,
     )
     for module in modules:
         app.include_router(module.router, prefix=API_PREFIX)
+    # At the root, as the MCP authorization specification expects (ADR-016 §9); before the web app's catch-all.
+    app.include_router(oauth.root_router)
     # Last: the web app's catch-all route must not shadow API routes.
     web.install(app, config.web_dist, API_PREFIX)
     return app

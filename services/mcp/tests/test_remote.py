@@ -141,3 +141,46 @@ def test_only_the_public_address_and_this_computer_may_call() -> None:
     s = security_for("https://study.example.org", 4319)
     assert s.allowed_hosts == ["study.example.org", "127.0.0.1:4319", "localhost:4319"]
     assert s.allowed_origins == ["https://study.example.org"] and s.enable_dns_rebinding_protection
+
+
+# ---------------------------------------------------------------- assistants that sign in (OAuth, ADR-016 §9)
+
+SIGNED_IN = "rso_signed-in"
+METADATA = "https://study.example.org/.well-known/oauth-protected-resource/mcp"
+
+
+def test_a_request_without_a_token_is_told_where_to_sign_in(fake: FakeApi) -> None:
+    security = TransportSecuritySettings(allowed_hosts=["testserver"], allowed_origins=["https://study.example.org"])
+    app = build_app(server.mcp, lambda t: RecallSpringClient("http://x", t), security, resource_metadata=METADATA)
+    with TestClient(app) as c:
+        r = c.post("/mcp", json=INIT, headers=ACCEPT)
+        assert r.status_code == 401
+        assert r.headers["www-authenticate"] == f'Bearer realm="RecallSpring", resource_metadata="{METADATA}"'
+        r = c.post("/mcp", json=INIT, headers=bearer("sk-not-ours"))
+        assert f'error="invalid_token", resource_metadata="{METADATA}"' in r.headers["www-authenticate"]
+
+
+def test_a_signed_in_assistant_is_accepted_only_until_its_token_ends(fake: FakeApi) -> None:
+    now = [1000.0]
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        token = request.headers.get("authorization", "")[7:]
+        calls.append(token)
+        if token == SIGNED_IN and now[0] < 1060:
+            return httpx.Response(200, json={"client": "claude", "expires_in": 30})
+        return httpx.Response(401, json={"code": "connector_token_invalid", "message": "Expired."})
+
+    def client_for(token: str) -> RecallSpringClient:
+        return RecallSpringClient("http://127.0.0.1:4318", token, transport=httpx.MockTransport(handler))
+
+    security = TransportSecuritySettings(allowed_hosts=["testserver"], allowed_origins=["https://study.example.org"])
+    with TestClient(build_app(server.mcp, client_for, security, clock=lambda: now[0])) as c:
+        assert c.post("/mcp", json=INIT, headers=bearer(SIGNED_IN)).status_code == 200
+        now[0] += 20  # within its 30 seconds: not asked again
+        assert c.post("/mcp", json=INIT, headers=bearer(SIGNED_IN)).status_code == 200
+        assert calls == [SIGNED_IN]
+        now[0] += 45  # past its end (well before the usual 5 minutes): asked again, and the API refuses it
+        r = c.post("/mcp", json=INIT, headers=bearer(SIGNED_IN))
+        assert r.status_code == 401 and r.json()["error"] == "invalid_token"
+        assert calls == [SIGNED_IN, SIGNED_IN]

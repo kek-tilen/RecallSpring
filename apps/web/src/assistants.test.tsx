@@ -143,16 +143,20 @@ describe("Settings → Assistants", () => {
     expect(await screen.findByText(/Connected: Codex reached RecallSpring/, {}, { timeout: 4500 })).toBeTruthy(); // polled every 3 s
   });
 
-  it("says Claude cannot connect from another computer or its phone app yet, even with a public address", () => {
+  it("connects Claude from another computer by signing in, when the address is on the internet (ADR-016 §9)", () => {
     api();
     const s: AssistantsStatus = { items: items([]), in_use: "claude", chosen: "claude" };
     for (const remote_from_internet of [false, true]) {
       const { unmount } = wrap(
-        <AssistantsPanel s={s} c={connector({ remote_url: "https://study.example.org/mcp", remote_from_internet })} />,
+        <AssistantsPanel
+          s={s}
+          c={connector({ remote_url: "https://study.example.org/mcp", remote_from_internet, sign_in_offered: true })}
+        />,
       );
       fireEvent.click(screen.getByRole("button", { name: "Set up Claude Desktop" }));
       fireEvent.click(screen.getByRole("button", { name: "From another computer" }));
-      expect(screen.getByText(/Not yet: Claude cannot connect to RecallSpring from another computer/)).toBeTruthy();
+      if (remote_from_internet) expect(screen.getByText(/Add custom connector/)).toBeTruthy();
+      else expect(screen.getByText(/not reachable from the internet/)).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Make a token for Claude Desktop" })).toBeNull();
       unmount();
     }

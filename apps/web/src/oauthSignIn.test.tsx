@@ -1,0 +1,172 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { MemoryRouter, Route, Routes } from "react-router";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { RemoteSteps, SignIns } from "./components/Assistants";
+import { ConsentPage } from "./pages/Consent";
+import type { ConnectorSettings, ConnectorSignIn, SignInRequest } from "./types";
+
+/** Assistants sign in to RecallSpring (OAuth, ADR-016 §9, mockup approved 2026-12-07). */
+
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+    this.open = false;
+  };
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+
+function serve(routes: Record<string, unknown>) {
+  const calls: { path: string; method: string; body: Record<string, unknown> }[] = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const path = new URL(String(input), "http://localhost").pathname.replace("/api/v1", "");
+    const method = init?.method ?? "GET";
+    calls.push({ path, method, body: init?.body ? JSON.parse(String(init.body)) : {} });
+    const hit = routes[`${method} ${path}`] ?? routes[path];
+    if (hit instanceof Response) return hit;
+    return hit === undefined ? json({ code: "not_found", message: "Not found." }, 404) : json(hit);
+  });
+  return calls;
+}
+
+function wrap(node: ReactNode, at = "/") {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={[at]}>
+        <Routes>
+          <Route path="*" element={node} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+const CLAUDE: SignInRequest = {
+  assistant: "claude",
+  name: "Claude",
+  client_name: "Claude",
+  known: true,
+  on_this_computer: false,
+  return_host: "claude.ai",
+  username: "ana.k",
+  expires_at: "2026-12-07T21:10:00Z",
+};
+
+describe("the sign-in page", () => {
+  it("names a known assistant, lists what it may do, and goes back with Allow", async () => {
+    const calls = serve({
+      "POST /oauth/request": CLAUDE,
+      "POST /oauth/request/allow": { redirect_to: "https://claude.ai/api/mcp/auth_callback?code=rsa_x&state=s" },
+    });
+    wrap(<ConsentPage />, "/oauth/consent?request=REQ123");
+    expect(await screen.findByRole("heading", { name: "Claude wants to use your RecallSpring" })).toBeTruthy();
+    expect(screen.getByText("ana.k")).toBeTruthy();
+    expect(screen.getByText(/delete anything, change your settings/)).toBeTruthy();
+    expect(screen.getByText(/Its grades are labelled Claude\. Returns you to claude\.ai\./)).toBeTruthy();
+    expect(screen.queryByText(/does not know this app/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Allow" }));
+    await waitFor(() => expect(calls.some((c) => c.path === "/oauth/request/allow" && c.body.request === "REQ123")).toBe(true));
+    expect(calls.find((c) => c.path === "/oauth/request")?.body).toEqual({ request: "REQ123" }); // in the body, not the address
+  });
+
+  it("warns about an app RecallSpring does not know and leads with where it returns", async () => {
+    serve({
+      "POST /oauth/request": { ...CLAUDE, assistant: "other", name: "Study Buddy", client_name: "Study Buddy", known: false, return_host: "studybuddy.example.net" },
+    });
+    wrap(<ConsentPage />, "/oauth/consent?request=REQ123");
+    expect(await screen.findByRole("heading", { name: "An app calling itself “Study Buddy” wants to use your RecallSpring" })).toBeTruthy();
+    expect(screen.getByText(/RecallSpring does not know this app/).textContent).toContain("studybuddy.example.net");
+  });
+
+  it("says an app on this computer returns there", async () => {
+    serve({ "POST /oauth/request": { ...CLAUDE, assistant: "codex", name: "Codex", client_name: "Codex CLI", on_this_computer: true, return_host: "" } });
+    wrap(<ConsentPage />, "/oauth/consent?request=REQ123");
+    expect(await screen.findByRole("heading", { name: "Codex wants to use your RecallSpring" })).toBeTruthy();
+    expect(screen.getByText(/Returns you to an app on this computer\. Allow only if you started the sign-in from Codex just now\./)).toBeTruthy();
+  });
+
+  it("explains a request that cannot be used, without asking the server", async () => {
+    const calls = serve({});
+    wrap(<ConsentPage />, "/oauth/consent?problem=redirect_uri");
+    expect(screen.getByRole("heading", { name: "This sign-in request cannot be used" })).toBeTruthy();
+    expect(screen.getByText(/did not register\. Nothing was shared\./)).toBeTruthy();
+    expect(calls).toEqual([]);
+  });
+
+  it("says when the request was already answered or expired", async () => {
+    serve({ "POST /oauth/request": json({ code: "sign_in_request_gone", message: "Gone." }, 410) });
+    wrap(<ConsentPage />, "/oauth/consent?request=OLD");
+    expect(await screen.findByRole("heading", { name: "This sign-in request was already answered or expired" })).toBeTruthy();
+  });
+});
+
+const SETTINGS: ConnectorSettings = {
+  limit_percent: 100,
+  daily_default: 600,
+  daily_limit: 600,
+  used_today: 0,
+  tokens: [],
+  remote_url: "https://study.example.org/mcp",
+  remote_from_internet: true,
+  sign_in_offered: true,
+  sign_ins: [],
+};
+
+describe("Settings › Assistants", () => {
+  it("sets up Claude with the address only, no token", () => {
+    serve({});
+    wrap(<RemoteSteps client="claude" c={SETTINGS} />);
+    expect(screen.getByText(/Add custom connector/)).toBeTruthy();
+    expect(screen.getByText("https://study.example.org/mcp")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Make a token/ })).toBeNull();
+    expect(screen.getByText(/No token to copy/)).toBeTruthy();
+  });
+
+  it("says Claude cannot reach a server that is not on the internet", () => {
+    serve({});
+    wrap(<RemoteSteps client="claude" c={{ ...SETTINGS, remote_from_internet: false }} />);
+    expect(screen.getByText(/not reachable from the internet/)).toBeTruthy();
+  });
+
+  it("leads Codex with sign-in and keeps the token steps underneath", () => {
+    serve({});
+    wrap(<RemoteSteps client="codex" c={SETTINGS} />);
+    expect(screen.getAllByText("codex mcp login recallspring").length).toBeGreaterThan(0);
+    expect(screen.getByText("Use a token instead")).toBeTruthy();
+  });
+
+  it("keeps Antigravity on a token", () => {
+    serve({});
+    wrap(<RemoteSteps client="antigravity" c={SETTINGS} />);
+    expect(screen.getByRole("button", { name: "Make a token for Antigravity" })).toBeTruthy();
+  });
+
+  it("lists a sign-in and disconnects it after asking", async () => {
+    const g: ConnectorSignIn = {
+      id: "g1",
+      assistant: "claude",
+      name: "Claude",
+      return_host: "claude.ai",
+      created_at: "2026-12-07T20:41:00Z",
+      last_used_at: "2026-12-07T20:45:00Z",
+    };
+    const calls = serve({ "POST /settings/connector/sign-ins/g1/end": { id: "g1", ended: true } });
+    wrap(<SignIns items={[g]} label="Claude sign-ins" />);
+    expect(screen.getByText("Claude · claude.ai")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect Claude" }));
+    expect(await screen.findByText(/sign-in from claude\.ai ends at once/)).toBeTruthy();
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(Array.from(dialog.querySelectorAll("button")).find((b) => b.textContent === "Disconnect")!);
+    await waitFor(() => expect(calls.some((c) => c.path === "/settings/connector/sign-ins/g1/end" && c.method === "POST")).toBe(true));
+  });
+});

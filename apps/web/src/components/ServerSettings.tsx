@@ -376,7 +376,7 @@ function Accounts({ items }: { items: ServerAccount[] }) {
         {link && (
           <>
             <p className="small" style={{ margin: 0 }}>
-              For when they forgot their password. The link lets them choose a new one, once, within 24 hours. Their passkeys and connected assistants stay; their other sessions end. A new link replaces this one.
+              For when they forgot their password. The link lets them choose a new one, once, within 24 hours. Their passkeys and connector tokens stay; their other sessions end, and assistants that signed in ask them to sign in again. A new link replaces this one.
             </p>
             <div className="server-link">
               <span className="mono small">{link.url}</span>

@@ -22,7 +22,7 @@ export function takeHashCode(name: string): string | null {
   return match[1];
 }
 
-function Frame({ title, sub, children, onSubmit }: { title: string; sub?: string; children: ReactNode; onSubmit?: (e: FormEvent) => void }) {
+export function Frame({ title, sub, children, onSubmit }: { title: string; sub?: string; children: ReactNode; onSubmit?: (e: FormEvent) => void }) {
   const body = (
     <>
       <div className="row" style={{ gap: 12 }}>
@@ -235,7 +235,7 @@ export function SignInLinkPage() {
       <input type="text" autoComplete="username" value={check.data.username ?? ""} readOnly hidden />
       <PasswordFields password={password} setPassword={setPassword} repeat={repeat} setRepeat={setRepeat} label="New password" />
       <p className="small muted" style={{ margin: 0 }}>
-        You are signed out everywhere else. Your passkeys and connected assistants stay.
+        You are signed out everywhere else, and assistants that signed in ask you to sign in again. Your passkeys and connector tokens stay.
       </p>
       {use.error && <ErrorNote error={use.error} />}
       <button type="submit" className="btn primary" disabled={use.isPending || !ready}>

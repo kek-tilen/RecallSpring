@@ -1059,6 +1059,111 @@ class ConnectorUsage(Base):
     requests: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0", default=0)
 
 
+# --------------------------------------------------------------------------- assistants that sign in (OAuth)
+# ADR-016 §9 (2026-12-07, migration 0071). An assistant that reaches the remote connector from elsewhere (Claude from
+# Anthropic's cloud, Codex on another computer) signs in instead of using a copied connector token: the learner sees
+# RecallSpring's own page and presses Allow. Codes and tokens are stored only as SHA-256 hashes.
+
+
+class OAuthClient(Base):
+    """An app that may ask a learner to sign in: known by its metadata address (``client_id`` is an https URL, the
+    MCP "client ID metadata document") or registered here (``client_id`` made by RecallSpring). Public clients
+    only: none has a secret. Shared by every learner; it holds no learner data."""
+
+    __tablename__ = "oauth_clients"
+
+    id: Mapped[uuid.UUID] = _pk()
+    client_id: Mapped[str] = mapped_column(String(512), unique=True, nullable=False)
+    kind: Mapped[str] = mapped_column(String(12), nullable=False)
+    client_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    redirect_uris: Mapped[list[Any]] = _json_list()
+    created_at: Mapped[datetime] = _created()
+    fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # metadata: last read
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # last sign-in it started
+
+    __table_args__ = (CheckConstraint("kind IN ('metadata','registered')", name="kind"),)
+
+
+class OAuthRequest(Base):
+    """One sign-in request: what the app asked for, then the learner's answer and, once allowed, the one-time code
+    (valid a minute) that the app exchanges for tokens. The request itself is valid ten minutes."""
+
+    __tablename__ = "oauth_requests"
+
+    id: Mapped[uuid.UUID] = _pk()
+    request_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    client_row_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("oauth_clients.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    redirect_uri: Mapped[str] = mapped_column(String(2048), nullable=False)
+    code_challenge: Mapped[str] = mapped_column(String(128), nullable=False)
+    state: Mapped[str | None] = mapped_column(String(1024))
+    scope: Mapped[str] = mapped_column(String(100), nullable=False)
+    resource: Mapped[str] = mapped_column(String(300), nullable=False)
+    created_at: Mapped[datetime] = _created()
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    decision: Mapped[str | None] = mapped_column(String(10))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    code_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
+    code_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    exchanged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    grant_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("oauth_grants.id", ondelete="SET NULL")
+    )
+
+    __table_args__ = (CheckConstraint("decision IS NULL OR decision IN ('allowed','denied')", name="decision"),)
+
+
+class OAuthGrant(Base):
+    """A sign-in: one learner allowed one app. Settings lists it with Disconnect; it ends on Disconnect, a password
+    change or sign-in link, suspension, deletion, a reused refresh token, or 30 days without use."""
+
+    __tablename__ = "oauth_grants"
+
+    id: Mapped[uuid.UUID] = _pk()
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    client_row_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("oauth_clients.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # Labels its grades like a connector token's client; "other" for an app RecallSpring does not know.
+    assistant: Mapped[str] = mapped_column(String(20), nullable=False)
+    client_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    return_host: Mapped[str] = mapped_column(String(255), nullable=False)  # "claude.ai", or "" for this computer
+    resource: Mapped[str] = mapped_column(String(300), nullable=False)
+    scope: Mapped[str] = mapped_column(String(100), nullable=False)
+    created_at: Mapped[datetime] = _created()
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    end_reason: Mapped[str | None] = mapped_column(String(30))
+
+    __table_args__ = (
+        CheckConstraint("assistant IN ('claude','codex','antigravity','chatgpt','other')", name="assistant"),
+    )
+
+
+class OAuthToken(Base):
+    """An access token (one hour) or refresh token (30 days, used once: each use gives a new one)."""
+
+    __tablename__ = "oauth_tokens"
+
+    id: Mapped[uuid.UUID] = _pk()
+    grant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("oauth_grants.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    created_at: Mapped[datetime] = _created()
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # refresh: exchanged
+
+    __table_args__ = (CheckConstraint("kind IN ('access','refresh')", name="kind"),)
+
+
 # --------------------------------------------------------------------------- conversations with an AI provider
 
 

@@ -66,7 +66,8 @@ def body_limit(path: str, settings: Settings) -> int:
 
 
 def _signed_in(headers: dict[bytes, bytes]) -> bool:
-    """Whether the request carries a session, connector token or transcriber token that is valid now."""
+    """Whether the request carries a session, connector token, signed-in assistant's token or transcriber token that
+    is valid now."""
     from sqlalchemy import select
 
     from .db import new_session
@@ -95,6 +96,13 @@ def _signed_in(headers: dict[bytes, bytes]) -> bool:
             digest = sha256_hex(token)
             if refused_recently(digest):
                 return False
+            if token.startswith("rso_"):  # an assistant that signed in (OAuth, ADR-016 §9)
+                from .services import oauth
+
+                if oauth.check_access(db, token) is None:
+                    remember_refused(digest)
+                    return False
+                return True
             row = db.scalar(select(ConnectorToken).where(ConnectorToken.token_hash == digest))
             if row is None or row.revoked_at is not None:
                 remember_refused(digest)

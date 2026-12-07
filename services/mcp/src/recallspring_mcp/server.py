@@ -2343,7 +2343,8 @@ def continue_from_chatgpt(course: str = "") -> str:
 
 def serve_http(host: str, port: int) -> None:
     """The remote connector: the same tools at http://<host>:<port>/mcp, for the proxy to serve at
-    RS_REMOTE_URL/mcp. Each request brings its own connector token; there is no token file."""
+    RS_REMOTE_URL/mcp. Each request brings its own connector token or signed-in assistant's token; there is no
+    token file."""
     import uvicorn
 
     from .client import DEFAULT_API_URL
@@ -2356,7 +2357,12 @@ def serve_http(host: str, port: int) -> None:
     os.environ.setdefault("RS_WEB_URL", public)  # links in tool results open the web app at that address
     api_url = os.environ.get("RS_API_URL", DEFAULT_API_URL)
     _remote = True
-    app = build_app(mcp, lambda token: RecallSpringClient(api_url, token), security_for(public, port))
+    app = build_app(
+        mcp,
+        lambda token: RecallSpringClient(api_url, token),
+        security_for(public, port),
+        resource_metadata=f"{public}/.well-known/oauth-protected-resource/mcp",  # assistants sign in (ADR-016 §9)
+    )
     uvicorn.run(app, host=host, port=port, log_level="warning", proxy_headers=True, server_header=False)
 
 

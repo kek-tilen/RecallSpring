@@ -6,6 +6,7 @@ import hashlib
 import json
 import uuid
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 from fastapi import Depends, Header, Request
@@ -33,6 +34,8 @@ class Ctx:
     # ChatGPT in Chat using RecallSpring's tools (client "chatgpt"): the model OpenAI reported for the response that
     # made the call. Stored with ``model_reported_by = "provider"`` instead of the model name the assistant gives.
     model: str | None = field(default=None, kw_only=True)
+    # An assistant that signed in (OAuth, ADR-016 §9): when its access token ends (the remote connector asks again).
+    token_expires_at: datetime | None = field(default=None, kw_only=True)
 
 
 @dataclass

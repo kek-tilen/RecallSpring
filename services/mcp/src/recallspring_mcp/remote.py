@@ -1,12 +1,13 @@
 """Remote connector (2026-11-27): the same tools over MCP streamable HTTP at ``/mcp``, for an assistant that runs on
 another computer than RecallSpring (Codex and Antigravity connect from that computer; Claude from Anthropic's cloud).
 
-Every request carries a connector token (``Authorization: Bearer rsc_...``, or ``X-API-Key: rsc_...`` for Claude's
-custom connectors, which keep Authorization for OAuth). The RecallSpring API checks it as it
-checks any connector request: stored there only as a hash, revocable in Settings, counted towards the daily limit
-and recorded in History. This process keeps no secrets of its own: only, in memory, which tokens the API accepted
-in the last few minutes, which it refused in the last minute, and which MCP session belongs to which token, so one
-token cannot use another's session.
+Every request carries a connector token (``Authorization: Bearer rsc_...``, or ``X-API-Key: rsc_...``) or the access
+token of an assistant that signed in (``Bearer rso_...``, OAuth, ADR-016 §9). Without one the answer is 401 with
+``WWW-Authenticate: Bearer resource_metadata=...``, which starts the assistant's sign-in. The RecallSpring API checks
+the token as it checks any connector request: stored there only as a hash, revocable in Settings, counted towards
+the daily limit and recorded in History. This process keeps no secrets of its own: only, in memory, which tokens
+the API accepted in the last few minutes (never past a signed-in token's end), which it refused in the last minute,
+and which MCP session belongs to which token, so one token cannot use another's session.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from __future__ import annotations
 import contextvars
 import hashlib
 import json
+import math
 import time
 from collections import OrderedDict
 from collections.abc import Callable
@@ -26,6 +28,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from .client import RecallSpringClient
 
 TOKEN_PREFIX = "rsc_"
+SIGNED_IN_PREFIX = "rso_"  # an assistant that signed in (OAuth)
 MAX_TOKEN_CHARS = 200
 REFUSED_SECONDS = 60.0  # a refused token is answered without asking the API for this long (ADR-016 §7)
 REFUSED_MAX = 10_000
@@ -55,11 +58,22 @@ async def _json(send: Send, status: int, error: str, description: str, *headers:
     await send({"type": "http.response.body", "body": data})
 
 
-CHALLENGE: Header = (b"www-authenticate", b'Bearer realm="RecallSpring"')
-INVALID: Header = (b"www-authenticate", b'Bearer realm="RecallSpring", error="invalid_token"')
-NEEDED = "A RecallSpring connector token is needed."
-NOT_OURS = "This is not a RecallSpring connector token."
-REVOKED = "This connector token is invalid or was revoked. Make a new one in RecallSpring: Settings, Assistants."
+def challenge(resource_metadata: str | None, error: str | None = None) -> Header:
+    """``WWW-Authenticate`` for a 401: where the assistant finds how to sign in (RFC 9728 §5.1)."""
+    value = 'Bearer realm="RecallSpring"'
+    if error:
+        value += f', error="{error}"'
+    if resource_metadata:
+        value += f', resource_metadata="{resource_metadata}"'
+    return (b"www-authenticate", value.encode("latin-1"))
+
+
+NEEDED = "Sign in to RecallSpring, or use a RecallSpring connector token."
+NOT_OURS = "This is not a RecallSpring connector token or sign-in."
+REVOKED = (
+    "This connector token or sign-in is invalid, expired or was revoked. Sign in again, or make a new token in "
+    "RecallSpring: Settings, Assistants."
+)
 LIMIT = "RecallSpring's daily connector limit is reached. Change it in Settings or continue tomorrow."
 DOWN = "RecallSpring is not reachable right now. Try again later."
 NO_SESSION = "Unknown session; connect again."
@@ -92,14 +106,18 @@ class TokenGate:
         recheck_seconds: float = 300.0,
         max_sessions: int = 1000,
         clock: Callable[[], float] = time.monotonic,
+        resource_metadata: str | None = None,
     ) -> None:
         self.app = app
+        self.resource_metadata = resource_metadata
         self.client_for = client_for
         self.recheck_seconds = recheck_seconds
         self.max_sessions = max_sessions
         self.clock = clock
         self.clients: dict[str, RecallSpringClient] = {}
-        self.accepted: dict[str, float] = {}  # token digest -> when the API last accepted it
+        # token digest -> until when it counts as accepted without asking the API again: recheck_seconds, or less
+        # when a signed-in assistant's access token ends sooner
+        self.accepted: dict[str, float] = {}
         # token digest -> until when it is refused without asking the API (ADR-016 §7): a client that keeps
         # sending a wrong or revoked token costs nothing. A refused token never becomes valid (tokens are random).
         self.refused: OrderedDict[str, float] = OrderedDict()
@@ -112,16 +130,16 @@ class TokenGate:
         headers = dict(scope["headers"])
         token = token_from(headers)
         if not token:
-            await _json(send, 401, "invalid_request", NEEDED, CHALLENGE)
+            await _json(send, 401, "invalid_request", NEEDED, challenge(self.resource_metadata))
             return
-        if not token.startswith(TOKEN_PREFIX) or len(token) > MAX_TOKEN_CHARS:
-            await _json(send, 401, "invalid_token", NOT_OURS, INVALID)
+        if not token.startswith((TOKEN_PREFIX, SIGNED_IN_PREFIX)) or len(token) > MAX_TOKEN_CHARS:
+            await _json(send, 401, "invalid_token", NOT_OURS, challenge(self.resource_metadata, "invalid_token"))
             return
         digest = _digest(token)
         if self.refused.get(digest, float("-inf")) > self.clock():
             await self._refuse(send, 401)
             return
-        if self.clock() - self.accepted.get(digest, float("-inf")) > self.recheck_seconds:
+        if self.clock() >= self.accepted.get(digest, float("-inf")):
             client = self.clients.get(digest) or self.client_for(token)
             status = await client.check()
             if status != 200:
@@ -133,7 +151,8 @@ class TokenGate:
                 await self._refuse(send, status)
                 return
             self.clients[digest] = client
-            self.accepted[digest] = self.clock()
+            ends = client.expires_in if isinstance(getattr(client, "expires_in", None), float) else None
+            self.accepted[digest] = self.clock() + min(self.recheck_seconds, ends if ends is not None else math.inf)
         client = self.clients[digest]
         session = headers.get(SESSION_HEADER, b"").decode("latin-1")
         if session and self.sessions.get(session) != digest:
@@ -163,7 +182,7 @@ class TokenGate:
 
     async def _refuse(self, send: Send, status: int) -> None:
         if status in (401, 403):
-            await _json(send, 401, "invalid_token", REVOKED, INVALID)
+            await _json(send, 401, "invalid_token", REVOKED, challenge(self.resource_metadata, "invalid_token"))
         elif status == 429:
             await _json(send, 429, "daily_limit", LIMIT)
         else:
@@ -186,6 +205,7 @@ def build_app(
     security: TransportSecuritySettings,
     **gate: Any,
 ) -> TokenGate:
-    """The MCP app at /mcp behind the token gate. JSON responses (no event stream): simpler behind a proxy."""
+    """The MCP app at /mcp behind the token gate. JSON responses (no event stream): simpler behind a proxy.
+    ``resource_metadata``: the address an assistant reads to sign in (``<public>/.well-known/...``)."""
     inner = mcp.streamable_http_app(streamable_http_path="/mcp", json_response=True, transport_security=security)
     return TokenGate(inner, client_for, **gate)

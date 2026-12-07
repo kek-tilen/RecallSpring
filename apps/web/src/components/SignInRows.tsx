@@ -151,7 +151,7 @@ function ChangePassword({ onDone }: { onDone: () => void }) {
         <input type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} required />
       </label>
       <p className="tiny muted" style={{ margin: 0 }}>
-        At least 12 characters. Saving signs out every other browser and device. Passkeys and assistant connections keep working.
+        At least 12 characters. Saving signs out every other browser and device, and assistants that signed in ask you to sign in again. Passkeys and connector tokens keep working.
       </p>
       {local && (
         <div className="notice bad" role="alert">

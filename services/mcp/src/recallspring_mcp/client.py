@@ -56,6 +56,7 @@ class RecallSpringClient:
     def __init__(self, api_url: str, token: str, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self.api_url = api_url.rstrip("/")
         self._slots: dict[asyncio.AbstractEventLoop, asyncio.Semaphore] = {}  # this token's own (_api_slot)
+        self.expires_in: float | None = None  # set by check() for a signed-in assistant's access token
         self._http = httpx.AsyncClient(
             base_url=f"{self.api_url}/api/v1/connector",
             headers={"Authorization": f"Bearer {token}", "User-Agent": "recallspring-mcp"},
@@ -119,12 +120,20 @@ class RecallSpringClient:
 
     async def check(self) -> int:
         """The status of ``GET /hello`` (the remote connector's token check): 200 accepted, 401 invalid or revoked,
-        429 daily limit, 0 when the API is not reachable."""
+        429 daily limit, 0 when the API is not reachable. For an assistant that signed in (OAuth), ``expires_in``
+        is kept: seconds until its access token ends."""
+        self.expires_in = None
         try:
             async with _api_slot(self._slots):
                 response = await self._http.get("/hello")
         except httpx.TransportError:
             return 0
+        if response.status_code == 200:
+            try:
+                seconds = response.json().get("expires_in")
+            except (ValueError, AttributeError):
+                seconds = None
+            self.expires_in = float(seconds) if isinstance(seconds, (int, float)) else None
         return response.status_code
 
     async def aclose(self) -> None:

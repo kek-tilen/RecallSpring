@@ -1009,6 +1009,17 @@ class ConnectorSettingsIn(BaseModel):
     limit_off: bool | None = None
 
 
+class ConnectorSignInOut(BaseModel):
+    """An assistant that signed in (OAuth, ADR-016 §9) and can still use RecallSpring."""
+
+    id: uuid.UUID
+    assistant: str  # claude | codex | antigravity | chatgpt | other
+    name: str
+    return_host: str  # "claude.ai"; "" for an app on the learner's computer
+    created_at: datetime
+    last_used_at: datetime | None
+
+
 class ConnectorSettingsOut(BaseModel):
     limit_percent: int
     daily_default: int
@@ -1022,6 +1033,9 @@ class ConnectorSettingsOut(BaseModel):
     # The remote connector's address (<remote_url>/mcp), or None when it works on this computer only.
     remote_url: str | None = None
     remote_from_internet: bool = False
+    # Assistants can sign in (OAuth) at remote_url, and the ones that did.
+    sign_in_offered: bool = False
+    sign_ins: list[ConnectorSignInOut] = []
 
 
 # ---------------------------------------------------------------- connector (Mode A) requests

@@ -52,6 +52,7 @@ from ..models import (
     StudyTarget,
     User,
 )
+from . import oauth
 from .deleted import RESTORE_DAYS, freed_bytes, recently_deleted
 from .events import audit
 
@@ -367,6 +368,11 @@ def run_due() -> dict[str, int]:
         old = clock.now() - timedelta(hours=IDEMPOTENCY_HOURS)
         done["replays"] = db.execute(delete(IdempotencyRecord).where(IdempotencyRecord.created_at < old)).rowcount or 0
         db.commit()
+    with new_session() as db:  # sign-ins of assistants (ADR-016 §9): old requests, tokens and registrations
+        tidied = oauth.tidy(db)
+        db.commit()
+    if any(tidied.values()):
+        log.info("oauth tidy: %s", tidied)
     if done["accounts"] or done["rows"]:
         log.info("purge: %s", done)
     return done

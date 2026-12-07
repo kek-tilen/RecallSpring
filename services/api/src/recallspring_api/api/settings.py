@@ -23,6 +23,7 @@ from ..schemas import (
     AccountDeleteIn,
     ConnectorSettingsIn,
     ConnectorSettingsOut,
+    ConnectorSignInOut,
     ConnectorTokenCreatedOut,
     ConnectorTokenIn,
     ConnectorTokenOut,
@@ -40,6 +41,7 @@ from ..services import (
     chatgpt_import,
     explanation_pace,
     interests,
+    oauth,
     operators,
     passkeys,
     space,
@@ -87,6 +89,18 @@ def _settings_view(db: Session, user: User) -> dict[str, Any]:
         tokens=[ConnectorTokenOut.model_validate(t, from_attributes=True) for t in tokens],
         remote_url=f"{remote}/mcp" if (remote := get_settings().remote_url) else None,
         remote_from_internet=bool(remote) and get_settings().remote_from_internet,
+        sign_in_offered=oauth.enabled(),
+        sign_ins=[
+            ConnectorSignInOut(
+                id=g.id,
+                assistant=g.assistant,
+                name=g.client_name,
+                return_host=g.return_host,
+                created_at=g.created_at,
+                last_used_at=g.last_used_at,
+            )
+            for g in oauth.running_grants(db, user.id)
+        ],
     ).model_dump(mode="json")
 
 
@@ -501,11 +515,21 @@ def assistants_status(ctx: Ctx = Depends(current_ctx), db: Session = Depends(get
     tokens = db.scalars(
         select(ConnectorToken).where(ConnectorToken.user_id == ctx.user.id, ConnectorToken.revoked_at.is_(None))
     ).all()
+    grants = oauth.running_grants(db, ctx.user.id)
     items: list[dict[str, Any]] = []
     for client in ("claude", "codex", "antigravity"):
         mine = [t for t in tokens if t.client == client]
-        used = max((t.last_used_at for t in mine if t.last_used_at), default=None)
-        items.append({"key": client, "connected": bool(mine), "tokens": len(mine), "last_used_at": used})
+        signed_in = [g for g in grants if g.assistant == client]
+        used = max((t.last_used_at for t in [*mine, *signed_in] if t.last_used_at), default=None)
+        items.append(
+            {
+                "key": client,
+                "connected": bool(mine or signed_in),
+                "tokens": len(mine),
+                "sign_ins": len(signed_in),
+                "last_used_at": used,
+            }
+        )
     last_chat = db.scalar(
         select(func.max(AiConversation.updated_at)).where(
             AiConversation.user_id == ctx.user.id,
@@ -513,8 +537,15 @@ def assistants_status(ctx: Ctx = Depends(current_ctx), db: Session = Depends(get
             AiConversation.deleted_at.is_(None),
         )
     )
+    chatgpt_sign_ins = [g for g in grants if g.assistant == "chatgpt"]  # ChatGPT's connectors (OAuth)
     items.append(
-        {"key": "chatgpt", "connected": siwc.status(ctx.user.id)["connected"], "tokens": 0, "last_used_at": last_chat}
+        {
+            "key": "chatgpt",
+            "connected": siwc.status(ctx.user.id)["connected"] or bool(chatgpt_sign_ins),
+            "tokens": 0,
+            "sign_ins": len(chatgpt_sign_ins),
+            "last_used_at": last_chat,
+        }
     )
     for item in items:
         item["last_used_at"] = item["last_used_at"].isoformat() if item["last_used_at"] else None
@@ -661,8 +692,8 @@ def revoke_token(
 def disconnect_client(
     client: Literal["claude", "codex", "antigravity"], ctx: WriteCtx = Depends(write_ctx), db: Session = Depends(get_db)
 ) -> JSONResponse:
-    """Disconnect one assistant: revoke all its active tokens at once (unticking it in Settings, 2026-11-27).
-    Its grades and records stay; a new token connects it again."""
+    """Disconnect one assistant: revoke all its active tokens and end its sign-ins at once (unticking it in Settings,
+    2026-11-27; sign-ins ADR-016 §9). Its grades and records stay; a new token or sign-in connects it again."""
     if replay := replay_if_seen(db, ctx, None):
         return replay
     rows = db.scalars(
@@ -677,6 +708,7 @@ def disconnect_client(
     now = clock.now()
     for row in rows:
         row.revoked_at = now
+    ended = oauth.end_grants(db, ctx.user.id, "disconnected", ctx.request_id, assistant=client)
     if rows:
         audit(
             db,
@@ -686,4 +718,4 @@ def disconnect_client(
             request_id=ctx.request_id,
         )
     db.flush()
-    return commit_with_response(db, ctx, None, 200, {"client": client, "revoked": len(rows)})
+    return commit_with_response(db, ctx, None, 200, {"client": client, "revoked": len(rows), "sign_ins_ended": ended})

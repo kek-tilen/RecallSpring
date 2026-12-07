@@ -167,8 +167,12 @@ UNTRUSTED = "learner_material"  # marker the MCP server turns into an untrusted-
 @router.get("/hello")
 def hello(ctx: Ctx = Depends(connector_ctx)) -> dict[str, Any]:
     """The remote connector checks a token with this when an assistant connects (counted like any request; it
-    also marks the token as used, which Settings' Check connection waits for)."""
-    return {"client": ctx.client}
+    also marks the token as used, which Settings' Check connection waits for). For an assistant that signed in,
+    ``expires_in``: seconds until its access token ends, so the remote connector does not keep accepting it."""
+    body: dict[str, Any] = {"client": ctx.client}
+    if ctx.token_expires_at is not None:
+        body["expires_in"] = max(0, int((ctx.token_expires_at - clock.now()).total_seconds()))
+    return body
 
 
 @router.get("/plan", response_model=PlanOut)

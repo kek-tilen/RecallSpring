@@ -7,7 +7,7 @@ import { dateTime } from "../format";
 import { useTouch } from "../media";
 import { AssistantNextSteps, choiceBody, TILE, useSaveProfile } from "../pages/Welcome";
 import { keys, useSession } from "../queries";
-import type { AssistantClient, AssistantKey, AssistantsStatus, ConnectorSettings, ConnectorToken } from "../types";
+import type { AssistantClient, AssistantKey, AssistantsStatus, ConnectorSettings, ConnectorSignIn, ConnectorToken } from "../types";
 import { ChatGptPanel, STATUS_KEY } from "./ChatGpt";
 import { CopyButton } from "./Copy";
 import { Confirm, ErrorNote, Modal } from "./ui";
@@ -89,7 +89,10 @@ function useNewToken(client: AssistantClient) {
   });
 }
 
-/** Steps for an assistant on another computer: a token, where the assistant keeps it, this RecallSpring's address. */
+/**
+ * Steps for an assistant on another computer. Claude (claude.ai, Desktop, phone) and Codex sign in to RecallSpring at
+ * its address (OAuth, ADR-016 §9): no token to copy. Antigravity, and Codex if preferred, use a token.
+ */
 export function RemoteSteps({ client, c }: { client: AssistantClient; c: ConnectorSettings }) {
   const name = TILE[client].name;
   const make = useNewToken(client);
@@ -98,37 +101,97 @@ export function RemoteSteps({ client, c }: { client: AssistantClient; c: Connect
   const [timedOut, setTimedOut] = useState(false);
   const poll = useConnectorPoll(since !== null && !timedOut);
   const url = c.remote_url ?? "";
-  // Check connection compares with the tokens' last use when it was pressed (server times, not this device's clock).
-  const mine = (poll.data ?? c).tokens.filter((t) => t.client === client && !t.revoked_at);
-  const reached = since !== null ? mine.find((t) => t.last_used_at && t.last_used_at > since) : undefined;
+  // Check connection compares with the last use of its tokens and sign-ins when it was pressed (server times, not
+  // this device's clock).
+  const now = poll.data ?? c;
+  const uses = [
+    ...now.tokens.filter((t) => t.client === client && !t.revoked_at).map((t) => t.last_used_at),
+    ...(now.sign_ins ?? []).filter((g) => g.assistant === client).map((g) => g.last_used_at),
+  ].filter((at): at is string => Boolean(at));
+  const reachedAt = since !== null ? uses.find((at) => at > since) : undefined;
   useEffect(() => {
-    if (since === null || reached) return;
+    if (since === null || reachedAt) return;
     const timer = window.setTimeout(() => setTimedOut(true), 120_000);
     return () => window.clearTimeout(timer);
-  }, [since, reached]);
+  }, [since, reachedAt]);
+  const signIn = Boolean(c.sign_in_offered) && client !== "antigravity";
+
+  const check = (
+    <li className="stack" style={{ gap: 4 }}>
+      <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+        <button
+          type="button"
+          className="btn small"
+          disabled={since !== null && !reachedAt && !timedOut}
+          onClick={() => {
+            setTimedOut(false);
+            setSince(uses.reduce((m, at) => (at > m ? at : m), ""));
+          }}
+        >
+          Check connection
+        </button>
+        <span className="small" role="status">
+          {reachedAt
+            ? `Connected: ${name} reached RecallSpring at ${dateTime(reachedAt)}.`
+            : timedOut
+              ? signIn
+                ? `No request from ${name} yet. Check the address, and that you pressed Allow on RecallSpring's sign-in page.`
+                : `No request from ${name} yet. Check the address and the token, and that ${name} was restarted.`
+              : since !== null
+                ? `Waiting for ${name}… Start it or open a new session.`
+                : ""}
+        </span>
+      </div>
+      {since === null && <span className="tiny muted">Check connection waits for {name}&apos;s first request and then says Connected.</span>}
+    </li>
+  );
 
   if (client === "claude") {
-    // Tried 2026-11-29: Claude's custom connectors start their own sign-in (OAuth), which RecallSpring does not offer yet.
-    return (
-      <div className="stack small" style={{ gap: 6 }}>
-        <div className="notice small">
-          Not yet: Claude cannot connect to RecallSpring from another computer or the Claude phone app. It asks for its own sign-in, which
-          RecallSpring does not offer yet; it is planned. Codex and Antigravity can connect from another computer.
+    if (!c.remote_from_internet) {
+      return (
+        <div className="stack small" style={{ gap: 6 }}>
+          <div className="notice small">
+            Claude reaches RecallSpring from Anthropic&apos;s cloud, and this server&apos;s address is not reachable from the internet (a server
+            setting, docs/remote-connector.md). Codex and Antigravity can connect from another computer.
+          </div>
+          <span className="tiny muted">Claude Desktop works when RecallSpring runs on the same computer.</span>
         </div>
-        <span className="tiny muted">Claude Desktop works when RecallSpring runs on the same computer.</span>
-      </div>
+      );
+    }
+    return (
+      <ol className="stack small remote-steps" style={{ gap: 8, paddingLeft: 20, margin: 0 }}>
+        <li className="stack" style={{ gap: 4 }}>
+          <span>
+            In Claude: <strong>Settings › Connectors › Add custom connector</strong>. Name it RecallSpring and paste this address; leave the
+            advanced settings (client ID, secret) empty.
+          </span>
+          <code className="welcome-command">{url}</code>
+          <div>
+            <CopyButton text={url} label="Copy address" />
+          </div>
+        </li>
+        <li>
+          Claude opens RecallSpring&apos;s sign-in. Check that it says <strong>Claude</strong> and returns you to <strong>claude.ai</strong>, then
+          press <strong>Allow</strong>.
+        </li>
+        {check}
+        <li className="tiny muted" style={{ listStyle: "none" }}>
+          Add it once at claude.ai: the Desktop and phone apps use the same connector. No token to copy.
+        </li>
+      </ol>
     );
   }
 
   const shown = token ?? "<the token>";
   const codexConfig = `[mcp_servers.recallspring]\nurl = "${url}"\nbearer_token_env_var = "RECALLSPRING_TOKEN"`;
+  const codexSignInConfig = `[mcp_servers.recallspring]\nurl = "${url}"`;
   const antigravityConfig = JSON.stringify(
     { mcpServers: { recallspring: { serverUrl: url, headers: { Authorization: `Bearer ${shown}` } } } },
     null,
     2,
   );
-  return (
-    <ol className="stack small remote-steps" style={{ gap: 8, paddingLeft: 20, margin: 0 }}>
+  const tokenSteps = (
+    <>
       <li className="stack" style={{ gap: 6 }}>
         <span>Make a token for {name}. It is shown once.</span>
         {token ? (
@@ -187,31 +250,50 @@ export function RemoteSteps({ client, c }: { client: AssistantClient; c: Connect
           )}
         </li>
       )}
-      <li className="stack" style={{ gap: 4 }}>
-        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-          <button
-            type="button"
-            className="btn small"
-            disabled={since !== null && !reached && !timedOut}
-            onClick={() => {
-              setTimedOut(false);
-              setSince(mine.reduce((m, t) => (t.last_used_at && t.last_used_at > m ? t.last_used_at : m), ""));
-            }}
-          >
-            Check connection
-          </button>
-          <span className="small" role="status">
-            {reached
-              ? `Connected: ${name} reached RecallSpring at ${dateTime(reached.last_used_at!)}.`
-              : timedOut
-                ? `No request from ${name} yet. Check the address and the token, and that ${name} was restarted.`
-                : since !== null
-                  ? `Waiting for ${name}… Start it or open a new session.`
-                  : ""}
-          </span>
-        </div>
-        {since === null && <span className="tiny muted">Check connection waits for {name}&apos;s first request and then says Connected.</span>}
-      </li>
+    </>
+  );
+
+  if (client === "codex" && signIn) {
+    return (
+      <div className="stack" style={{ gap: 8 }}>
+        <ol className="stack small remote-steps" style={{ gap: 8, paddingLeft: 20, margin: 0 }}>
+          <li className="stack" style={{ gap: 4 }}>
+            <span>
+              Add this to <code>~/.codex/config.toml</code> on the computer you study on:
+            </span>
+            <code className="welcome-command" style={{ whiteSpace: "pre-wrap" }}>
+              {codexSignInConfig}
+            </code>
+            <div>
+              <CopyButton text={codexSignInConfig} label="Copy settings" />
+            </div>
+          </li>
+          <li className="stack" style={{ gap: 4 }}>
+            <span>
+              Run this in a terminal there; your browser opens RecallSpring&apos;s sign-in. Check that it says <strong>Codex</strong>, then press{" "}
+              <strong>Allow</strong>.
+            </span>
+            <code className="welcome-command">codex mcp login recallspring</code>
+            <div>
+              <CopyButton text="codex mcp login recallspring" label="Copy command" />
+            </div>
+          </li>
+          {check}
+        </ol>
+        <details className="settings-details">
+          <summary>Use a token instead</summary>
+          <ol className="stack small remote-steps" style={{ gap: 8, paddingLeft: 20, margin: 0 }}>
+            {tokenSteps}
+          </ol>
+        </details>
+      </div>
+    );
+  }
+
+  return (
+    <ol className="stack small remote-steps" style={{ gap: 8, paddingLeft: 20, margin: 0 }}>
+      {tokenSteps}
+      {check}
     </ol>
   );
 }
@@ -244,6 +326,56 @@ function SetUp({ client, c, username }: { client: AssistantClient; c: ConnectorS
   );
 }
 
+/** Assistants that signed in (OAuth, ADR-016 §9): one row each, with Disconnect (asks first). */
+export function SignIns({ items, label }: { items: ConnectorSignIn[]; label: string }) {
+  const qc = useQueryClient();
+  const [ending, setEnding] = useState<ConnectorSignIn | null>(null);
+  const end = useMutation({
+    mutationFn: (g: ConnectorSignIn) => request<{ ended: boolean }>(`/settings/connector/sign-ins/${g.id}/end`, { method: "POST", json: {} }),
+    onSuccess: () => {
+      setEnding(null);
+      void qc.invalidateQueries({ queryKey: keys.connector });
+      void qc.invalidateQueries({ queryKey: keys.assistants });
+    },
+  });
+  if (items.length === 0) return null;
+  return (
+    <>
+      <ul className="token-list" aria-label={label}>
+        {items.map((g) => (
+          <li key={g.id} className="token-item">
+            <div className="token-main">
+              <strong className="small">
+                {g.name}
+                {g.return_host ? ` · ${g.return_host}` : " · this computer"}
+              </strong>
+              <span className="tiny muted">
+                Allowed {dateTime(g.created_at)} · {g.last_used_at ? `used ${dateTime(g.last_used_at)}` : "not used yet"}
+              </span>
+            </div>
+            <button type="button" className="btn small danger" onClick={() => setEnding(g)} aria-label={`Disconnect ${g.name}`}>
+              Disconnect
+            </button>
+          </li>
+        ))}
+      </ul>
+      <Confirm
+        open={ending !== null}
+        title={`Disconnect ${ending?.name ?? ""}?`}
+        confirmLabel="Disconnect"
+        danger
+        busy={end.isPending}
+        onConfirm={() => ending && end.mutate(ending)}
+        onClose={() => setEnding(null)}
+      >
+        {ending?.name}&apos;s sign-in{ending?.return_host ? ` from ${ending.return_host}` : ""} ends at once: its next request is refused. Its grades
+        and your records stay as they are. To use it again, it asks you to sign in. Recorded in History.
+        {end.error && <ErrorNote error={end.error} />}
+      </Confirm>
+    </>
+  );
+}
+
 /** Manage a connected app: its tokens, a new token, setting up another computer, and Disconnect. */
 function Manage({ client, c, username }: { client: AssistantClient; c: ConnectorSettings | undefined; username: string }) {
   const qc = useQueryClient();
@@ -262,8 +394,17 @@ function Manage({ client, c, username }: { client: AssistantClient; c: Connector
   });
   const disconnect = useDisconnect(client, () => setDisconnecting(false));
   const tokens = (c?.tokens ?? []).filter((t) => t.client === client && !t.revoked_at);
+  const signIns = (c?.sign_ins ?? []).filter((g) => g.assistant === client);
   return (
     <div className="stack" style={{ gap: 10 }}>
+      {signIns.length > 0 && (
+        <>
+          <h4 className="small" style={{ margin: 0 }}>
+            Sign-ins
+          </h4>
+          <SignIns items={signIns} label={`${name} sign-ins`} />
+        </>
+      )}
       <h4 className="small" style={{ margin: 0 }}>
         Tokens
       </h4>
@@ -319,8 +460,9 @@ function Manage({ client, c, username }: { client: AssistantClient; c: Connector
         onConfirm={() => disconnect.mutate()}
         onClose={() => setDisconnecting(false)}
       >
-        All {tokens.length === 1 ? "of its tokens (1)" : `${tokens.length} of its tokens`} stop working at once. Its grades and your records stay as they
-        are; a new token connects it again. Recorded in History.
+        All {tokens.length === 1 ? "of its tokens (1)" : `${tokens.length} of its tokens`}
+        {signIns.length > 0 ? ` and ${signIns.length === 1 ? "its sign-in" : `its ${signIns.length} sign-ins`}` : ""} stop working at once. Its grades and
+        your records stay as they are; a new token or sign-in connects it again. Recorded in History.
         {disconnect.error && <ErrorNote error={disconnect.error} />}
       </Confirm>
     </div>
@@ -462,6 +604,8 @@ export function AssistantsPanel({ s, c }: { s: AssistantsStatus; c?: ConnectorSe
   }
 
   const rows = order.filter((k) => picked.includes(k) || item(k)?.connected);
+  // ChatGPT's connectors and apps RecallSpring does not know: not one of the rows above (ADR-016 §9).
+  const others = (c?.sign_ins ?? []).filter((g) => g.assistant === "chatgpt" || g.assistant === "other");
   const connected = s.items.filter((i) => i.connected);
   const leaving = unticking ? item(unticking) : undefined;
   return (
@@ -524,6 +668,12 @@ export function AssistantsPanel({ s, c }: { s: AssistantsStatus; c?: ConnectorSe
           </div>
         );
       })}
+      {others.length > 0 && (
+        <div className="stack" style={{ gap: 6 }}>
+          <h3 className="settings-row-title">Other apps signed in</h3>
+          <SignIns items={others} label="Other apps signed in" />
+        </div>
+      )}
       {c && <LimitRow c={c} />}
       <p className="hint small muted" style={{ margin: 0 }}>
         {connected.length > 1
@@ -540,7 +690,12 @@ export function AssistantsPanel({ s, c }: { s: AssistantsStatus; c?: ConnectorSe
             <p className="small">
               {unticking === "chatgpt"
                 ? "You are still signed in with ChatGPT. Your conversations stay in Chat."
-                : `${label(unticking)} is still connected (${leaving?.tokens === 1 ? "1 token" : `${leaving?.tokens ?? 0} tokens`}). Its grades stay as they are.`}
+                : `${label(unticking)} is still connected (${[
+                    leaving?.tokens ? (leaving.tokens === 1 ? "1 token" : `${leaving.tokens} tokens`) : "",
+                    leaving?.sign_ins ? (leaving.sign_ins === 1 ? "1 sign-in" : `${leaving.sign_ins} sign-ins`) : "",
+                  ]
+                    .filter(Boolean)
+                    .join(", ") || "0 tokens"}). Its grades stay as they are.`}
             </p>
             {disconnect.error && <ErrorNote error={disconnect.error} />}
             <div className="row" style={{ justifyContent: "flex-end", gap: 8, flexWrap: "wrap" }}>
@@ -580,7 +735,7 @@ export function AssistantsPanel({ s, c }: { s: AssistantsStatus; c?: ConnectorSe
               </button>
             </div>
             <p className="tiny muted" style={{ margin: 0 }}>
-              {unticking === "chatgpt" ? "Signing out ends the ChatGPT sign-in on this computer." : "Disconnect revokes its tokens at once."} Recorded in
+              {unticking === "chatgpt" ? "Signing out ends the ChatGPT sign-in on this computer." : "Disconnect revokes its tokens and sign-ins at once."} Recorded in
               History.
             </p>
           </>

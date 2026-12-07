@@ -26,7 +26,7 @@ from ..security import (
     hash_password,
     verify_password,
 )
-from ..services import accounts, passkeys, timezones
+from ..services import accounts, oauth, passkeys, timezones
 from ..services.events import audit
 from ..services.operators import refuse_suspended
 
@@ -335,6 +335,7 @@ def change_password(
     limiter.reset(key)
     assert ctx.session is not None
     signed_out = set_password(db, user, payload.new_password, ctx.session.id)
+    oauth.end_grants(db, user.id, "password_changed", ctx.request_id)  # assistants that signed in sign in again
     audit(
         db,
         actor_id=user.id,

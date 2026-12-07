@@ -17,8 +17,10 @@ stays for installs on one computer; the remote one does not replace it.
 
 - `recallspring-mcp --http` serves the same tools at `http://127.0.0.1:4319/mcp` over MCP streamable HTTP (JSON
   responses). The proxy that serves RecallSpring's address sends `/mcp` there and everything else to the API.
-- Every request needs a connector token in `Authorization: Bearer rsc_…`, or in `X-API-Key: rsc_…` (for Claude,
-  which keeps the Authorization header for OAuth; 2026-11-29). The process checks a new token with the API
+- Every request needs either the access token of an assistant that signed in (`Authorization: Bearer rso_…`, see
+  "Signing in" below) or a connector token in `Authorization: Bearer rsc_…` or `X-API-Key: rsc_…`. Without one the
+  answer is `401` with `WWW-Authenticate: Bearer resource_metadata="<address>/.well-known/oauth-protected-resource/mcp"`,
+  which starts the assistant's sign-in. The process checks a new token with the API
   (`GET /api/v1/connector/hello`, counted like any connector request) and remembers an accepted one for 5 minutes;
   each tool call is checked again by the API. A revoked token stops working at once for tools and within 5 minutes
   for new connections.
@@ -27,8 +29,40 @@ stays for installs on one computer; the remote one does not replace it.
   Settings › Assistants, counted towards the daily request limit, and the assistant's grades are labelled with its
   name. The remote process keeps no token file and no secret of its own.
 - DNS rebinding protection stays on: only the public address and this computer may call.
-- No OAuth yet (Codex keeps the token in an environment variable, Antigravity in its config file, Claude in its
-  connector settings).
+- A signed-in assistant's access token is accepted until it ends (one hour), not for the usual 5 minutes.
+
+## Signing in (OAuth, 2026-12-07)
+
+Claude (claude.ai, Desktop, phone) and Codex sign in to RecallSpring at its address instead of using a copied token
+(ADR-016 §9). The assistant reads the server's metadata, opens RecallSpring's own sign-in page
+(`/oauth/consent`), and the learner checks who is asking and presses **Allow**. Nothing is copied by hand.
+
+| Address | What |
+| --- | --- |
+| `/.well-known/oauth-protected-resource/mcp` (and without `/mcp`) | resource `<address>/mcp`, this server as its authorization server, scope `connector` |
+| `/.well-known/oauth-authorization-server` | the endpoints below; PKCE `S256` only; `client_id_metadata_document_supported`; public clients (`none`) |
+| `/oauth/authorize` | checks the app and its exact return address, then sends the browser to the sign-in page |
+| `/oauth/token` | a code (once, within a minute, with PKCE) for an access token (1 hour) and a refresh token (30 days, used once: each use gives a new one) |
+| `/oauth/register` | dynamic registration for apps without a metadata document; public clients only |
+
+- **Which apps.** With `RS_DEPLOYMENT=cloud` only known return addresses (`claude.ai`, `claude.com`, `chatgpt.com`)
+  and apps on the learner's own computer (`http://127.0.0.1`, `http://localhost`, any port) may sign in. A server
+  of one's own accepts any https app; its page warns "RecallSpring does not know this app" and names the address it
+  returns to.
+- **Client ID metadata documents.** An app whose `client_id` is an https address (Claude's way) is read from that
+  address: public internet only (names are resolved; never this server's own network), no redirects, at most
+  16 KB and 5 seconds, read again after a day.
+- **One permission:** exactly what a connector token allows (read, plus saving answers, grades, questions and
+  notes; never delete or settings). The page says so.
+- **Every new sign-in asks.** Refreshing a running one never does.
+- **Ends** on Disconnect (Settings › Assistants), a password change or sign-in link, suspension or deletion of the
+  account, a refresh token or code used twice (it may have been copied), a change of the server's address, or 30
+  days without use. History records each sign-in and why it ended.
+- Codes, tokens and request ids are random and stored only as SHA-256 hashes. A sign-in counts like the assistant's
+  token: the same daily limit, per-learner limits and grade labels.
+- `/oauth/authorize` (60 a minute), `/oauth/token` (120 a minute) and `/oauth/register` (20 an hour) are limited per
+  address in the app. No proxy change is needed on a server whose proxy already sends everything except `/mcp` to
+  the app.
 
 ## Server settings
 
@@ -73,6 +107,19 @@ addresses and would slow one another.
 Settings › Assistants › the assistant › Set up (or Manage › Set up again or on another computer) ›
 **From another computer**:
 
+**Claude** (claude.ai, Desktop and phone; needs `RS_REMOTE_FROM_INTERNET=true`):
+
+1. In Claude: Settings › Connectors › **Add custom connector**. Name it RecallSpring and paste `…/mcp`; leave the
+   advanced settings (client ID, secret) empty. Adding it once at claude.ai is enough for the Desktop and phone apps.
+2. Claude opens RecallSpring's sign-in: check that it says Claude and returns you to claude.ai, then **Allow**.
+3. **Check connection**.
+
+**Codex** (sign-in): add `[mcp_servers.recallspring]` with `url = "https://study.example.org/mcp"` to
+`~/.codex/config.toml`, run `codex mcp login recallspring`, press **Allow** in the browser, then **Check connection**.
+A token (below) still works, for example for an older Codex.
+
+**With a token** (Antigravity, or Codex if preferred):
+
 1. **Make a token** for the assistant. It is shown once.
 2. **Codex:** `setx RECALLSPRING_TOKEN "<the token>"` in PowerShell on the computer you study on (only your Windows
    account can read it), then add to `~/.codex/config.toml` and restart Codex:
@@ -86,13 +133,9 @@ Settings › Assistants › the assistant › Set up (or Manage › Set up again
    **Antigravity:** add `"recallspring": {"serverUrl": "https://study.example.org/mcp", "headers": {"Authorization":
    "Bearer <the token>"}}` under `mcpServers` in `~/.gemini/config/mcp_config.json`, then restart Antigravity.
 
-   **Claude: not yet.** Claude Desktop, claude.ai and the Claude phone app connect from Anthropic's cloud and, when
-   they get a 401, start their own sign-in (OAuth), which RecallSpring does not offer yet; it is planned. Tried on
-   2026-11-29: Claude keeps the `Authorization` header for that sign-in, and a connector with the token in
-   `x-api-key` (which `/mcp` accepts) still ended in "Couldn't sign in". Settings shows "Not yet" for Claude.
-   Claude Desktop works with the local connector when RecallSpring runs on the same computer.
 3. **Check connection** waits for the assistant's first request (the token's "last used" time) and then says
    Connected.
 
-Disconnect in Settings revokes all of an assistant's tokens at once (recorded in History); unticking an assistant
-asks whether to disconnect it too.
+Disconnect in Settings revokes all of an assistant's tokens and ends its sign-ins at once (recorded in History);
+each sign-in also has its own Disconnect. Unticking an assistant asks whether to disconnect it too. ChatGPT's
+connectors and apps RecallSpring does not know are listed under "Other apps signed in".

@@ -1,6 +1,7 @@
 """Authentication for the assistant connector (Mode A: Claude Desktop or Codex).
 
-Connector tokens are bearer tokens accepted **only** by routes under ``/api/v1/connector`` (read + append).
+Connector tokens (``rsc_``) and the access tokens of assistants that signed in (``rso_``, OAuth, ADR-016 §9) are
+bearer tokens accepted **only** by routes under ``/api/v1/connector`` (read + append).
 They never work on owner routes, which require the session cookie and CSRF token, so a connector cannot reach
 deletion, export, budget, consent or account actions by construction. Every request counts towards the
 owner's daily connector limit (1-500 % of the default, or off after a warning; 2026-11-30). The limit guards against
@@ -27,9 +28,9 @@ from .config import get_settings
 from .db import get_db, new_session
 from .deps import Ctx, WriteCtx, to_write_ctx
 from .errors import ApiError, request_id_var
-from .models import ConnectorToken, ConnectorUsage, User
+from .models import ConnectorToken, ConnectorUsage, OAuthGrant, User
 from .security import sha256_hex
-from .services import accounts
+from .services import accounts, oauth
 from .services.operators import refuse_suspended
 
 TOKEN_PREFIX = "rsc_"
@@ -100,7 +101,7 @@ def used_today(db: Session, user: User) -> int:
     )
 
 
-def _count_request(user: User, token_id: object) -> None:
+def _count_request(user: User, token_id: object, grant_id: object = None) -> None:
     """Count in its own committed transaction so throttling holds even if the request later fails."""
     with new_session() as db:
         stmt = (
@@ -113,9 +114,9 @@ def _count_request(user: User, token_id: object) -> None:
             .returning(ConnectorUsage.requests)
         )
         count = db.execute(stmt).scalar_one()
-        token = db.get(ConnectorToken, token_id)
-        if token is not None:
-            token.last_used_at = clock.now()
+        used = db.get(OAuthGrant, grant_id) if grant_id is not None else db.get(ConnectorToken, token_id)
+        if used is not None:
+            used.last_used_at = clock.now()
         db.commit()
     limit = daily_limit(user)
     if count > limit and not limit_off(user):
@@ -146,6 +147,9 @@ def connector_ctx(authorization: str | None = Header(default=None), db: Session 
     )
     if refused_recently(digest):
         raise invalid
+    raw = authorization[7:].strip()
+    if raw.startswith(oauth.ACCESS_PREFIX):
+        return _signed_in_ctx(db, raw, digest)
     token = db.scalar(select(ConnectorToken).where(ConnectorToken.token_hash == digest))
     user = db.get(User, token.user_id) if token is not None and token.revoked_at is None else None
     if token is None or user is None:
@@ -156,6 +160,30 @@ def connector_ctx(authorization: str | None = Header(default=None), db: Session 
     _count_request(user, token.id)
     accounts.touch(user)
     return Ctx(user=user, session=None, request_id=request_id_var.get(), client=token.client)
+
+
+def _signed_in_ctx(db: Session, raw: str, digest: str) -> Ctx:
+    """An assistant that signed in (OAuth): its sign-in stands in for a connector token, with the same limits."""
+    access = oauth.check_access(db, raw)
+    user = db.get(User, access.grant.user_id) if access is not None else None
+    if access is None or user is None:
+        remember_refused(digest)
+        raise ApiError(
+            401,
+            "connector_token_invalid",
+            "This sign-in ended or expired. Sign in to RecallSpring again from the assistant.",
+        )
+    refuse_suspended(user)
+    limits.count_request(user.id)
+    _count_request(user, None, access.grant.id)
+    accounts.touch(user)
+    return Ctx(
+        user=user,
+        session=None,
+        request_id=request_id_var.get(),
+        client=access.grant.assistant,
+        token_expires_at=access.expires_at,
+    )
 
 
 def connector_write_ctx(

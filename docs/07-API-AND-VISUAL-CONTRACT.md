@@ -17,6 +17,9 @@ Prefix `/api/v1`. JSON UTF-8; bearer app session via secure HttpOnly cookie, CSR
 | POST | `/auth/invitation` | `{code}` → `{valid, cloud}`: whether an invitation link can still be used (ADR-016 §1); `cloud`: a server for many learners, where the join page says that RecallSpring works with the learner's own AI (§8). Wrong codes are limited per address like failed sign-ins (`429 too_many_attempts`) |
 | POST | `/auth/join` | `{code, username, password (≥ 12), timezone}` makes a learner account with an invitation and signs it in (201). `403 invitation_invalid` (used, expired, withdrawn or unknown), `409 username_taken` (names are stored in small letters, ADR-016 §10), `409 server_full` (`RS_MAX_ACCOUNTS`), `403 cross_site`. The invitation records the account it made (`used_by`); audited `invite.used` and `user.created` (`via: invitation`) |
 | POST | `/auth/sign-in-link` | `{code}` → `{valid, username}` for a sign-in link the operator made (limited like `/auth/invitation`) |
+| POST | `/oauth/request` | `{request}` → what an app asks on the sign-in page (session only): `{assistant, name, client_name, known, on_this_computer, return_host, username, expires_at}`; `410 sign_in_request_gone` once answered or after 10 minutes (ADR-016 §9) |
+| POST | `/oauth/request/allow`, `/oauth/request/deny` | `{request}` → `{redirect_to}`: the app's checked return address with `code`, `state`, `iss` (or `error=access_denied`); CSRF |
+| POST | `/settings/connector/sign-ins/{id}/end` | Disconnect one signed-in assistant (Idempotency-Key); `GET /settings/connector` lists them as `sign_ins` with `sign_in_offered` |
 | POST | `/auth/sign-in-link/use` | `{code, new_password (≥ 12)}`: once, within 24 hours, sets a new password, ends every session of the account and signs in; passkeys and connector tokens stay. `403 sign_in_link_invalid`; audited `auth.password_reset_by_link` |
 | GET | `/server` | The operator only (`403 operator_only`, ADR-016): `{disk {used_bytes, total_bytes, share, state ok/told/full, tell_at 0.7, stop_at 0.8}, accounts {count, max, average_bytes, allowance_bytes}, invitations {open, stopped: null/disk_full/accounts_full, days}, deployment, background {worker running/stopped/unknown, waiting, learners, longest_wait_seconds, last_backup_at, limited_today {times, learners}, requests_per_minute}}`. The disk is the one that holds `RS_STORAGE_DIR`; `background` is numbers only, never names or titles (ADR-016 §7) |
 | GET/POST | `/server/invitations` | The operator only: the last 50 invitations `{id, note, created_at, expires_at, state waiting/used/withdrawn/expired, used_at, used_by}` / POST `{note? ≤ 120}` makes one (201) with `code` once (only its SHA-256 is stored; a replay returns `code: null`); the web shows `/join#inv=<code>`. `409 invitations_stopped` with `details.reason` `disk_full` (80 %) or `accounts_full` (accounts + open invitations ≥ `RS_MAX_ACCOUNTS`); audited `invite.created` |
@@ -191,6 +194,21 @@ Prefix `/api/v1`. JSON UTF-8; bearer app session via secure HttpOnly cookie, CSR
 | GET | `/health/ready` | DB and storage checks, restricted if exposed |
 
 For streaming, use SSE or chunked fetch response with typed events (`turn.started`, `text.delta`, `visual.validated`, `turn.completed`, `turn.failed`). A request failure must never erase saved user input. Streaming responses can be recovered by GET session. Keep server-side authorization checks independent of UI.
+
+### At the server's root: assistants sign in (OAuth, ADR-016 §9)
+
+Only when `RS_REMOTE_URL` is set; otherwise `404` JSON. Answers in OAuth's own form (`{error, error_description}`,
+`Cache-Control: no-store`).
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/.well-known/oauth-protected-resource/mcp` (also without `/mcp`) | RFC 9728: `resource` `<RS_REMOTE_URL>/mcp`, `authorization_servers`, `scopes_supported: ["connector"]` |
+| GET | `/.well-known/oauth-authorization-server` | RFC 8414: endpoints, `code_challenge_methods_supported: ["S256"]`, `token_endpoint_auth_methods_supported: ["none"]`, `client_id_metadata_document_supported: true`. Any other `/.well-known/…` is `404` JSON |
+| GET | `/oauth/authorize` | `response_type=code`, `client_id`, `redirect_uri`, `code_challenge` (S256), `state`, `scope` (`connector`), `resource`. 302 to `/oauth/consent?request=…`; an unknown app or return address 302 to `/oauth/consent?problem=…` (never to the app); other problems go back to the app with `error`, `state`, `iss` |
+| POST | `/oauth/token` | Form-encoded. `authorization_code` (`code`, `client_id`, `code_verifier`, `redirect_uri`, `resource`) or `refresh_token` (`refresh_token`, `client_id`) → `{access_token: "rso_…", token_type: "Bearer", expires_in: 3600, refresh_token: "rsr_…", scope}`; `400 invalid_grant` for a wrong, expired or reused one |
+| POST | `/oauth/register` | RFC 7591 JSON → `201 {client_id: "rsoc_…", token_endpoint_auth_method: "none", …}`; `400 invalid_redirect_uri` / `invalid_client_metadata` |
+
+`GET /api/v1/connector/hello` with a signed-in assistant's token also returns `expires_in` (seconds left).
 
 ## Assistant connector (MCP) tool contract (Claude Desktop, Codex)
 

@@ -10,7 +10,8 @@ export type AssistantChoice = AssistantKey | "mix";
 /** Settings → Assistants: what RecallSpring's own records say is connected (GET /settings/assistants). */
 export interface AssistantsStatus {
   /** `in_mix`: one of the learner's mix (listed first). */
-  items: { key: AssistantKey; connected: boolean; tokens: number; last_used_at: string | null; in_mix?: boolean }[];
+  /** `sign_ins`: how many times it signed in (OAuth, ADR-016 §9) and can still use RecallSpring. */
+  items: { key: AssistantKey; connected: boolean; tokens: number; sign_ins?: number; last_used_at: string | null; in_mix?: boolean }[];
   /** The assistant the wording names: the only connected one, the welcome choice while none is, null when several are. */
   in_use: AssistantKey | null;
   chosen: AssistantChoice | null;
@@ -1401,6 +1402,33 @@ export interface ConnectorSettings {
   remote_url?: string | null;
   /** That address is reachable from the internet (HTTPS, port 443): Claude needs it. */
   remote_from_internet?: boolean;
+  /** Assistants can sign in at that address (OAuth, ADR-016 §9), and the ones that did and still can. */
+  sign_in_offered?: boolean;
+  sign_ins?: ConnectorSignIn[];
+}
+
+/** An assistant that signed in to RecallSpring (OAuth): listed in Settings with Disconnect. */
+export interface ConnectorSignIn {
+  id: string;
+  assistant: AssistantClient | "chatgpt" | "other";
+  name: string;
+  /** Where it returns to ("claude.ai"); "" for an app on the learner's computer. */
+  return_host: string;
+  created_at: string;
+  last_used_at: string | null;
+}
+
+/** What an app asks for on RecallSpring's sign-in page (POST /oauth/request). */
+export interface SignInRequest {
+  assistant: string;
+  name: string;
+  client_name: string;
+  /** RecallSpring knows the app: a known return address, or an assistant on this computer it can name. */
+  known: boolean;
+  on_this_computer: boolean;
+  return_host: string;
+  username: string;
+  expires_at: string;
 }
 
 export interface StudySettings {

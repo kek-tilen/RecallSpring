@@ -1,0 +1,449 @@
+"""Assistants sign in to RecallSpring (OAuth, ADR-016 §9, 2026-12-07): metadata, the sign-in request and page,
+codes with PKCE, rotating refresh tokens, which apps may sign in (Cloud: known return addresses and this computer),
+client ID metadata documents, ending sign-ins, and housekeeping."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+import secrets
+from collections.abc import Iterator
+from typing import Any
+from urllib.parse import parse_qs, urlsplit
+
+import httpx
+import pytest
+from alembic import command
+from fastapi.testclient import TestClient
+from sqlalchemy import select, text
+
+from recallspring_api import connector_auth
+from recallspring_api.api import oauth as oauth_api
+from recallspring_api.db import get_engine, new_session
+from recallspring_api.main import create_app
+from recallspring_api.models import OAuthClient, OAuthGrant
+from recallspring_api.services import oauth
+
+from .conftest import PASSWORD, Api, FrozenClock, alembic_config, make_user
+
+SERVER = "https://study.example.org"
+RESOURCE = f"{SERVER}/mcp"
+CLAUDE_CALLBACK = "https://claude.ai/api/mcp/auth_callback"
+META_URL = "https://claude.ai/oauth/test-client-metadata"
+
+
+@pytest.fixture
+def remote(settings: Any, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
+    monkeypatch.setattr(settings, "remote_url", SERVER)
+    oauth_api.reset_limits()
+    connector_auth.forget_refused()
+    yield settings
+    oauth_api.reset_limits()
+    connector_auth.forget_refused()
+
+
+@pytest.fixture
+def app_side() -> Iterator[TestClient]:
+    """The assistant's side: no session cookie."""
+    with TestClient(create_app()) as c:
+        yield c
+
+
+def pkce() -> tuple[str, str]:
+    verifier = secrets.token_urlsafe(48)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    return verifier, challenge
+
+
+def register(c: TestClient, redirect: str = CLAUDE_CALLBACK, name: str = "Claude") -> Any:
+    return c.post("/oauth/register", json={"redirect_uris": [redirect], "client_name": name})
+
+
+def authorize(c: TestClient, client_id: str, challenge: str, redirect: str = CLAUDE_CALLBACK, **extra: str) -> Any:
+    params = {
+        "response_type": "code",
+        "client_id": client_id,
+        "redirect_uri": redirect,
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+        "state": "st-1",
+        "resource": RESOURCE,
+        "scope": "connector",
+        **extra,
+    }
+    return c.get("/oauth/authorize", params={k: v for k, v in params.items() if v != ""}, follow_redirects=False)
+
+
+def query(url: str) -> dict[str, str]:
+    return {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
+
+
+def request_id(response: Any) -> str:
+    assert response.status_code == 302, response.text
+    location = response.headers["location"]
+    assert location.startswith("/oauth/consent?"), location
+    return query(location)["request"]
+
+
+def allow(api: Api, rid: str) -> dict[str, str]:
+    r = api.post("/oauth/request/allow", {"request": rid})
+    assert r.status_code == 200, r.text
+    return query(r.json()["redirect_to"])
+
+
+def exchange(c: TestClient, client_id: str, code: str, verifier: str, redirect: str = CLAUDE_CALLBACK) -> Any:
+    form = {
+        "grant_type": "authorization_code",
+        "code": code,
+        "client_id": client_id,
+        "redirect_uri": redirect,
+        "code_verifier": verifier,
+        "resource": RESOURCE,
+    }
+    return c.post("/oauth/token", data=form)
+
+
+def refresh(c: TestClient, client_id: str, token: str) -> Any:
+    return c.post("/oauth/token", data={"grant_type": "refresh_token", "refresh_token": token, "client_id": client_id})
+
+
+def hello(c: TestClient, access: str) -> Any:
+    return c.get("/api/v1/connector/hello", headers={"Authorization": f"Bearer {access}"})
+
+
+def sign_in(api: Api, c: TestClient, redirect: str = CLAUDE_CALLBACK, name: str = "Claude") -> dict[str, Any]:
+    client_id = register(c, redirect, name).json()["client_id"]
+    verifier, challenge = pkce()
+    back = allow(api, request_id(authorize(c, client_id, challenge, redirect)))
+    r = exchange(c, client_id, back["code"], verifier, redirect)
+    assert r.status_code == 200, r.text
+    return {"client_id": client_id, **r.json(), "code": back["code"], "verifier": verifier}
+
+
+# ---------------------------------------------------------------- metadata
+
+
+def test_metadata_only_when_the_server_has_an_address(app_side: TestClient, settings: Any) -> None:
+    assert settings.remote_url is None
+    for path in (
+        "/.well-known/oauth-protected-resource/mcp",
+        "/.well-known/oauth-authorization-server",
+        "/.well-known/openid-configuration",
+    ):
+        r = app_side.get(path)
+        assert r.status_code == 404 and r.headers["content-type"].startswith("application/json")
+    assert app_side.get("/oauth/authorize").status_code == 404
+
+
+def test_metadata_describes_the_server(app_side: TestClient, remote: Any) -> None:
+    for path in ("/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-protected-resource"):
+        prm = app_side.get(path).json()
+        assert prm["resource"] == RESOURCE and prm["authorization_servers"] == [SERVER]
+    meta = app_side.get("/.well-known/oauth-authorization-server").json()
+    assert meta["issuer"] == SERVER and meta["token_endpoint"] == f"{SERVER}/oauth/token"
+    assert meta["code_challenge_methods_supported"] == ["S256"]
+    assert meta["client_id_metadata_document_supported"] is True
+    assert meta["token_endpoint_auth_methods_supported"] == ["none"]
+    assert "offline_access" not in meta["scopes_supported"]
+
+
+# ---------------------------------------------------------------- the whole sign-in
+
+
+def test_claude_signs_in_and_uses_the_connector(owner_api: Api, app_side: TestClient, remote: Any) -> None:
+    reg = register(app_side)
+    assert reg.status_code == 201 and reg.json()["token_endpoint_auth_method"] == "none"
+    assert "client_secret" not in reg.json()
+    client_id = reg.json()["client_id"]
+    verifier, challenge = pkce()
+    rid = request_id(authorize(app_side, client_id, challenge))
+    view = owner_api.post("/oauth/request", {"request": rid}).json()
+    shown = (view["name"], view["assistant"], view["known"], view["return_host"])
+    assert shown == ("Claude", "claude", True, "claude.ai")
+    assert view["username"] == "owner"
+    # the request id is not a session: the app's own browser-less client cannot answer for the learner
+    assert app_side.post("/api/v1/oauth/request/allow", json={"request": rid}).status_code in (401, 403)
+    back = allow(owner_api, rid)
+    assert back["state"] == "st-1" and back["iss"] == SERVER and back["code"].startswith("rsa_")
+    assert owner_api.post("/oauth/request/allow", {"request": rid}).json()["code"] == "sign_in_request_gone"
+
+    r = exchange(app_side, client_id, back["code"], verifier)
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    tokens = r.json()
+    assert tokens["token_type"] == "Bearer" and tokens["expires_in"] == 3600 and tokens["scope"] == "connector"
+    assert tokens["access_token"].startswith("rso_") and tokens["refresh_token"].startswith("rsr_")
+    h = hello(app_side, tokens["access_token"])
+    assert h.status_code == 200 and h.json()["client"] == "claude" and 3590 <= h.json()["expires_in"] <= 3600
+
+    settings_view = owner_api.get("/settings/connector").json()
+    assert settings_view["sign_in_offered"] is True
+    [signed] = settings_view["sign_ins"]
+    assert (signed["assistant"], signed["name"], signed["return_host"]) == ("claude", "Claude", "claude.ai")
+    assert signed["last_used_at"] is not None
+    status = {i["key"]: i for i in owner_api.get("/settings/assistants").json()["items"]}
+    assert status["claude"]["connected"] is True and status["claude"]["sign_ins"] == 1
+
+    with new_session() as db:  # only hashes are kept
+        dump = json.dumps([list(r) for r in db.execute(text("SELECT * FROM oauth_tokens")).all()], default=str)
+        dump += json.dumps([list(r) for r in db.execute(text("SELECT * FROM oauth_requests")).all()], default=str)
+    for secret in (tokens["access_token"], tokens["refresh_token"], back["code"], rid):
+        assert secret not in dump
+
+
+def test_a_code_works_once_and_its_reuse_ends_the_sign_in(owner_api: Api, app_side: TestClient, remote: Any) -> None:
+    s = sign_in(owner_api, app_side)
+    again = exchange(app_side, s["client_id"], s["code"], s["verifier"])
+    assert again.status_code == 400 and again.json()["error"] == "invalid_grant"
+    assert hello(app_side, s["access_token"]).status_code == 401  # the sign-in it made ended
+    assert owner_api.get("/settings/connector").json()["sign_ins"] == []
+
+
+def test_pkce_is_required_and_checked(owner_api: Api, app_side: TestClient, remote: Any) -> None:
+    client_id = register(app_side).json()["client_id"]
+    verifier, challenge = pkce()
+    for extra in ({"code_challenge_method": "plain"}, {"code_challenge": ""}):
+        r = authorize(app_side, client_id, challenge, **extra)
+        assert r.status_code == 302 and r.headers["location"].startswith(CLAUDE_CALLBACK)
+        assert query(r.headers["location"]) == {
+            "error": "invalid_request",
+            "error_description": "PKCE with code_challenge_method=S256 is required.",
+            "state": "st-1",
+            "iss": SERVER,
+        }
+    back = allow(owner_api, request_id(authorize(app_side, client_id, challenge)))
+    wrong = exchange(app_side, client_id, back["code"], pkce()[0])
+    assert wrong.status_code == 400 and wrong.json()["error"] == "invalid_grant"
+
+
+def test_scope_and_resource_must_be_this_servers(owner_api: Api, app_side: TestClient, remote: Any) -> None:
+    client_id = register(app_side).json()["client_id"]
+    _, challenge = pkce()
+    r = authorize(app_side, client_id, challenge, scope="admin")
+    assert query(r.headers["location"])["error"] == "invalid_scope"
+    r = authorize(app_side, client_id, challenge, resource="https://other.example/mcp")
+    assert query(r.headers["location"])["error"] == "invalid_target"
+    assert request_id(authorize(app_side, client_id, challenge, scope="connector offline_access"))
+    assert request_id(authorize(app_side, client_id, challenge, resource="", scope=""))  # both may be left out
+
+
+def test_cancel_goes_back_with_access_denied(owner_api: Api, app_side: TestClient, remote: Any) -> None:
+    client_id = register(app_side).json()["client_id"]
+    rid = request_id(authorize(app_side, client_id, pkce()[1]))
+    r = owner_api.post("/oauth/request/deny", {"request": rid})
+    assert query(r.json()["redirect_to"])["error"] == "access_denied"
+
+
+def test_the_learner_is_never_sent_to_an_unchecked_address(app_side: TestClient, remote: Any) -> None:
+    client_id = register(app_side).json()["client_id"]
+    r = authorize(app_side, client_id, pkce()[1], redirect="https://claude.ai/somewhere-else")
+    assert r.status_code == 302 and r.headers["location"] == "/oauth/consent?problem=redirect_uri"
+    r = authorize(app_side, "rsoc_unknown", pkce()[1])
+    assert r.headers["location"] == "/oauth/consent?problem=unknown_app"
+
+
+# ---------------------------------------------------------------- refresh tokens
+
+
+def test_refresh_tokens_rotate_and_a_reused_one_ends_the_sign_in(
+    owner_api: Api, app_side: TestClient, remote: Any
+) -> None:
+    s = sign_in(owner_api, app_side)
+    r = refresh(app_side, s["client_id"], s["refresh_token"])
+    assert r.status_code == 200, r.text
+    fresh = r.json()
+    assert fresh["refresh_token"] != s["refresh_token"] and hello(app_side, fresh["access_token"]).status_code == 200
+    assert refresh(app_side, "rsoc_someone-else", fresh["refresh_token"]).json()["error"] == "invalid_grant"
+    stolen = refresh(app_side, s["client_id"], s["refresh_token"])  # the old one, used again
+    assert stolen.status_code == 400 and stolen.json()["error"] == "invalid_grant"
+    assert hello(app_side, fresh["access_token"]).status_code == 401
+    assert refresh(app_side, s["client_id"], fresh["refresh_token"]).json()["error"] == "invalid_grant"
+    assert "may have been copied" in json.dumps(owner_api.get("/history").json())
+
+
+def test_an_access_token_ends_after_an_hour(
+    owner_api: Api, app_side: TestClient, remote: Any, frozen: FrozenClock
+) -> None:
+    s = sign_in(owner_api, app_side)
+    frozen.advance(minutes=59)
+    assert hello(app_side, s["access_token"]).status_code == 200
+    frozen.advance(minutes=2)
+    assert hello(app_side, s["access_token"]).status_code == 401
+    assert refresh(app_side, s["client_id"], s["refresh_token"]).status_code == 200
+
+
+def test_tokens_are_for_this_servers_address_only(
+    owner_api: Api, app_side: TestClient, remote: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    s = sign_in(owner_api, app_side)
+    monkeypatch.setattr(remote, "remote_url", "https://moved.example.org")
+    connector_auth.forget_refused()
+    assert hello(app_side, s["access_token"]).status_code == 401
+    assert refresh(app_side, s["client_id"], s["refresh_token"]).status_code == 400
+
+
+# ---------------------------------------------------------------- which apps may sign in
+
+
+def test_on_cloud_only_known_assistants_and_this_computer(
+    owner_api: Api, app_side: TestClient, remote: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(remote, "deployment", "cloud")
+    r = register(app_side, "https://studybuddy.example.net/cb", "Study Buddy")
+    assert r.status_code == 400 and r.json()["error"] == "invalid_redirect_uri"
+    for ok in (CLAUDE_CALLBACK, "https://claude.com/api/mcp/auth_callback", "http://127.0.0.1/callback"):
+        assert register(app_side, ok).status_code == 201
+    for bad in ("http://claude.ai/cb", "https://claude.ai/cb#x", "ftp://127.0.0.1/cb", "javascript:alert(1)"):
+        assert register(app_side, bad).status_code == 400
+
+
+def test_self_hosted_accepts_another_app_and_says_it_does_not_know_it(
+    owner_api: Api, app_side: TestClient, remote: Any
+) -> None:
+    redirect = "https://studybuddy.example.net/cb"
+    client_id = register(app_side, redirect, "Study Buddy").json()["client_id"]
+    rid = request_id(authorize(app_side, client_id, pkce()[1], redirect))
+    view = owner_api.post("/oauth/request", {"request": rid}).json()
+    assert (view["name"], view["known"], view["return_host"]) == ("Study Buddy", False, "studybuddy.example.net")
+
+
+def test_an_app_on_this_computer_may_use_another_port(owner_api: Api, app_side: TestClient, remote: Any) -> None:
+    s = sign_in(owner_api, app_side, "http://127.0.0.1:1455/callback", "Codex CLI")
+    assert hello(app_side, s["access_token"]).json()["client"] == "codex"
+    client_id = register(app_side, "http://127.0.0.1/callback", "Codex").json()["client_id"]
+    rid = request_id(authorize(app_side, client_id, pkce()[1], "http://127.0.0.1:53111/callback"))
+    view = owner_api.post("/oauth/request", {"request": rid}).json()
+    assert (view["name"], view["on_this_computer"], view["return_host"]) == ("Codex", True, "")
+    r = authorize(app_side, client_id, pkce()[1], "http://localhost:53111/callback")  # another host: refused
+    assert r.headers["location"] == "/oauth/consent?problem=redirect_uri"
+
+
+# ---------------------------------------------------------------- client ID metadata documents
+
+
+class Documents:
+    def __init__(self) -> None:
+        self.docs: dict[str, Any] = {}
+        self.fetched: list[str] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        self.fetched.append(url)
+        if url not in self.docs:
+            return httpx.Response(404)
+        return httpx.Response(200, json=self.docs[url])
+
+
+@pytest.fixture
+def documents(monkeypatch: pytest.MonkeyPatch) -> Documents:
+    docs = Documents()
+    monkeypatch.setattr(oauth, "TRANSPORT", httpx.MockTransport(docs))
+    return docs
+
+
+def test_an_app_known_by_its_metadata_address(
+    owner_api: Api, app_side: TestClient, remote: Any, documents: Documents, frozen: FrozenClock
+) -> None:
+    documents.docs[META_URL] = {"client_id": META_URL, "client_name": "Claude", "redirect_uris": [CLAUDE_CALLBACK]}
+    verifier, challenge = pkce()
+    back = allow(owner_api, request_id(authorize(app_side, META_URL, challenge)))
+    r = exchange(app_side, META_URL, back["code"], verifier)
+    assert r.status_code == 200 and hello(app_side, r.json()["access_token"]).json()["client"] == "claude"
+    request_id(authorize(app_side, META_URL, challenge))
+    assert documents.fetched == [META_URL]  # read once a day
+    frozen.advance(hours=25)
+    request_id(authorize(app_side, META_URL, challenge))
+    assert documents.fetched == [META_URL, META_URL]
+
+
+@pytest.mark.parametrize(
+    ("client_id", "doc", "problem"),
+    [
+        (META_URL, {"client_id": "https://claude.ai/other", "redirect_uris": [CLAUDE_CALLBACK]}, "metadata_mismatch"),
+        (META_URL, {"client_id": META_URL, "redirect_uris": ["http://evil.example/cb"]}, "metadata_redirects"),
+        (META_URL, None, "metadata_unavailable"),
+        ("https://intranet.corp.example/meta", None, "metadata_address"),
+        ("https://93.184.216.34/meta", None, "metadata_address"),
+        ("https://claude.ai/", None, "metadata_address"),
+    ],
+)
+def test_a_bad_metadata_document_shows_the_page(
+    app_side: TestClient, remote: Any, documents: Documents, client_id: str, doc: Any, problem: str
+) -> None:
+    if doc is not None:
+        documents.docs[client_id] = doc
+    r = authorize(app_side, client_id, pkce()[1])
+    assert r.headers["location"] == f"/oauth/consent?problem={problem}"
+    if problem == "metadata_address":
+        assert documents.fetched == []  # never fetched
+
+
+# ---------------------------------------------------------------- ending sign-ins
+
+
+def test_disconnect_and_a_new_password_end_sign_ins(owner_api: Api, app_side: TestClient, remote: Any) -> None:
+    one = sign_in(owner_api, app_side)
+    grant = owner_api.get("/settings/connector").json()["sign_ins"][0]["id"]
+    r = owner_api.post(f"/settings/connector/sign-ins/{grant}/end")
+    assert r.status_code == 200 and r.json()["ended"] is True
+    assert hello(app_side, one["access_token"]).status_code == 401
+
+    two = sign_in(owner_api, app_side)
+    assert owner_api.post("/settings/connector/clients/claude/disconnect").json()["sign_ins_ended"] == 1
+    assert hello(app_side, two["access_token"]).status_code == 401
+
+    three = sign_in(owner_api, app_side)
+    token = owner_api.post("/settings/connector/tokens", {"client": "codex"}).json()["token"]
+    r = owner_api.post("/auth/password", {"current_password": PASSWORD, "new_password": "x" * 16})
+    assert r.status_code == 200, r.text
+    assert hello(app_side, three["access_token"]).status_code == 401
+    assert hello(app_side, token).status_code == 200  # connector tokens stay
+    events = json.dumps(owner_api.get("/history").json())
+    assert "Assistant signed in" in events and "your password changed" in events
+
+
+def test_another_learner_cannot_end_my_sign_in(
+    owner_api: Api, app_side: TestClient, remote: Any, client: TestClient
+) -> None:
+    sign_in(owner_api, app_side)
+    grant = owner_api.get("/settings/connector").json()["sign_ins"][0]["id"]
+    make_user("other")
+    with TestClient(create_app()) as c:
+        other = Api(c)
+        assert other.login("other").status_code == 200
+        assert other.post(f"/settings/connector/sign-ins/{grant}/end").status_code == 404
+        assert other.get("/settings/connector").json()["sign_ins"] == []
+
+
+# ---------------------------------------------------------------- housekeeping and the migration
+
+
+def test_tidy_ends_unused_sign_ins_and_removes_unused_registrations(
+    owner_api: Api, app_side: TestClient, remote: Any, frozen: FrozenClock
+) -> None:
+    sign_in(owner_api, app_side)
+    register(app_side, name="Never used")
+    frozen.advance(days=31)
+    with new_session() as db:
+        done = oauth.tidy(db)
+        db.commit()
+    assert done["ended"] == 1 and done["clients"] == 1
+    with new_session() as db:
+        assert db.scalar(select(OAuthGrant.end_reason)) == "unused"
+        assert [c.client_name for c in db.scalars(select(OAuthClient))] == ["Claude"]
+
+
+def test_migration_0071_round_trip(owner_api: Api, app_side: TestClient, remote: Any) -> None:
+    sign_in(owner_api, app_side)
+    get_engine().dispose()
+    cfg = alembic_config(os.environ["RS_DATABASE_URL"])
+    try:
+        command.downgrade(cfg, "0070")
+        with get_engine().connect() as conn:
+            assert conn.scalar(text("SELECT to_regclass('oauth_grants')")) is None
+        get_engine().dispose()
+    finally:
+        command.upgrade(cfg, "head")
+    with new_session() as db:
+        assert db.scalar(select(OAuthGrant)) is None  # downgrade ended every sign-in; tokens and records stay

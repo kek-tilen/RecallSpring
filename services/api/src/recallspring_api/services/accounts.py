@@ -40,7 +40,7 @@ from ..db import new_session
 from ..errors import ApiError
 from ..models import AuthSession, ConnectorToken, Invitation, SignInLink, User
 from ..security import fold_username, hash_password
-from . import space, timezones
+from . import oauth, space, timezones
 from .events import audit
 from .operators import is_operator
 
@@ -397,6 +397,7 @@ def _shut_out(db: Session, user_id: uuid.UUID, now: datetime) -> tuple[int, int]
         or 0
     )
     _withdraw_sign_in_links(db, user_id, now)
+    oauth.end_grants(db, user_id, "account_closed")
     return sessions, tokens
 
 
@@ -533,7 +534,8 @@ def sign_in_link_user(db: Session, code: str | None) -> User | None:
 
 
 def use_sign_in_link(db: Session, code: str, new_password: str) -> User:
-    """Set the new password once; every session of the account ends (passkeys and connected assistants stay)."""
+    """Set the new password once; every session of the account ends, and so does every assistant's sign-in
+    (OAuth). Passkeys and connector tokens stay."""
     row = _usable_sign_in_link(db, code, lock=True)
     user = db.get(User, row.user_id, with_for_update=True) if row else None
     if row is None or user is None or user.suspended_at is not None:
@@ -547,6 +549,7 @@ def use_sign_in_link(db: Session, code: str, new_password: str) -> User:
     user.password_hash = hash_password(new_password)
     user.password_changed_at = now
     signed_out = _end_sessions(db, user.id, now)
+    oauth.end_grants(db, user.id, "password_changed")  # assistants that signed in sign in again; tokens stay
     row.used_at = now
     audit(
         db,
