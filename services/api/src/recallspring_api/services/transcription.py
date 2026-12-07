@@ -32,6 +32,7 @@ from .. import clock
 from ..config import get_settings
 from ..errors import ApiError
 from ..models import Course, Source, TranscriberNode, Transcription, TranscriptionPiece, User
+from . import space
 from .events import audit, learning_event
 
 OPEN = ("preparing", "queued", "running")
@@ -154,6 +155,8 @@ def start(db: Session, user: User, source_id: uuid.UUID, language: str | None, r
     current = latest(db, source.id)
     if current is not None and current.status in OPEN:
         raise ApiError(409, "already_transcribing", "This recording is already being transcribed.")
+    # The pieces (16 kHz mono FLAC, about 1 MB a minute) take about as much as a lecture recording (ADR-016 §3).
+    space.check(db, user, source.byte_size, f"Transcribing {source.filename}")
     t = Transcription(user_id=user.id, source_id=source.id, language=language, status="preparing")
     db.add(t)
     db.flush()

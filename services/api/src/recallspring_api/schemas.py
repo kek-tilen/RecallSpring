@@ -388,6 +388,29 @@ class SourcesArchiveIn(BaseModel):
     archived: bool
 
 
+class SourcesDeleteIn(BaseModel):
+    source_ids: list[uuid.UUID] = Field(min_length=1, max_length=200)
+
+
+class PurgeItemIn(BaseModel):
+    type: Literal["course", "file", "note", "exam", "fact", "chat", "focus"]
+    id: uuid.UUID
+
+
+class PurgeIn(BaseModel):
+    """Delete now (Recently deleted): the learner types ``delete``; either some items or all of them."""
+
+    confirm: str = Field(max_length=40)
+    items: list[PurgeItemIn] | None = Field(default=None, min_length=1, max_length=500)
+    all: bool = False
+
+
+class AccountDeleteIn(BaseModel):
+    """Delete an account: the account's sign-in name, typed."""
+
+    username: str = Field(max_length=200)
+
+
 class SyllabusItemIn(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     parent_id: uuid.UUID | None = None

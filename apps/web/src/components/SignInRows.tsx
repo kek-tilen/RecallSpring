@@ -322,12 +322,26 @@ function ManagePasskeys({ v, startAdding }: { v: SignInView; startAdding: boolea
   );
 }
 
+/** "Confirm it is you" with a passkey of this address (the same as the password confirm: good for 5 minutes). */
+export async function confirmWithPasskey(): Promise<SignInView> {
+  const opts = await request<Options>("/auth/confirm/passkey/options", { method: "POST" });
+  const credential = await getPasskey(opts.options);
+  return request<SignInView>("/auth/confirm/passkey", { method: "POST", json: { challenge_id: opts.challenge_id, credential } });
+}
+
+/** Whether this browser can confirm with a passkey of this address. */
+export function passkeyHere(v: SignInView | undefined): boolean {
+  const host = window.location.hostname.toLowerCase();
+  return passkeysSupported() && !!v?.passkeys.some((p) => p.address === host);
+}
+
+export const signInKey = KEY;
+
 function ConfirmItIsYou({ v, onCancel, onConfirmed }: { v: SignInView; onCancel: () => void; onConfirmed: (v: SignInView) => void }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<Error | null>(null);
   const [busy, setBusy] = useState(false);
-  const host = window.location.hostname.toLowerCase();
-  const passkeyHere = passkeysSupported() && v.passkeys.some((p) => p.address === host);
+  const passkeyOk = passkeyHere(v);
 
   async function attempt(fn: () => Promise<SignInView>) {
     setBusy(true);
@@ -361,17 +375,13 @@ function ConfirmItIsYou({ v, onCancel, onConfirmed }: { v: SignInView; onCancel:
         <button type="submit" className="btn primary small" disabled={busy}>
           Continue
         </button>
-        {passkeyHere && (
+        {passkeyOk && (
           <button
             type="button"
             className="btn small"
             disabled={busy}
             onClick={() =>
-              void attempt(async () => {
-                const opts = await request<Options>("/auth/confirm/passkey/options", { method: "POST" });
-                const credential = await getPasskey(opts.options);
-                return request<SignInView>("/auth/confirm/passkey", { method: "POST", json: { challenge_id: opts.challenge_id, credential } });
-              })
+              void attempt(confirmWithPasskey)
             }
           >
             Use a passkey instead

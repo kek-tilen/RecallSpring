@@ -165,6 +165,11 @@ function SignIn() {
             <p className="muted small">Sign in to your study records.</p>
           </div>
         </div>
+        {params.get("account") === "deleted" && (
+          <p className="notice small" role="status" style={{ margin: 0 }}>
+            Your account was deleted. Everything of yours is removed within 24 hours.
+          </p>
+        )}
         <label className="field">
           Username
           <input type="text" autoComplete={passkey.autofill ? "username webauthn" : "username"} value={username} onChange={(e) => setUsername(e.target.value)} required autoFocus />

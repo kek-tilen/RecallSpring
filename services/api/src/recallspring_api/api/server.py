@@ -17,7 +17,8 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..deps import Ctx, WriteCtx, commit_with_response, csrf_ctx, current_ctx, replay_if_seen, write_ctx
 from ..models import User
-from ..services import accounts
+from ..schemas import AccountDeleteIn
+from ..services import accounts, passkeys
 from ..services.operators import require_operator
 
 router = APIRouter(prefix="/server", tags=["server"])
@@ -93,6 +94,18 @@ def resume(user_id: uuid.UUID, ctx: Ctx = Depends(csrf_ctx), db: Session = Depen
     user = accounts.resume(db, ctx.user, user_id, ctx.request_id)
     db.commit()
     return _account(db, user)
+
+
+@router.post("/accounts/{user_id}/delete", status_code=204)
+def delete_account(
+    user_id: uuid.UUID, payload: AccountDeleteIn, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)
+) -> None:
+    """Delete a learner's account: the operator confirmed it is them and types the account's sign-in name. The
+    account is shut out at once and removed by the worker within minutes (ADR-016 §2)."""
+    _operator(ctx)
+    passkeys.require_confirmed(ctx.session)
+    accounts.delete_account(db, ctx.user, user_id, payload.username, ctx.request_id)
+    db.commit()
 
 
 @router.post("/accounts/{user_id}/sign-in-link", status_code=201)

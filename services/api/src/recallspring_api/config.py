@@ -57,6 +57,9 @@ class Settings(BaseSettings):
     max_text_upload_bytes: int = 10 * 1024 * 1024  # Markdown, text, CSV, subtitles, code, LaTeX
     max_image_upload_bytes: int = 20 * 1024 * 1024  # photos (Claude gets a smaller copy)
     max_library_bytes: int = 2 * 1024**3  # all originals of one learner (identical files count once)
+    # ADR-016 §3: everything a learner's files take (library, Recently deleted, imports, exports, derived files).
+    # Unset: 200 MB on a Cloud server, max_library_bytes on a self-hosted install (services/space.py).
+    learner_storage_bytes: int | None = Field(default=None, ge=1)
     min_free_disk_bytes: int = 2 * 1024**3  # uploads pause before the disk, shared with other apps, runs low
     # Moving in (docs/08 -> Moving from ChatGPT): a ChatGPT data export or a ZIP of material is staged privately
     # under storage_dir/imports until the learner picks what to keep; unsaved uploads are removed after the

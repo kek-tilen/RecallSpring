@@ -17,6 +17,7 @@ from ..ingest import jobs, renderer, waveform
 from ..ingest.storage import ALLOWED_EXTENSIONS, TEXT_KINDS, UNPARSED_KINDS, commit_blob, storage_key
 from ..models import ConceptSource, Source, SourceSection, User
 from ..schemas import SectionOut, SourceOut
+from . import space
 from .events import learning_event
 from .folders import Tree, tree
 from .folders import get as get_folder
@@ -120,8 +121,8 @@ def upload_limits(db: Session, user: User) -> dict[str, Any]:
         "document_bytes": settings.max_upload_bytes,
         "text_bytes": settings.max_text_upload_bytes,
         "image_bytes": settings.max_image_upload_bytes,
-        "library_bytes": settings.max_library_bytes,
-        "library_used_bytes": _library_bytes(db, user.id),
+        "library_bytes": space.allowance(),
+        "library_used_bytes": space.usage(db, user)["used_bytes"],
         "page_renderer_available": renderer.available(),
         "extensions": {
             group: sorted(ext for ext, (kind, _) in ALLOWED_EXTENSIONS.items() if _group(kind) == group)
@@ -134,15 +135,9 @@ def _group(kind: str) -> str:
     return "text" if kind in TEXT_KINDS else kind if kind in UNPARSED_KINDS else "document"
 
 
-def _check_space(db: Session, user: User, size: int) -> None:
+def _check_space(db: Session, user: User, size: int, filename: str) -> None:
     settings = get_settings()
-    if _library_bytes(db, user.id) + size > settings.max_library_bytes:
-        raise ApiError(
-            413,
-            "library_full",
-            f"Your library has reached its storage limit ({megabytes(settings.max_library_bytes)}). Delete files "
-            "you no longer need, or raise the limit (RS_MAX_LIBRARY_BYTES).",
-        )
+    space.check(db, user, size, f"{filename} ({space.megabytes(size)})")  # the learner's allowance (ADR-016 §3)
     try:
         free = shutil.disk_usage(settings.storage_dir).free
     except OSError:  # pragma: no cover - storage_dir is created at start-up
@@ -277,7 +272,7 @@ def create_source(
     )
     if existing is None:
         try:
-            _check_space(db, user, size)
+            _check_space(db, user, size, filename)
         except ApiError:
             tmp.unlink(missing_ok=True)
             raise

@@ -11698,3 +11698,43 @@ input.switch:checked {
 .proposal.linked { outline: 2px solid var(--accent, currentColor); outline-offset: 2px; }
 .proposal-items { margin: 6px 0; padding-left: 18px; }
 .proposal-name { display: grid; gap: 4px; margin: 8px 0; max-width: 360px; }
+
+/* Your space (ADR-016 §3): one bar, a segment per kind; the legend names each with its size. */
+.space-bar {
+  display: flex;
+  gap: 2px;
+  height: 10px;
+  margin: 2px 0 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--border);
+}
+
+.space-seg {
+  display: block;
+  height: 100%;
+  min-width: 3px;
+}
+
+.space-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.space-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  vertical-align: -1px;
+}
+
+.space-library { background: var(--ramp-3); }
+.space-deleted { background: var(--warning); }
+.space-imports { background: var(--ramp-2); }
+.space-exports { background: var(--ramp-1); }
+.space-derived { background: var(--border-strong); }

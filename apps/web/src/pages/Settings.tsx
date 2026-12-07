@@ -16,6 +16,7 @@ import { WeekMinutes } from "../components/WeekMinutes";
 import { TranscriberSettings } from "../components/Transcription";
 import { ServerSettings } from "../components/ServerSettings";
 import { GettingItBack, RecentlyDeletedRow } from "../components/DataRows";
+import { DeleteMyAccountRow, YourSpaceRow } from "../components/DeleteForGood";
 import { CloudCopyRow } from "../components/CloudCopy";
 import { DriveRow } from "../components/DriveRow";
 import { ExportRow } from "../components/ExportRow";
@@ -999,6 +1000,7 @@ export function SettingsPage() {
           {current === "data" && (
             <Section id="data">
               <div className="settings-rows">
+                <YourSpaceRow />
                 {operator ? (
                   <div id="backups">
                     <h3 className="sr-only">Backups</h3>
@@ -1068,6 +1070,9 @@ export function SettingsPage() {
                 </Card>
               </div>
               <TranscriberSettings />
+              <div className="settings-rows" style={{ marginTop: 16 }}>
+                <DeleteMyAccountRow />
+              </div>
             </Section>
           )}
           {current === "server" && operator && (

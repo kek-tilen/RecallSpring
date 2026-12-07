@@ -126,6 +126,8 @@ class User(Base):
     # When the account last used RecallSpring, on the web or through an assistant (migration 0066); written at most
     # every 15 minutes (services/operators.touch). Shown to the operator in the accounts view.
     last_active_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The account was deleted (migration 0067): it cannot sign in, and the worker removes everything of it soon.
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _updated()
 

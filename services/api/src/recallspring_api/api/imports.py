@@ -20,7 +20,7 @@ from ..errors import ApiError
 from ..ingest.storage import StorageError, spool
 from ..models import Course
 from ..schemas import AnkiImportIn, ChatImportSaveIn, MaterialCategory
-from ..services import anki_import, bulk
+from ..services import anki_import, bulk, space
 from ..services import chatgpt_import as svc
 from ..services.ownership import owned
 
@@ -62,6 +62,7 @@ def stage_chatgpt_export(
     """Upload a ChatGPT data export (ZIP). It is kept privately for a few days while the learner picks what to
     keep; nothing is added to the library yet."""
     declared = check_upload(request, staging_factor=3)
+    space.check(db, ctx.user, declared, f"This upload ({space.megabytes(declared)})")  # ADR-016 §3
     fingerprint = {"filename": file.filename, "declared": declared}
     if replay := replay_if_seen(db, ctx, fingerprint):
         return replay
@@ -137,6 +138,7 @@ def stage_anki_deck(
     """Read an Anki deck (.apkg, .colpkg or Anki's text export) and say what it would make; nothing is added yet.
     The file itself is not kept, only the text of its cards until the learner imports or discards it (F1)."""
     declared = check_upload(request, staging_factor=3)
+    space.check(db, ctx.user, declared, f"This upload ({space.megabytes(declared)})")  # ADR-016 §3
     fingerprint = {"anki": file.filename, "declared": declared}
     if replay := replay_if_seen(db, ctx, fingerprint):
         return replay

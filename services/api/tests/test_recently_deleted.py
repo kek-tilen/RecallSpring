@@ -28,7 +28,8 @@ def _delete(api: Api, path: str) -> int:
 
 
 def test_one_list_newest_first_with_what_a_course_brings_back(owner_api: Api, frozen: FrozenClock) -> None:
-    assert owner_api.get("/deleted").json() == {"restorable_days": 30, "items": []}
+    empty = owner_api.get("/deleted").json()
+    assert (empty["restorable_days"], empty["items"], empty["bytes"]) == (30, [], 0)
     stats = owner_api.post("/courses", {"title": "Statistics"}).json()["id"]
 
     ids = filled_course(owner_api)  # a course with a note and an exam

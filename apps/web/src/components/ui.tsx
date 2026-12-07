@@ -353,7 +353,8 @@ export function Highlighted({ text }: { text: string }) {
   );
 }
 
-/** Native modal dialog (focus trap, Escape to close) for forms. */
+/** Native modal dialog (focus trap, Escape to close) for forms. A field marked ``data-autofocus`` gets the focus
+ * (the dialog would otherwise focus its first link or button). */
 export function Modal({ open, title, children, onClose, wide }: {
   open: boolean;
   title: string;
@@ -365,7 +366,10 @@ export function Modal({ open, title, children, onClose, wide }: {
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
-    if (open && !d.open) d.showModal();
+    if (open && !d.open) {
+      d.showModal();
+      d.querySelector<HTMLElement>("[data-autofocus]")?.focus();
+    }
     if (!open && d.open) d.close();
   }, [open]);
   return (

@@ -6,7 +6,7 @@ import uuid
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -20,6 +20,7 @@ from ..deps import Ctx, WriteCtx, commit_with_response, csrf_ctx, current_ctx, r
 from ..errors import ApiError
 from ..models import AiConversation, ConnectorToken, User
 from ..schemas import (
+    AccountDeleteIn,
     ConnectorSettingsIn,
     ConnectorSettingsOut,
     ConnectorTokenCreatedOut,
@@ -32,12 +33,43 @@ from ..schemas import (
     StudySettingsIn,
     UserOut,
 )
-from ..security import sha256_hex
-from ..services import assistants, chatgpt_import, explanation_pace, interests, operators, timezones
+from ..security import CSRF_COOKIE, SESSION_COOKIE, sha256_hex
+from ..services import (
+    accounts,
+    assistants,
+    chatgpt_import,
+    explanation_pace,
+    interests,
+    operators,
+    passkeys,
+    space,
+    timezones,
+)
 from ..services.events import audit
 from ..services.planner import today_plan
 
 router = APIRouter(tags=["settings"])
+
+
+@router.get("/settings/space")
+def your_space(ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """How much of the learner's allowance their files take, by kind (ADR-016 §3)."""
+    return space.usage(db, ctx.user)
+
+
+@router.post("/settings/account/delete")
+def delete_my_account(
+    payload: AccountDeleteIn, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)
+) -> Response:
+    """Delete my account (ADR-016 §2): the learner confirmed it is them and types their sign-in name. Signed out at
+    once; everything is removed by the worker within minutes. Web session only."""
+    passkeys.require_confirmed(ctx.session)
+    accounts.delete_own_account(db, ctx.user, payload.username, ctx.request_id)
+    db.commit()
+    response = Response(status_code=204)
+    response.delete_cookie(SESSION_COOKIE, path="/")
+    response.delete_cookie(CSRF_COOKIE, path="/")
+    return response
 
 
 def _settings_view(db: Session, user: User) -> dict[str, Any]:

@@ -114,6 +114,7 @@ from ..services import (
     readiness,
     relearn,
     review_now,
+    space,
     week,
 )
 from ..services import attempts as attempt_svc
@@ -2231,6 +2232,7 @@ def stage_anki_deck(
 ) -> JSONResponse:
     """A deck the learner asked to bring in (same checks as the web's Move in › Anki). Nothing is added yet."""
     declared = check_upload(request, staging_factor=3)
+    space.check(db, ctx.user, declared, f"This upload ({space.megabytes(declared)})")  # ADR-016 §3
     fingerprint = {"anki": file.filename, "declared": declared}
     if replay := replay_if_seen(db, ctx, fingerprint):
         return replay

@@ -40,7 +40,7 @@ def login(payload: LoginIn, request: Request, db: Session = Depends(get_db)) -> 
     if limiter.blocked(limit_key):
         raise ApiError(429, "too_many_attempts", "Too many failed sign-in attempts. Try again later.")
 
-    user = db.scalar(select(User).where(User.username == payload.username))
+    user = db.scalar(select(User).where(User.username == payload.username, User.deleted_at.is_(None)))
     if not verify_password(user.password_hash if user else None, payload.password):
         limiter.record_failure(limit_key)
         audit(db, actor_id=user.id if user else None, action="auth.login_failed")

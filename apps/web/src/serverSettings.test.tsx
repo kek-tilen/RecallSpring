@@ -53,6 +53,9 @@ function settings(operator: boolean) {
       return json({ id: "i3", note: "Sara", created_at: "2026-12-07T10:00:00Z", expires_at: "2026-12-14T10:00:00Z", state: "waiting", used_at: null, used_by: null, code: "abcDEF123_-xyz" }, 201);
     if (url.endsWith("/sign-in-link")) return json({ user_id: "u2", expires_at: "2026-12-08T10:00:00Z", code: "resetCODE456" }, 201);
     if (url.endsWith("/suspend")) return json({ ...accounts.items[1], suspended_at: "2026-12-07T10:00:00Z" });
+    if (url.endsWith("/auth/confirm")) return json({ remote_host: null, password_changed_at: "2026-11-19T10:00:00Z", password_changed: true, passkeys: [], confirmed_until: "2027-01-01T00:00:00Z" });
+    if (url.endsWith("/auth/passkeys")) return json({ remote_host: null, password_changed_at: "2026-11-19T10:00:00Z", password_changed: true, passkeys: [], confirmed_until: null });
+    if (url.endsWith("/delete")) return new Response(null, { status: 204 });
     if (url.endsWith("/server/invitations")) return json(invitations);
     if (url.endsWith("/server/accounts")) return json(accounts);
     if (url.endsWith("/server")) return json(status);
@@ -99,6 +102,21 @@ describe("Settings › Server (ADR-016)", () => {
     await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/server/accounts/u2/suspend"))).toBe(true));
     fireEvent.click(screen.getByRole("button", { name: "Sign-in link for marko.k" }));
     expect(await screen.findByText(`${window.location.origin}/sign-in-link#code=resetCODE456`)).toBeTruthy();
+  });
+
+  it("deletes a learner's account with their typed name and the operator's password", async () => {
+    const calls = settings(true);
+    expect(await screen.findByRole("button", { name: "Delete the account marko.k" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Delete the account owner" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Delete the account marko.k" }));
+    const dialog = screen.getByRole("dialog", { name: "Delete the account marko.k?" });
+    expect(within(dialog).getByText(/This cannot be undone/)).toBeTruthy();
+    fireEvent.change(within(dialog).getByLabelText(/Type their sign-in name/), { target: { value: "marko.k" } });
+    fireEvent.change(within(dialog).getByLabelText("Your password"), { target: { value: "operator words" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete account" }));
+    expect(await screen.findByText(/Deleted the account marko.k/)).toBeTruthy();
+    const posts = calls.filter((c) => c.method === "POST").map((c) => c.url.replace(/^.*\/api\/v1/, ""));
+    expect(posts).toEqual(["/auth/confirm", "/server/accounts/u2/delete"]);
   });
 
   it("is not there for a learner", async () => {

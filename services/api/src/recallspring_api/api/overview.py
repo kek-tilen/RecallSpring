@@ -15,11 +15,11 @@ from sqlalchemy.orm import Session
 
 from .. import clock
 from ..db import get_db
-from ..deps import Ctx, WriteCtx, commit_with_response, current_ctx, replay_if_seen, write_ctx
-from ..errors import not_found
+from ..deps import Ctx, WriteCtx, commit_with_response, csrf_ctx, current_ctx, replay_if_seen, write_ctx
+from ..errors import ApiError, not_found
 from ..models import Attempt, Concept, Course, Quiz
-from ..schemas import ClosedQuestionPatch, ExamStyleIn, QuizDraftIn, QuizSubmitIn, RetakeIn
-from ..services import calendar, deleted, exam_style, grading, overview, results_search, week
+from ..schemas import ClosedQuestionPatch, ExamStyleIn, PurgeIn, QuizDraftIn, QuizSubmitIn, RetakeIn
+from ..services import calendar, deleted, exam_style, grading, overview, purge, results_search, week
 from ..services import quizzes as quiz_svc
 from ..services.ownership import course_alive, owned
 from ..services.planner import today_plan
@@ -38,9 +38,29 @@ def _quiz(db: Session, quiz_id: uuid.UUID, user_id: uuid.UUID, *, lock: bool = F
 
 @router.get("/deleted")
 def recently_deleted(ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
-    """Courses, exams, notes, focus blocks and chats deleted in the last 30 days, newest first (restore each with its
-    own endpoint)."""
+    """Courses, files, exams, notes, facts, focus blocks and chats deleted in the last 30 days, newest first (restore
+    each with its own endpoint)."""
     return deleted.recently_deleted(db, ctx.user)
+
+
+@router.post("/deleted/purge")
+def delete_now(payload: PurgeIn, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Delete now: removes the chosen Recently deleted items for good (ADR-016 §2). The learner types ``delete``.
+    Web session only; no assistant tool reaches it."""
+    if payload.confirm.strip().casefold() != "delete":
+        raise ApiError(422, "confirm_mismatch", "Type delete to remove these for good.")
+    if payload.all == (payload.items is not None):
+        raise ApiError(422, "validation_error", "Choose the items to delete, or all of them.")
+    items = None if payload.all else [(i.type, i.id) for i in payload.items or []]
+    result, files = purge.purge_items(db, db.merge(ctx.user), items, ctx.request_id)
+    db.commit()
+    purge.remove_files(files)
+    return {
+        "items": result.items,
+        "rows": result.rows,
+        "freed_bytes": result.freed_bytes,
+        "deleted": deleted.recently_deleted(db, ctx.user),
+    }
 
 
 @router.get("/dashboard")

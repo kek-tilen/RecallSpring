@@ -38,9 +38,9 @@ from .. import clock
 from ..config import get_settings
 from ..db import new_session
 from ..errors import ApiError
-from ..models import AuthSession, ConnectorToken, Invitation, SignInLink, Source, User
+from ..models import AuthSession, ConnectorToken, Invitation, SignInLink, User
 from ..security import hash_password
-from . import timezones
+from . import space, timezones
 from .events import audit
 from .operators import is_operator
 
@@ -95,7 +95,7 @@ def learners_disk() -> Disk:
 
 
 def _account_count(db: Session) -> int:
-    return int(db.scalar(select(func.count(User.id))) or 0)
+    return int(db.scalar(select(func.count(User.id)).where(User.deleted_at.is_(None))) or 0)
 
 
 def _open_invitations(db: Session, now: datetime | None = None) -> int:
@@ -124,7 +124,8 @@ def invitations_stopped(db: Session, disk: Disk | None = None) -> str | None:
 def server_view(db: Session) -> dict[str, Any]:
     disk = learners_disk()
     accounts = _account_count(db)
-    used = _bytes_by_account(db)
+    live = db.scalars(select(User).where(User.deleted_at.is_(None))).all()
+    used = {u.id: space.usage(db, u)["used_bytes"] for u in live}
     stopped = invitations_stopped(db, disk)
     state = "full" if disk.share >= STOP_AT else "told" if disk.share >= TELL_AT else "ok"
     return {
@@ -140,7 +141,7 @@ def server_view(db: Session) -> dict[str, Any]:
             "count": accounts,
             "max": get_settings().max_accounts,
             "average_bytes": (sum(used.values()) // accounts) if accounts else 0,
-            "allowance_bytes": get_settings().max_library_bytes,
+            "allowance_bytes": space.allowance(),
         },
         "invitations": {"open": _open_invitations(db), "stopped": stopped, "days": INVITATION_DAYS},
         "deployment": get_settings().deployment,
@@ -317,23 +318,13 @@ def join(db: Session, code: str, username: str, password: str, timezone: str) ->
 # ---------------------------------------------------------------- accounts
 
 
-def _bytes_by_account(db: Session) -> dict[uuid.UUID, int]:
-    """Originals on disk per account, Recently deleted included (they take space until purged). Identical files of
-    one learner are stored once, so they count once."""
-    distinct = (
-        select(Source.user_id, Source.sha256, func.max(Source.byte_size).label("size"))
-        .group_by(Source.user_id, Source.sha256)
-        .subquery()
-    )
-    rows = db.execute(select(distinct.c.user_id, func.sum(distinct.c.size)).group_by(distinct.c.user_id)).all()
-    return {user_id: int(size or 0) for user_id, size in rows}
-
-
 def list_accounts(db: Session) -> list[dict[str, Any]]:
-    used = _bytes_by_account(db)
-    allowance = get_settings().max_library_bytes
+    """Each account with the same space total the learner sees in Your space (ADR-016 §3): fine for the hundreds of
+    accounts of one server; a stored running total comes with Cloud (see docs/10)."""
+    allowance = space.allowance()
     invited = dict(db.execute(select(Invitation.used_by, Invitation.note).where(Invitation.used_by.isnot(None))).all())
-    users = db.scalars(select(User).order_by(User.created_at, User.id)).all()
+    users = db.scalars(select(User).where(User.deleted_at.is_(None)).order_by(User.created_at, User.id)).all()
+    used = {u.id: space.usage(db, u)["used_bytes"] for u in users}
     return [
         {
             "id": str(u.id),
@@ -377,22 +368,28 @@ def _withdraw_sign_in_links(db: Session, user_id: uuid.UUID, now: datetime) -> N
     )
 
 
+def _shut_out(db: Session, user_id: uuid.UUID, now: datetime) -> tuple[int, int]:
+    """End every way into the account: sessions, connector tokens and sign-in links. Returns (sessions, tokens)."""
+    sessions = _end_sessions(db, user_id, now)
+    tokens = (
+        db.execute(
+            update(ConnectorToken)
+            .where(ConnectorToken.user_id == user_id, ConnectorToken.revoked_at.is_(None))
+            .values(revoked_at=now)
+        ).rowcount
+        or 0
+    )
+    _withdraw_sign_in_links(db, user_id, now)
+    return sessions, tokens
+
+
 def suspend(db: Session, operator: User, user_id: uuid.UUID, request_id: str | None) -> User:
     user = _learner(db, operator, user_id, "suspended")
     if user.suspended_at is not None:
         return user
     now = clock.now()
     user.suspended_at = now
-    sessions = _end_sessions(db, user.id, now)
-    tokens = (
-        db.execute(
-            update(ConnectorToken)
-            .where(ConnectorToken.user_id == user.id, ConnectorToken.revoked_at.is_(None))
-            .values(revoked_at=now)
-        ).rowcount
-        or 0
-    )
-    _withdraw_sign_in_links(db, user.id, now)
+    sessions, tokens = _shut_out(db, user.id, now)
     audit(
         db,
         actor_id=operator.id,
@@ -414,6 +411,57 @@ def resume(db: Session, operator: User, user_id: uuid.UUID, request_id: str | No
         db, actor_id=operator.id, action="account.resumed", target_type="user", target_id=user.id, request_id=request_id
     )
     return user
+
+
+# ---------------------------------------------------------------- deleting an account (ADR-016 §2)
+
+
+def _typed_name_matches(user: User, typed: str) -> None:
+    if " ".join(typed.split()).casefold() != user.username.casefold():
+        raise ApiError(422, "confirm_mismatch", f"Type {user.username} to delete this account.")
+
+
+def _mark_for_removal(db: Session, user: User, actor: User, request_id: str | None) -> None:
+    """Nobody gets in any more; the worker removes everything within minutes (services/purge.py ``run_due``)."""
+    now = clock.now()
+    user.deleted_at = now
+    sessions, tokens = _shut_out(db, user.id, now)
+    audit(
+        db,
+        actor_id=actor.id,
+        action="account.deleted",
+        target_type="user",
+        target_id=user.id,
+        details={"by": "self" if actor.id == user.id else "operator", "sessions": sessions, "connector_tokens": tokens},
+        request_id=request_id,
+    )
+
+
+def delete_own_account(db: Session, user: User, typed: str, request_id: str | None) -> None:
+    """Delete my account: the learner types their sign-in name (and confirmed it is them just before)."""
+    user = db.get(User, user.id, with_for_update=True) or user
+    _typed_name_matches(user, typed)
+    if is_operator(user):
+        others = db.scalar(
+            select(func.count(User.id)).where(User.role == "operator", User.id != user.id, User.deleted_at.is_(None))
+        )
+        if not others:
+            raise ApiError(
+                409,
+                "operator_account",
+                "The operator's account runs this server and cannot be deleted here. Its data goes with the "
+                "server itself.",
+            )
+    _mark_for_removal(db, user, user, request_id)
+
+
+def delete_account(db: Session, operator: User, user_id: uuid.UUID, typed: str, request_id: str | None) -> None:
+    """The operator deletes a learner's account (typed sign-in name, the operator confirmed it is them)."""
+    user = _learner(db, operator, user_id, "deleted")
+    if user.deleted_at is not None:
+        raise ApiError(404, "not_found", "Account not found.")
+    _typed_name_matches(user, typed)
+    _mark_for_removal(db, user, operator, request_id)
 
 
 # ---------------------------------------------------------------- getting back in

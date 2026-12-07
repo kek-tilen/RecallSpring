@@ -39,6 +39,7 @@ from ..schemas import (
     SourceOut,
     SourcePatch,
     SourcesArchiveIn,
+    SourcesDeleteIn,
     SourcesMoveIn,
     SourceTextIn,
     WebSourceIn,
@@ -292,6 +293,27 @@ def archive_sources(
     rows = folder_svc.archive_sources(db, ctx.user, payload.source_ids, payload.archived, ctx.request_id)
     t = folder_svc.tree(db, ctx.user.id)
     return commit_with_response(db, ctx, payload, 200, {"sources": [svc.source_view(db, s, t) for s in rows]})
+
+
+@router.post("/sources/delete")
+def delete_sources(
+    payload: SourcesDeleteIn, ctx: WriteCtx = Depends(write_ctx), db: Session = Depends(get_db)
+) -> JSONResponse:
+    """Delete files: Recently deleted for 30 days, then removed for good (ADR-016 §2). Audited."""
+    if replay := replay_if_seen(db, ctx, payload):
+        return replay
+    rows = folder_svc.delete_sources(db, ctx.user, payload.source_ids, ctx.request_id)
+    return commit_with_response(db, ctx, payload, 200, {"deleted": [str(s.id) for s in rows]})
+
+
+@router.post("/sources/{source_id}/restore")
+def restore_source(
+    source_id: uuid.UUID, ctx: WriteCtx = Depends(write_ctx), db: Session = Depends(get_db)
+) -> JSONResponse:
+    if replay := replay_if_seen(db, ctx, None):
+        return replay
+    row = folder_svc.restore_source(db, ctx.user, source_id, ctx.request_id)
+    return commit_with_response(db, ctx, None, 200, svc.source_view(db, row))
 
 
 @router.get("/sources/search", response_model=SearchOut)

@@ -2,17 +2,20 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
 import { request } from "../api";
-import { dateLabel, plural, timeOnly } from "../format";
-import type { BackupStatus, DeletedItem, DeletedList } from "../types";
+import { bytes, dateLabel, plural, timeOnly } from "../format";
+import type { BackupStatus, DeletedItem, DeletedList, PurgeResult } from "../types";
 import { CopyButton } from "./Copy";
+import { backupNote, TypedDeleteDialog } from "./DeleteForGood";
 import { ErrorNote } from "./ui";
 
-/** Settings › Data & backups rows that open in place (2026-11-27): Recently deleted and Getting it back. */
+/** Settings › Data & backups rows that open in place (2026-11-27): Recently deleted (with Delete now, ADR-016 §2) and
+ * Getting it back. */
 
 export const deletedKey = ["deleted"] as const;
 
 const KIND: Record<DeletedItem["type"], string> = {
   course: "Course",
+  file: "File",
   exam: "Exam",
   note: "Note",
   focus: "Focus block",
@@ -22,6 +25,7 @@ const KIND: Record<DeletedItem["type"], string> = {
 
 const RESTORE: Record<DeletedItem["type"], (id: string) => string> = {
   course: (id) => `/courses/${id}/restore`,
+  file: (id) => `/sources/${id}/restore`,
   exam: (id) => `/targets/${id}/restore`,
   note: (id) => `/notes/${id}/restore`,
   focus: (id) => `/focus-sessions/${id}/restore`,
@@ -31,6 +35,7 @@ const RESTORE: Record<DeletedItem["type"], (id: string) => string> = {
 
 const WHERE: Record<DeletedItem["type"], [string, string]> = {
   course: ["Courses", "/courses"],
+  file: ["Library", "/library"],
   exam: ["Exams", "/exams"],
   note: ["Notes", "/notes"],
   focus: ["Focus", "/focus"],
@@ -57,14 +62,49 @@ function title(i: DeletedItem): string {
   return i.title;
 }
 
-function brings(i: DeletedItem): string | null {
-  if (!i.brings) return null;
-  const parts = [
+function bringsParts(i: DeletedItem): string[] {
+  if (!i.brings) return [];
+  return [
     i.brings.notes ? plural(i.brings.notes, "note") : null,
     i.brings.exams ? plural(i.brings.exams, "exam") : null,
-    i.brings.materials ? plural(i.brings.materials, "material") : null,
-  ].filter(Boolean);
+    i.brings.materials ? plural(i.brings.materials, "file") : null,
+  ].filter((x): x is string => !!x);
+}
+
+function brings(i: DeletedItem): string | null {
+  const parts = bringsParts(i);
   return parts.length ? `With ${parts.join(", ")}` : null;
+}
+
+function size(i: DeletedItem): string | null {
+  return i.bytes ? bytes(i.bytes) : null;
+}
+
+/** What removing one item for good takes with it (the dialog's list). */
+function goesWith(i: DeletedItem): string[] {
+  const mb = size(i);
+  switch (i.type) {
+    case "course": {
+      const parts = bringsParts(i);
+      return [
+        `the course${parts.length ? ` with its ${parts.join(", ").replace(/, ([^,]*)$/, " and $1")}` : ""}${mb ? ` (${mb})` : ""}`,
+        "its concepts, questions, your answers, grades and review dates",
+        "its chats, facts and Focus blocks",
+      ];
+    }
+    case "file":
+      return [`the file${mb ? ` (${mb})` : ""} and its transcript, if it has one`, "questions made from it stay; they no longer link to it"];
+    case "exam":
+      return ["the exam with its dates, scope and old-paper analysis", "your answers and grades stay"];
+    case "note":
+      return ["the note with its earlier versions"];
+    case "chat":
+      return ["the chat with its messages"];
+    case "fact":
+      return ["the fact with its review dates"];
+    case "focus":
+      return ["the Focus block"];
+  }
 }
 
 export function RecentlyDeletedRow() {
@@ -72,20 +112,46 @@ export function RecentlyDeletedRow() {
   const [open, setOpen] = useState(false);
   const [kind, setKind] = useState<DeletedItem["type"] | "all">("all");
   const [restored, setRestored] = useState<DeletedItem | null>(null);
+  const [purging, setPurging] = useState<DeletedItem | "all" | null>(null);
+  const [purged, setPurged] = useState<PurgeResult | null>(null);
   const q = useQuery({ queryKey: deletedKey, queryFn: () => request<DeletedList>("/deleted") });
   const restore = useMutation({
     mutationFn: (i: DeletedItem) => request(RESTORE[i.type](i.id), { method: "POST" }).then(() => i),
     onSuccess: (i) => {
       setRestored(i);
+      setPurged(null);
+      void qc.invalidateQueries();
+    },
+  });
+  const purge = useMutation({
+    mutationFn: ({ target, typed }: { target: DeletedItem | "all"; typed: string }) =>
+      request<PurgeResult>("/deleted/purge", {
+        method: "POST",
+        json: target === "all" ? { confirm: typed, all: true } : { confirm: typed, items: [{ type: target.type, id: target.id }] },
+      }),
+    onSuccess: (r) => {
+      qc.setQueryData(deletedKey, r.deleted);
+      setPurged(r);
+      setRestored(null);
+      setPurging(null);
       void qc.invalidateQueries();
     },
   });
   const items = q.data?.items ?? [];
   const days = q.data?.restorable_days ?? 30;
+  const total = q.data?.bytes ?? 0;
   const soonest = items.length ? Math.min(...items.map((i) => daysLeft(i.restorable_until))) : null;
   const summary = items.length
-    ? `${plural(items.length, "item")} · restorable for ${days} days · the next one goes ${soonest === 0 ? "today" : `in ${plural(soonest ?? 0, "day")}`}`
+    ? [
+        plural(items.length, "item"),
+        total ? bytes(total) : null,
+        `restorable for ${days} days`,
+        `the next one goes ${soonest === 0 ? "today" : `in ${plural(soonest ?? 0, "day")}`}`,
+      ]
+        .filter(Boolean)
+        .join(" · ")
     : `Nothing deleted in the last ${days} days`;
+  const backups = backupNote(q.data?.backup_days);
   const kinds = [...new Set(items.map((i) => i.type))];
   const shown = kind === "all" ? items : items.filter((i) => i.type === kind);
   return (
@@ -104,6 +170,7 @@ export function RecentlyDeletedRow() {
             onClick={() => {
               setOpen(!open);
               setRestored(null);
+              setPurged(null);
             }}
           >
             {open ? "Close" : "Open"}
@@ -114,6 +181,20 @@ export function RecentlyDeletedRow() {
       </div>
       {open && (
         <div className="assistant-steps stack" style={{ gap: 8 }}>
+          {items.length > 1 && (
+            <div className="row" style={{ justifyContent: "flex-end" }}>
+              <button
+                type="button"
+                className="btn small danger"
+                onClick={() => {
+                  purge.reset();
+                  setPurging("all");
+                }}
+              >
+                Delete all now…
+              </button>
+            </div>
+          )}
           {items.length > FILTER_FROM && (
             <label className="field small" style={{ maxWidth: 240 }}>
               <span>Show</span>
@@ -133,6 +214,11 @@ export function RecentlyDeletedRow() {
               <Link to={WHERE[restored.type][1]}>Open {WHERE[restored.type][0]}</Link>
             </div>
           )}
+          {purged && (
+            <div className="notice small" role="status">
+              Done: {plural(purged.items, "item")} deleted for good{purged.freed_bytes ? `, ${bytes(purged.freed_bytes)} freed` : ""}.
+            </div>
+          )}
           {restore.error && <ErrorNote error={restore.error} />}
           {shown.length === 0 ? (
             <p className="small muted" style={{ margin: 0 }}>
@@ -142,7 +228,7 @@ export function RecentlyDeletedRow() {
             <ul className="list deleted-list" aria-label="Recently deleted items">
               {shown.map((i) => {
                 const left = daysLeft(i.restorable_until);
-                const extra = [i.course_title, brings(i), `deleted ${dateLabel(i.deleted_at)}`].filter(Boolean).join(" · ");
+                const extra = [i.course_title, brings(i), `deleted ${dateLabel(i.deleted_at)}`, size(i)].filter(Boolean).join(" · ");
                 return (
                   <li key={`${i.type}-${i.id}`} className="row" style={{ justifyContent: "space-between", gap: 10 }}>
                     <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>
@@ -152,25 +238,70 @@ export function RecentlyDeletedRow() {
                         {extra} · <span className={left <= 7 ? "warn-text" : undefined}>{leftText(i.restorable_until)}</span>
                       </span>
                     </span>
-                    <button
-                      type="button"
-                      className="btn small"
-                      disabled={restore.isPending}
-                      onClick={() => restore.mutate(i)}
-                      aria-label={`Restore ${KIND[i.type].toLowerCase()} ${title(i)}`}
-                    >
-                      Restore
-                    </button>
+                    <span className="row" style={{ gap: 6, flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        className="btn small"
+                        disabled={restore.isPending}
+                        onClick={() => restore.mutate(i)}
+                        aria-label={`Restore ${KIND[i.type].toLowerCase()} ${title(i)}`}
+                      >
+                        Restore
+                      </button>
+                      <button
+                        type="button"
+                        className="btn small ghost"
+                        onClick={() => {
+                          purge.reset();
+                          setPurging(i);
+                        }}
+                        aria-label={`Delete ${KIND[i.type].toLowerCase()} ${title(i)} now`}
+                      >
+                        Delete now…
+                      </button>
+                    </span>
                   </li>
                 );
               })}
             </ul>
           )}
           <p className="tiny muted" style={{ margin: 0 }}>
-            After {days} days an item can no longer be restored here. Older backups may still hold it (Getting it back).
+            After {days} days an item is removed for good, files included. Delete now removes it at once. {backups}
           </p>
         </div>
       )}
+      <TypedDeleteDialog
+        open={purging !== null}
+        title={purging === "all" ? `Delete all ${plural(items.length, "item")} now?` : purging ? `Delete “${title(purging)}” now?` : ""}
+        word="delete"
+        label="Type delete to confirm"
+        busy={purge.isPending}
+        error={purge.error}
+        onConfirm={(typed) => purging && purge.mutate({ target: purging, typed })}
+        onClose={() => setPurging(null)}
+      >
+        {purging === "all" ? (
+          <p style={{ margin: 0 }}>
+            <strong>This cannot be undone.</strong> Everything in Recently deleted goes for good{total ? ` (${bytes(total)} is freed)` : ""}.
+          </p>
+        ) : purging ? (
+          <>
+            <p style={{ margin: 0 }}>
+              <strong>This cannot be undone.</strong> It removes for good:
+            </p>
+            <ul style={{ margin: 0 }}>
+              {goesWith(purging).map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </>
+        ) : null}
+        {backups && (
+          <p className="tiny muted" style={{ margin: 0 }}>
+            {backups}
+          </p>
+        )}
+      </TypedDeleteDialog>
     </div>
   );
 }

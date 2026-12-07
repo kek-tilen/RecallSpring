@@ -4,6 +4,7 @@ import { get, request } from "../api";
 import { bytes, dateLabel, dateTime, relativeDay } from "../format";
 import type { ServerAccount, ServerInvitation, ServerStatus } from "../types";
 import { CopyButton } from "./Copy";
+import { DeleteAccountDialog } from "./DeleteForGood";
 import { Async, Card, Confirm, ErrorNote, Modal } from "./ui";
 
 /**
@@ -203,6 +204,8 @@ function Accounts({ items }: { items: ServerAccount[] }) {
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
   const [suspending, setSuspending] = useState<ServerAccount | null>(null);
+  const [deleting, setDeleting] = useState<ServerAccount | null>(null);
+  const [deleted, setDeleted] = useState<string | null>(null);
   const [link, setLink] = useState<{ account: ServerAccount; url: string } | null>(null);
   const refresh = () => void qc.invalidateQueries({ queryKey: KEY });
   const suspend = useMutation({
@@ -271,6 +274,14 @@ function Accounts({ items }: { items: ServerAccount[] }) {
                         </button>
                       </>
                     ))}
+                  {!a.operator && (
+                    <>
+                      {" "}
+                      <button type="button" className="btn small ghost" onClick={() => setDeleting(a)} aria-label={`Delete the account ${a.username}`}>
+                        Delete…
+                      </button>
+                    </>
+                  )}
                 </td>
               </tr>
             ))}
@@ -278,9 +289,27 @@ function Accounts({ items }: { items: ServerAccount[] }) {
         </table>
       </div>
       <p className="tiny muted" style={{ margin: 0 }}>
-        Space is the learner&apos;s files, Recently deleted included. What is in them stays private: this list never shows file names, courses or notes.
+        Space is everything the learner&apos;s files take, the same total they see in Your space (Recently deleted, imports and exports included). What is in them stays private: this list never shows file names, courses or notes.
       </p>
+      {deleted && (
+        <div className="notice small" role="status">
+          Deleted the account {deleted}: they are signed out, and everything of theirs is removed within 24 hours.
+        </div>
+      )}
       {(resume.error || signInLink.error) && <ErrorNote error={resume.error ?? signInLink.error} />}
+      {deleting && (
+        <DeleteAccountDialog
+          open
+          account={deleting}
+          own={false}
+          onClose={() => setDeleting(null)}
+          onDeleted={() => {
+            setDeleted(deleting.username);
+            setDeleting(null);
+            refresh();
+          }}
+        />
+      )}
       <Confirm
         open={!!suspending}
         title={`Suspend ${suspending?.username ?? ""}?`}

@@ -114,7 +114,7 @@ def test_upload_size_and_library_limits(owner_api: Api, monkeypatch: pytest.Monk
     monkeypatch.setattr(get_settings(), "max_library_bytes", 150 + used_bytes(owner_api))
     assert owner_api.upload(cid, "a.txt", b"a" * 100).status_code == 201
     full = owner_api.upload(cid, "b.txt", b"b" * 100)
-    assert full.status_code == 413 and full.json()["code"] == "library_full"
+    assert full.status_code == 413 and full.json()["code"] == "space_full"  # one allowance per learner (ADR-016 §3)
     assert owner_api.upload(cid, "a-again.txt", b"a" * 100).status_code == 201  # identical content uses no space
 
 

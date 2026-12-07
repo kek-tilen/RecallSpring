@@ -991,6 +991,19 @@ def set_folder(raw: str | None, *, actor_id: uuid.UUID | None = None, request_id
 # ---------------------------------------------------------------- retention
 
 
+def retention_days() -> int | None:
+    """How long something deleted can still be in a backup: the age of the oldest snapshot the retention keeps
+    (ADR-016 §2, said in the delete dialogs). None when backups are off."""
+    s = get_settings()
+    if not s.backup_enabled:
+        return None
+    sch = schedule()
+    if _is_daily(sch):
+        return max(s.backup_keep_daily, s.backup_keep_weekly * 7)
+    every = 31 if sch.get("every") == "monthly" else int(sch.get("days") or 1)
+    return s.backup_keep_last * every
+
+
 def keep_names(names: list[str], now: datetime) -> set[str]:
     """Daily backups: the newest snapshot of each of the last ``keep_daily`` days and of the newest ``keep_weekly``
     ISO weeks that have one. Less frequent ones: the last ``keep_last`` (2026-11-27). The newest is always kept."""

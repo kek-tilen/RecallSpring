@@ -1471,7 +1471,7 @@ export interface FocusSummary {
 
 /** One item in Settings › Data & backups › Recently deleted (GET /deleted, 2026-11-27). */
 export interface DeletedItem {
-  type: "course" | "exam" | "note" | "focus" | "chat" | "fact";
+  type: "course" | "file" | "exam" | "note" | "focus" | "chat" | "fact";
   id: string;
   title: string;
   course_title: string | null;
@@ -1485,11 +1485,34 @@ export interface DeletedItem {
   ended_at?: string;
   /** A fact (ADR-015): its answer, shown after the question. */
   answer?: string;
+  /** A file: its kind (pdf, audio, …). */
+  file_kind?: string;
+  /** A file or a course: the space removing it frees (ADR-016 §3). */
+  bytes?: number;
 }
 
 export interface DeletedList {
   restorable_days: number;
   items: DeletedItem[];
+  /** The space removing everything listed frees. */
+  bytes: number;
+  /** How long the server's backups keep a copy, in days; null when this server makes no backups. */
+  backup_days: number | null;
+}
+
+/** POST /deleted/purge (Delete now). */
+export interface PurgeResult {
+  items: number;
+  rows: number;
+  freed_bytes: number;
+  deleted: DeletedList;
+}
+
+/** GET /settings/space: one allowance per learner (ADR-016 §3). */
+export interface SpaceUsage {
+  allowance_bytes: number;
+  used_bytes: number;
+  kinds: { library: number; deleted: number; imports: number; exports: number; derived: number };
 }
 
 /** Settings › Account & system › Sign-in (GET /auth/passkeys; docs/08 -> Passkeys). */

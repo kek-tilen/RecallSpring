@@ -25,6 +25,9 @@ def require_operator(user: User, what: str = "this") -> None:
 
 
 def refuse_suspended(user: User) -> None:
+    """Refuse a suspended account, and one that was deleted and waits to be removed (as if it did not exist)."""
+    if user.deleted_at is not None:
+        raise ApiError(401, "not_authenticated", "Sign in to continue.")
     if user.suspended_at is not None:
         raise ApiError(
             403, "account_suspended", "This account is suspended. Ask the operator of this RecallSpring about it."

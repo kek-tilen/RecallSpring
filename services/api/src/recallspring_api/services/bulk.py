@@ -50,6 +50,7 @@ REASONS = {
     "document_too_large": "too large to read safely",
     "encrypted": "encrypted in the ZIP",
     "library_full": "the library is full",
+    "space_full": "your space is full",
     "storage_low": "the disk is almost full",
     "already_there": "already in this folder",
 }
@@ -146,7 +147,7 @@ def ingest_member(
             )
     except ApiError as exc:
         tmp.unlink(missing_ok=True)
-        if exc.code in ("library_full", "storage_low"):
+        if exc.code in ("library_full", "space_full", "storage_low"):
             result.skip(label, exc.code)
             return None
         raise

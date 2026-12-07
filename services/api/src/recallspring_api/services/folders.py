@@ -386,6 +386,58 @@ def archive_sources(
     return rows
 
 
+def delete_sources(db: Session, user: User, source_ids: list[uuid.UUID], request_id: str | None) -> list[Source]:
+    """Delete files (ADR-016 §2, 2026-12-07): they go to Recently deleted for 30 days, then for good. A recording's
+    transcript goes with it (same moment, so it comes back with it); an open transcription stops."""
+    from .transcription import stop_deleted
+
+    rows = _sources(db, user, source_ids)
+    now: datetime = clock.now()
+    transcripts = {s.transcript_source_id for s in rows if s.transcript_source_id is not None}
+    for s in rows:
+        s.deleted_at = now
+    for t in db.scalars(
+        select(Source).where(Source.id.in_(transcripts), Source.user_id == user.id, Source.deleted_at.is_(None))
+    ):
+        t.deleted_at = now
+    db.flush()
+    stop_deleted(db)
+    audit(
+        db,
+        actor_id=user.id,
+        action="source.deleted",
+        target_type="source",
+        target_id=rows[0].id if len(rows) == 1 else None,
+        details={"sources": [str(s.id) for s in rows]},
+        request_id=request_id,
+    )
+    return rows
+
+
+def restore_source(db: Session, user: User, source_id: uuid.UUID, request_id: str | None) -> Source:
+    """Bring a deleted file back (with the transcript deleted with it). A file of a deleted course comes back with
+    the course instead."""
+    row = db.scalar(
+        select(Source)
+        .where(Source.id == source_id, Source.user_id == user.id, Source.deleted_at.is_not(None))
+        .with_for_update()
+    )
+    course = db.get(Course, row.course_id) if row else None
+    if row is None or course is None or course.deleted_at is not None:
+        raise not_found("Source")
+    stamp = row.deleted_at
+    row.deleted_at = None
+    if row.transcript_source_id is not None:
+        t = db.get(Source, row.transcript_source_id)
+        if t is not None and t.deleted_at == stamp:
+            t.deleted_at = None
+    db.flush()
+    audit(
+        db, actor_id=user.id, action="source.undeleted", target_type="source", target_id=row.id, request_id=request_id
+    )
+    return row
+
+
 def archived_view(db: Session, user: User) -> dict[str, Any]:
     """Everything archived in one place, each with what is needed to restore it."""
     from . import overview

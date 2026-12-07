@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { API, get, request } from "../api";
 import { CourseDot, cc, groupPath } from "../components/organise";
 import { useArrowSteps } from "../components/OneSwitch";
@@ -31,10 +31,20 @@ export function StateChip({ state }: { state: Source["parse_state"] }) {
 
 export function useRefreshLibrary() {
   const qc = useQueryClient();
-  return () => LIBRARY_KEYS.forEach((key) => void qc.invalidateQueries({ queryKey: [...key] }));
+  return () => {
+    LIBRARY_KEYS.forEach((key) => void qc.invalidateQueries({ queryKey: [...key] }));
+    void qc.invalidateQueries({ queryKey: ["deleted"] });
+    void qc.invalidateQueries({ queryKey: ["space"] });
+  };
 }
 
-/** Move or archive material; every change can be undone from the same place or from Archived. */
+/** What the library says after files were deleted (ADR-016 §2): no dialog, an Undo, then Recently deleted. */
+export function deletedText(ids: string[], name?: string): string {
+  return ids.length === 1 && name ? `“${name}” is in Recently deleted.` : `Deleted ${plural(ids.length, "file")}: in Recently deleted for 30 days.`;
+}
+
+/** Move, archive or delete material; every change can be undone from the same place, from Archived or from Recently
+ * deleted. */
 export function useSourceActions() {
   const refresh = useRefreshLibrary();
   const move = useMutation({
@@ -47,7 +57,17 @@ export function useSourceActions() {
       request("/sources/archive", { json: { source_ids: ids, archived } }),
     onSuccess: refresh,
   });
-  return { move, archive };
+  const remove = useMutation({
+    mutationFn: (ids: string[]) => request<{ deleted: string[] }>("/sources/delete", { json: { source_ids: ids } }),
+    onSuccess: refresh,
+  });
+  const undelete = useMutation({
+    mutationFn: async (ids: string[]) => {
+      for (const id of ids) await request(`/sources/${id}/restore`, { method: "POST" });
+    },
+    onSuccess: refresh,
+  });
+  return { move, archive, remove, undelete };
 }
 
 function draggedIds(e: DragEvent): string[] {
@@ -737,19 +757,29 @@ export function FolderBrowser({
 }) {
   const folders = useFolders(courseId);
   const sources = useSources(courseId, true);
-  const { move, archive } = useSourceActions();
+  const { move, archive, remove, undelete } = useSourceActions();
   const refresh = useRefreshLibrary();
+  const location = useLocation();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [category, setCategory] = useState<MaterialCategory | "all">("all");
   const scrolled = useRef(false);
   const [dialog, setDialog] = useState<"new" | "edit" | null>(null);
   const [target, setTarget] = useState("");
-  const [status, setStatus] = useState<{ text: string; undo?: () => void } | null>(null);
+  const [status, setStatus] = useState<{ text: string; undo?: () => void } | null>(() => {
+    // Arrived from a file page whose file was just deleted.
+    const gone = (location.state as { deleted?: { ids: string[]; name: string } } | null)?.deleted;
+    return gone ? { text: deletedText(gone.ids, gone.name), undo: () => undelete.mutate(gone.ids) } : null;
+  });
+  const firstFolder = useRef(true);
   const folderAction = useMutation({
     mutationFn: ({ path, method, json }: { path: string; method?: "POST" | "DELETE"; json?: unknown }) => request(path, { method, json }),
     onSuccess: refresh,
   });
   useEffect(() => {
+    if (firstFolder.current) {
+      firstFolder.current = false;
+      return;
+    }
     setSelected(new Set());
     setCategory("all");
     setStatus(null);
@@ -825,6 +855,16 @@ export function FolderBrowser({
         },
       },
     );
+  };
+  const deleteSelected = () => {
+    const ids = [...selected];
+    const name = ids.length === 1 ? (sources.data ?? []).find((s) => s.id === ids[0])?.filename : undefined;
+    remove.mutate(ids, {
+      onSuccess: () => {
+        setSelected(new Set());
+        setStatus({ text: deletedText(ids, name), undo: () => undelete.mutate(ids) });
+      },
+    });
   };
   const empty = current ? current.files === 0 && !all.some((f) => f.parent_id === current.id) : false;
 
@@ -926,7 +966,9 @@ export function FolderBrowser({
           )}
         </div>
       )}
-      {(move.error || archive.error || folderAction.error) && <ErrorNote error={move.error ?? archive.error ?? folderAction.error} />}
+      {(move.error || archive.error || remove.error || undelete.error || folderAction.error) && (
+        <ErrorNote error={move.error ?? archive.error ?? remove.error ?? undelete.error ?? folderAction.error} />
+      )}
       {folderAction.isSuccess && folderAction.variables?.method === "DELETE" && (
         <div className="notice small">
           Folder removed. <Link to={href(current?.parent_id ?? null)}>Go up</Link>
@@ -958,6 +1000,9 @@ export function FolderBrowser({
           </button>
           <button type="button" className="btn small" disabled={archive.isPending} onClick={archiveSelected}>
             Archive
+          </button>
+          <button type="button" className="btn small danger" disabled={remove.isPending} onClick={deleteSelected}>
+            Delete
           </button>
           <button type="button" className="btn small ghost" onClick={() => setSelected(new Set())}>
             Clear
@@ -1258,7 +1303,8 @@ function Details({ s }: { s: Source }) {
 export function SourcePage() {
   const { sourceId = "" } = useParams();
   const courses = useCourses();
-  const { archive } = useSourceActions();
+  const { archive, remove } = useSourceActions();
+  const navigate = useNavigate();
   const titles = Object.fromEntries((courses.data ?? []).map((c) => [c.id, c.title]));
   const source = useQuery({
     queryKey: ["source", sourceId],
@@ -1293,6 +1339,21 @@ export function SourcePage() {
                 <a className="btn small" href={`${API}/sources/${s.id}/file`} download>
                   Download original
                 </a>
+                <button
+                  type="button"
+                  className="btn small danger"
+                  disabled={remove.isPending}
+                  onClick={() =>
+                    remove.mutate([s.id], {
+                      onSuccess: () =>
+                        navigate(`/library/course/${s.course_id}${s.folder_id ? `?folder=${s.folder_id}` : ""}`, {
+                          state: { deleted: { ids: [s.id], name: s.filename } },
+                        }),
+                    })
+                  }
+                >
+                  Delete
+                </button>
               </PageHead>
               {s.hidden && (
                 <div className="notice warn small" style={{ marginBottom: 16 }}>
@@ -1300,7 +1361,7 @@ export function SourcePage() {
                   Your assistant can still read the parts it already cited.
                 </div>
               )}
-              {archive.error && <ErrorNote error={archive.error} />}
+              {(archive.error || remove.error) && <ErrorNote error={archive.error ?? remove.error} />}
               {s.origin === "web" && (
                 <div style={{ marginBottom: 16 }}>
                   <WebOrigin source={s} />
