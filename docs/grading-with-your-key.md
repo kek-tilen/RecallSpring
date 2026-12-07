@@ -16,8 +16,13 @@ One of these:
   for example `claude-haiku-5-5` (the least expensive) or `claude-sonnet-5-5`.
 - **Claude in Microsoft Foundry**: a Claude model deployed in a Foundry resource. You need the **Target URI**
   (`https://<resource>.services.ai.azure.com/anthropic`), the deployment name and the key.
-- **Another OpenAI-compatible service** (OpenAI, Gemini's OpenAI-compatible endpoint, OpenRouter, …): its base URL
-  (for example `https://api.openai.com/v1`), a model name and a key.
+- **OpenAI**: an API key from `platform.openai.com` › API keys and a model name, for example `gpt-5-mini`. No
+  address: RecallSpring always uses `https://api.openai.com/v1`.
+- **Another OpenAI-compatible service** (Gemini's OpenAI-compatible endpoint, OpenRouter, a model on your own
+  computer, …): its base URL, a model name and a key. Only on a RecallSpring of your own: a shared (Cloud) server
+  offers Claude, Claude in Foundry, Azure OpenAI and OpenAI. On such a server your key is stored encrypted, and like
+  any hosted service that calls a provider for you, its operator could technically use it: set a budget at the
+  provider as well.
 
 A small, inexpensive model is enough for grading. RecallSpring shows what an answer costs once it has graded a few.
 
@@ -48,9 +53,10 @@ the Azure Marketplace, where credits usually do not apply.
 
 ## Setting it up
 
-1. Choose **Azure OpenAI**, **Claude (Anthropic)**, **Claude in Foundry** or **Other** (OpenAI-compatible).
-2. Enter the endpoint (or Target URI or base URL; none for Claude with Anthropic's key), the deployment name (or
-   model) and the key.
+1. Choose **Azure OpenAI**, **Claude (Anthropic)**, **Claude in Foundry**, **OpenAI** or **Other**
+   (OpenAI-compatible; not on a shared server).
+2. Enter the endpoint (or Target URI or base URL; none for Claude with Anthropic's key or for OpenAI), the deployment
+   name (or model) and the key.
 3. Set a **monthly limit** in USD ($5 to start). Grading stops at the limit; your answers stay saved and wait.
 4. **Test and save** sends one tiny grading request. Only a key that works is stored.
 

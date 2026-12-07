@@ -59,7 +59,7 @@ def test_an_invitation_makes_one_account_and_records_which(owner_api: Api) -> No
         assert row is not None and code not in (row.code_sha256 or "")  # only the hash is kept
 
     anonymous = TestClient(create_app())
-    assert anonymous.post("/api/v1/auth/invitation", json={"code": code}).json() == {"valid": True}
+    assert anonymous.post("/api/v1/auth/invitation", json={"code": code}).json() == {"valid": True, "cloud": False}
     client, r = _join(code)
     assert r.status_code == 201, r.text
     assert r.json()["user"]["operator"] is False
@@ -78,7 +78,7 @@ def test_an_invitation_makes_one_account_and_records_which(owner_api: Api) -> No
 
     _, second = _join(code, "someone.else")
     assert second.status_code == 403 and second.json()["code"] == "invitation_invalid"
-    assert anonymous.post("/api/v1/auth/invitation", json={"code": code}).json() == {"valid": False}
+    assert anonymous.post("/api/v1/auth/invitation", json={"code": code}).json() == {"valid": False, "cloud": False}
 
 
 def test_withdrawn_expired_and_unknown_links_make_no_account(owner_api: Api) -> None:

@@ -138,10 +138,18 @@ the learner pays for, also on the phone, where no assistant works yet. Guide for
     the key goes in the `api-key` header; `max_completion_tokens`. First, because Azure credits pay for the models
     Microsoft sells itself (Azure OpenAI). Claude in Microsoft Foundry is billed through the Azure Marketplace and uses
     the Claude adapter below.
-  - `openai_compatible`: any service with the same API (OpenAI, Gemini's compatible endpoint, OpenRouter, a local
-    model server); `<base URL>/chat/completions` with a Bearer key. Only `https://` addresses on the internet, unless
-    the server sets `RS_GRADING_ALLOW_PRIVATE_URLS=true` (a model on the same network); this keeps a learner from
-    making the server call inside its own network.
+  - `openai` (2026-12-07, ADR-016 §8): OpenAI itself at its one address, `https://api.openai.com/v1`, with a Bearer
+    key and `max_completion_tokens`; the learner gives only the model and the key. A connection saved as
+    `openai_compatible` at that address is stored as `openai` (migration 0070 changed existing ones once).
+  - `openai_compatible`: any service with the same API (Gemini's compatible endpoint, OpenRouter, a local model
+    server); `<base URL>/chat/completions` with a Bearer key. Only `https://` addresses on the internet, unless the
+    server sets `RS_GRADING_ALLOW_PRIVATE_URLS=true` (a model on the same network); this keeps a learner from making
+    the server call inside its own network. A server of one's own only.
+  - On Cloud (`RS_DEPLOYMENT=cloud`, ADR-016 §8) the server offers `anthropic_api`, `foundry_anthropic`,
+    `azure_openai` and `openai`, never a free address, and `RS_GRADING_ALLOW_PRIVATE_URLS` does not apply. Setting up
+    another provider is refused (`422 grading_provider_not_offered`). A connection saved before the server became
+    Cloud is kept but never used: grading with its model answers `ai_not_offered` and the answer waits; nothing
+    switches to another key by itself. Sign in with ChatGPT is not offered there (`409 chatgpt_not_offered`).
   - `anthropic_api` (Claude, built 2026-11-29, mockup `claude-grading`): the Messages API at
     `https://api.anthropic.com` through Anthropic's official Python SDK (`anthropic`, pinned with hashes); the learner
     gives only the key and the model id, never an address.

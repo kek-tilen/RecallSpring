@@ -214,7 +214,15 @@ def _tool_turn(
     return "\n\n".join(texts), last, usages, chat_tools.MAX_ROUNDS, True
 
 
+NOT_OFFERED = (
+    "Sign in with ChatGPT is for RecallSpring on your own computer; it is not offered on a shared server. Use ChatGPT "
+    "as your assistant through the connector, or grade in the app with your own OpenAI key."
+)
+
+
 def _availability(request: Request) -> str | None:
+    if get_settings().deployment == "cloud":  # ADR-016 §8: the official procedure is for one's own computer
+        return "not_offered"
     if not get_settings().chatgpt_signin_enabled:
         return "disabled"
     if not siwc.is_local(request.url.hostname):
@@ -246,6 +254,8 @@ def connect(
     """The ChatGPT sign-in page to open. It returns to http://127.0.0.1:<this port>/api/v1/ai/chatgpt/callback,
     which sends the browser on to ``back`` (Settings, or the welcome page)."""
     reason = _availability(request)
+    if reason == "not_offered":
+        raise ApiError(409, "chatgpt_not_offered", NOT_OFFERED)
     if reason == "disabled":
         raise ApiError(409, "chatgpt_disabled", "Sign in with ChatGPT is turned off (RS_CHATGPT_SIGNIN_ENABLED).")
     if reason == "not_local":

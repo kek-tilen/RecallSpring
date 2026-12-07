@@ -109,7 +109,7 @@ export function JoinPage() {
   const [code] = useState(() => takeHashCode("inv"));
   const check = useQuery({
     queryKey: ["invitation", code],
-    queryFn: () => request<{ valid: boolean }>("/auth/invitation", { method: "POST", json: { code } }),
+    queryFn: () => request<{ valid: boolean; cloud?: boolean }>("/auth/invitation", { method: "POST", json: { code } }),
     enabled: !!code,
     retry: false,
     staleTime: Infinity,
@@ -146,6 +146,12 @@ export function JoinPage() {
   }
   return (
     <Frame title="You are invited" sub="Make your account on this RecallSpring." onSubmit={submit}>
+      {check.data.cloud && (
+        // Said before the account is made (ADR-016 §8): no AI comes with a shared server.
+        <p className="notice small" style={{ margin: 0 }}>
+          RecallSpring works with an AI: your own assistant (Claude, ChatGPT, Codex …) through the connector, or your own API key.
+        </p>
+      )}
       <label className="field">
         Sign-in name
         <input

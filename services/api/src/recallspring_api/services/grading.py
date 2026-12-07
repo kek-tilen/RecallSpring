@@ -25,6 +25,7 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from fastapi.concurrency import run_in_threadpool
@@ -116,6 +117,29 @@ PRICES: dict[str, tuple[float, float]] = {
 }
 
 PROVIDERS = openai_compat.PROVIDERS + anthropic_api.PROVIDERS
+# The providers on a server for many unrelated learners (ADR-016 §8, 2026-12-07): no free address there.
+CLOUD_PROVIDERS = ("anthropic_api", "foundry_anthropic", "azure_openai", "openai")
+NOT_OFFERED = "Not offered on this server: remove it or choose another provider."
+
+
+def offered_providers() -> tuple[str, ...]:
+    return CLOUD_PROVIDERS if get_settings().deployment == "cloud" else PROVIDERS
+
+
+def offered(provider: str | None) -> bool:
+    return provider in offered_providers()
+
+
+def _check_offered(provider: str | None) -> None:
+    if not offered(provider):
+        raise ApiError(422, "grading_provider_not_offered", NOT_OFFERED)
+
+
+def _allow_private() -> bool:
+    """A model on the server's own network: only on a server of one's own that allows it."""
+    s = get_settings()
+    return s.grading_allow_private_urls and s.deployment != "cloud"
+
 
 # What the learner reads for each failure (the same line in Settings and wherever grading is offered).
 REASONS = {
@@ -130,6 +154,7 @@ REASONS = {
     "ai_invalid_output": "The feedback could not be read. Your answer is saved; grade it again.",
     "ai_declined": "Claude declined to grade this answer. Your answer is saved; grade it again or with another model.",
     "photos_need_assistant": "Answers with photos are graded by your assistant for now.",
+    "ai_not_offered": "This server does not offer your model's provider. Your answer is saved; choose another model.",
 }
 
 
@@ -436,9 +461,10 @@ def _model_view(db: Session, user: User, row: AiGradingSettings, m: AiGradingMod
 
 def view(db: Session, user: User) -> dict[str, Any]:
     row = settings_row(db, user.id)
-    allow_private = get_settings().grading_allow_private_urls
+    allow_private = _allow_private()
     common = {
-        "providers": list(PROVIDERS),
+        "providers": list(offered_providers()),
+        "cloud": get_settings().deployment == "cloud",
         "allow_private_urls": allow_private,
         "max_connections": MAX_CONNECTIONS,
         "max_models": MAX_MODELS,
@@ -469,8 +495,9 @@ def view(db: Session, user: User) -> dict[str, Any]:
                 "key_hint": c.key_hint,
                 "has_key": connection_key(row, c) is not None,
                 "state": c.state,
+                "offered": offered(c.provider),
                 "last_error": c.last_error,
-                "reason": _reason(c.provider, c.last_error),
+                "reason": _reason(c.provider, c.last_error) if offered(c.provider) else NOT_OFFERED,
                 "tested_at": c.tested_at.isoformat() if c.tested_at else None,
                 "month_spent_usd": float(by_connection.get(c.id, Decimal(0))),
                 "is_default": default_conn is not None and c.id == default_conn.id,
@@ -506,6 +533,8 @@ def view(db: Session, user: User) -> dict[str, Any]:
         "default_model_id": str(row.default_model_id) if row.default_model_id else None,
         "harder_model_id": str(row.harder_model_id) if row.harder_model_id else None,
         "not_working": sum(1 for c in connections if c["state"] != "working"),
+        # The default model is on a connection this server does not offer: answers wait (never another key).
+        "default_not_offered": default_conn is not None and not offered(default_conn.provider),
         "connections": connections,
         "models": flat,
     }
@@ -532,16 +561,15 @@ def _provider(row: AiGradingSettings, api_key: str, effort: str | None = None) -
         api_key,
         timeout=s.grading_timeout_seconds,
         max_output=s.grading_max_output_tokens,
-        allow_private=s.grading_allow_private_urls,
+        allow_private=_allow_private(),
     )
 
 
 def _normalize_url(provider: str, raw: str | None) -> str:
-    s = get_settings()
     try:
         if is_claude(provider):
             return anthropic_api.normalize_url(provider, raw)
-        return openai_compat.normalize_url(provider, raw or "", s.grading_allow_private_urls)
+        return openai_compat.normalize_url(provider, raw or "", _allow_private())
     except (openai_compat.UrlRefused, anthropic_api.UrlRefused) as exc:
         raise ApiError(422, "grading_url_refused", str(exc)) from exc
 
@@ -598,6 +626,9 @@ async def _save_connection(
     if provider not in PROVIDERS:
         raise ApiError(422, "unknown_provider", "Choose one of the providers in the list.")
     base_url = _normalize_url(provider, values.get("base_url"))
+    if provider == "openai_compatible" and urlsplit(base_url).hostname == openai_compat.OPENAI_HOST:
+        provider, base_url = "openai", openai_compat.OPENAI_URL  # OpenAI itself is its own choice (2026-12-07)
+    _check_offered(provider)
     model = (values.get("model") or "").strip()
     if not model or len(model) > 120:
         raise ApiError(422, "grading_model_missing", "Enter the deployment name (Azure) or the model.")
@@ -633,7 +664,7 @@ async def _save_connection(
     if api_key is None and saved_key is not None and snap["address"] != (provider, base_url):
         raise ApiError(422, "grading_key_missing", "Paste the key for this address.")
     key = api_key.strip() if api_key else saved_key
-    if key is None and (provider == "azure_openai" or is_claude(provider)):
+    if key is None and (provider in ("azure_openai", "openai") or is_claude(provider)):
         raise ApiError(422, "grading_key_missing", "Paste your key.")
 
     test = AiGradingSettings(
@@ -953,7 +984,8 @@ def change_options(
         row.monthly_limit_usd = Decimal(str(limit)).quantize(CENT)
     if set_harder:
         if harder is not None:
-            _own_model(db, ctx.user.id, harder)
+            chosen = _own_model(db, ctx.user.id, harder)
+            _check_offered(getattr(db.get(AiGradingConnection, chosen.connection_id), "provider", None))
             if harder == row.default_model_id:
                 raise ApiError(422, "grading_harder_is_default", "Choose a model other than the default one.")
         row.harder_model_id = harder
@@ -1047,6 +1079,7 @@ async def add_model(user_id: uuid.UUID, values: dict[str, Any], request_id: str)
             conn = _own_connection(db, user_id, wanted) if wanted else default_connection(db, row)
             if conn is None:
                 return None
+            _check_offered(conn.provider)
             if any(m.model == name for m in models_of(db, user_id, conn.id)):
                 raise ApiError(409, "grading_model_exists", "This model is already in your list.")
             _check_room(db, user_id, new_connection=False)
@@ -1122,6 +1155,8 @@ def change_model(
         if not is_claude(conn.provider) or effort not in anthropic_api.EFFORTS:
             raise ApiError(422, "grading_effort_unsupported", "Thinking can be chosen for Claude models only.")
         m.effort = effort
+    if make_default:
+        _check_offered(conn.provider)
     if make_default and row.harder_model_id == m.id:
         row.harder_model_id = None
     if make_default:
@@ -1216,6 +1251,10 @@ async def evaluate(
                 m = pick_model(db, row, question.bloom_level, model_id)
                 conn = db.get(AiGradingConnection, m.connection_id) if m is not None else None
                 key = connection_key(row, conn) if conn is not None else None
+                if conn is not None and not offered(conn.provider):  # never another key instead (ADR-016 §8)
+                    attempt.last_evaluation_error = "ai_not_offered"
+                    db.commit()
+                    raise ApiError(409, "ai_not_offered", REASONS["ai_not_offered"], {"reason": "ai_not_offered"})
                 if m is not None and conn is not None and key is not None:
                     call, connection_id, effort = _call_row(row, conn, m), conn.id, m.effort
             if again and call is None:

@@ -14,7 +14,7 @@ export interface ChatGptStatus {
   scopes: string[];
   plan_usage: boolean;
   signed_in_at: number | null;
-  unavailable_reason: "disabled" | "not_local" | null;
+  unavailable_reason: "disabled" | "not_local" | "not_offered" | null;
 }
 
 export const STATUS_KEY = ["ai", "chatgpt"] as const;
@@ -50,6 +50,15 @@ export function ChatGptSignIn({ status, compact, again, back, before }: {
     },
     onSuccess: ({ authorize_url }) => window.location.assign(authorize_url),
   });
+  if (status.unavailable_reason === "not_offered") {
+    // A shared (Cloud) server: the official procedure is for one's own computer (ADR-016 §8, 2026-12-07).
+    return (
+      <div className="notice small">
+        Sign in with ChatGPT is for RecallSpring on your own computer; it is not offered on a shared server. Use ChatGPT as your
+        assistant through the connector, or grade in the app with your own OpenAI key.
+      </div>
+    );
+  }
   if (status.unavailable_reason === "not_local") {
     return (
       <div className="notice small">

@@ -475,12 +475,13 @@ def _link_limit(request: Request, kind: str) -> tuple[LoginRateLimiter, str]:
 
 @router.post("/invitation")
 def invitation_status(payload: CodeIn, request: Request, db: Session = Depends(get_db)) -> dict[str, bool]:
-    """Whether an invitation link can still be used (the page shows the form or says why not)."""
+    """Whether an invitation link can still be used (the page shows the form or says why not). ``cloud``: a server
+    for many learners, where the page says up front that RecallSpring works with the learner's own AI (ADR-016 §8)."""
     limiter, key = _link_limit(request, "invite")
     valid = accounts.invitation_valid(db, payload.code)
     if not valid:
         limiter.record_failure(key)
-    return {"valid": valid}
+    return {"valid": valid, "cloud": valid and get_settings().deployment == "cloud"}
 
 
 @router.post("/join", status_code=201, response_model=SessionOut)

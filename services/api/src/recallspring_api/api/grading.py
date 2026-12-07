@@ -25,7 +25,7 @@ Mode = Literal["right_away", "when_asked", "assistant"]
 
 
 class GradingSetupIn(BaseModel):
-    provider: Literal["azure_openai", "openai_compatible", "anthropic_api", "foundry_anthropic"]
+    provider: Literal["azure_openai", "openai", "openai_compatible", "anthropic_api", "foundry_anthropic"]
     # Not needed for the Claude API (one address); required by the others, checked by the service.
     base_url: str = Field(default="", max_length=300)
     model: str = Field(min_length=1, max_length=120)
@@ -43,7 +43,7 @@ class GradingSetupIn(BaseModel):
 class ConnectionIn(BaseModel):
     """Another connection with its first model (2026-11-29). It shares the monthly limit and the way of grading."""
 
-    provider: Literal["azure_openai", "openai_compatible", "anthropic_api", "foundry_anthropic"]
+    provider: Literal["azure_openai", "openai", "openai_compatible", "anthropic_api", "foundry_anthropic"]
     base_url: str = Field(default="", max_length=300)
     model: str = Field(min_length=1, max_length=120)
     api_key: SecretStr | None = None

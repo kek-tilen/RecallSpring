@@ -1131,7 +1131,8 @@ class AiGradingSettings(Base):
 
     __table_args__ = (
         CheckConstraint(
-            "provider IN ('azure_openai','openai_compatible','anthropic_api','foundry_anthropic')", name="provider"
+            "provider IN ('azure_openai','openai','openai_compatible','anthropic_api','foundry_anthropic')",
+            name="provider",
         ),
         CheckConstraint("mode IN ('right_away','when_asked','assistant')", name="mode"),
         CheckConstraint("state IN ('working','not_working')", name="state"),
@@ -1160,7 +1161,8 @@ class AiGradingConnection(Base):
     __table_args__ = (
         UniqueConstraint("user_id", "provider", "base_url", name="uq_ai_grading_connections_address"),
         CheckConstraint(
-            "provider IN ('azure_openai','openai_compatible','anthropic_api','foundry_anthropic')", name="provider"
+            "provider IN ('azure_openai','openai','openai_compatible','anthropic_api','foundry_anthropic')",
+            name="provider",
         ),
         CheckConstraint("state IN ('working','not_working')", name="state"),
     )

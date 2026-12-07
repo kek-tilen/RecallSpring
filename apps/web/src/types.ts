@@ -1254,12 +1254,15 @@ export interface WaitingAnswer {
 
 /** Grading in the app with the learner's own key (Settings › Assistants, 2026-11-29). The key is never sent. */
 export type GradingMode = "right_away" | "when_asked" | "assistant";
-export type GradingProvider = "azure_openai" | "openai_compatible" | "anthropic_api" | "foundry_anthropic";
+export type GradingProvider = "azure_openai" | "openai" | "openai_compatible" | "anthropic_api" | "foundry_anthropic";
 /** How much a Claude model thinks before it grades (2026-11-29). */
 export type GradingEffort = "low" | "medium" | "high";
 export interface GradingSettings {
   configured: boolean;
+  /** The providers this server offers (ADR-016 §8: on Cloud no free address). */
   providers: GradingProvider[];
+  /** A server for many learners: the key hint says what that means. */
+  cloud?: boolean;
   allow_private_urls: boolean;
   provider?: GradingProvider;
   provider_label?: string;
@@ -1292,6 +1295,8 @@ export interface GradingSettings {
   not_working?: number;
   /** Spent this month through connections removed since. */
   earlier_spent_usd?: number;
+  /** The default model is on a connection this server does not offer: answers wait (never another key). */
+  default_not_offered?: boolean;
 }
 
 export interface GradingConnection {
@@ -1302,6 +1307,8 @@ export interface GradingConnection {
   key_hint: string | null;
   has_key: boolean;
   state: "working" | "not_working";
+  /** False: this server does not offer the provider (kept, never used). */
+  offered?: boolean;
   last_error: string | null;
   reason: string | null;
   tested_at: string | null;

@@ -65,6 +65,7 @@ const MODE_LABELS: Record<GradingMode, string> = {
 function SetupForm({ g, conn, adding, onDone }: { g: GradingSettings; conn?: GradingConnection; adding?: boolean; onDone: () => void }) {
   const qc = useQueryClient();
   const first = conn ? (conn.models.find((m) => m.is_default) ?? conn.models[0]) : undefined;
+  const offered = SETUP_PROVIDERS.filter(([p]) => (g.providers?.length ? g.providers.includes(p) : true));
   const [provider, setProvider] = useState<GradingProvider>(conn?.provider ?? "azure_openai");
   const [baseUrl, setBaseUrl] = useState(conn?.base_url ? displayUrl(conn.provider, conn.base_url) : "");
   const [model, setModel] = useState(first?.model ?? "");
@@ -77,11 +78,13 @@ function SetupForm({ g, conn, adding, onDone }: { g: GradingSettings; conn?: Gra
   const azure = provider === "azure_openai";
   const anthropic = provider === "anthropic_api";
   const foundry = provider === "foundry_anthropic";
+  const openai = provider === "openai";
+  const noAddress = anthropic || openai; // one fixed address
   const save = useMutation({
     mutationFn: () => {
       const body = {
         provider,
-        base_url: anthropic ? "" : baseUrl.trim(),
+        base_url: noAddress ? "" : baseUrl.trim(),
         model: model.trim(),
         api_key: key.trim() || undefined,
         price_in_per_mtok: showPrices && priceIn !== "" ? Number(priceIn) : undefined,
@@ -104,9 +107,9 @@ function SetupForm({ g, conn, adding, onDone }: { g: GradingSettings; conn?: Gra
     },
   });
   const keyNeeded = !conn?.has_key || provider !== conn.provider;
-  const keyRequired = azure || isClaude(provider);
+  const keyRequired = azure || openai || isClaude(provider);
   const ready =
-    (anthropic || baseUrl.trim()) && model.trim() && (!setup || Number(limit) > 0) && (!keyNeeded || key.trim() || !keyRequired);
+    (noAddress || baseUrl.trim()) && model.trim() && (!setup || Number(limit) > 0) && (!keyNeeded || key.trim() || !keyRequired);
   const label = PROVIDER_LABELS[provider];
   const title = adding ? "Add a connection" : conn ? `Change ${connectionName(conn)}` : "Set up grading with your key";
   return (
@@ -120,14 +123,14 @@ function SetupForm({ g, conn, adding, onDone }: { g: GradingSettings; conn?: Gra
     >
       {adding && <div className="tiny muted grading-models-title">Add a connection</div>}
       <div className="seg" role="group" aria-label="Provider">
-        {SETUP_PROVIDERS.map(([p, name]) => (
+        {offered.map(([p, name]) => (
           <button key={p} type="button" aria-pressed={provider === p} onClick={() => setProvider(p)}>
             {name}
           </button>
         ))}
       </div>
       <div className="grading-two">
-        {!anthropic && (
+        {!noAddress && (
           <label className="field">
             {azure ? "Endpoint" : foundry ? "Target URI" : "Base URL"}
             <input
@@ -153,7 +156,7 @@ function SetupForm({ g, conn, adding, onDone }: { g: GradingSettings; conn?: Gra
           <input
             autoComplete="off"
             spellCheck={false}
-            placeholder={isClaude(provider) ? "claude-haiku-5-5" : ""}
+            placeholder={isClaude(provider) ? "claude-haiku-5-5" : openai ? "gpt-5-mini" : ""}
             value={model}
             onChange={(e) => setModel(e.target.value)}
           />
@@ -175,7 +178,9 @@ function SetupForm({ g, conn, adding, onDone }: { g: GradingSettings; conn?: Gra
               ? `Keep the saved key (…${conn.key_hint ?? ""})`
               : anthropic
                 ? "sk-ant-…"
-                : foundry
+                : openai
+                  ? "sk-…"
+                  : foundry
                   ? "Key from the same page"
                   : ""
           }
@@ -183,8 +188,10 @@ function SetupForm({ g, conn, adding, onDone }: { g: GradingSettings; conn?: Gra
           onChange={(e) => setKey(e.target.value)}
         />
         <span className="hint">
-          {anthropic ? "From console.anthropic.com › API keys. " : ""}Stored encrypted on your RecallSpring server. It is never
-          shown again, not even to you.
+          {anthropic ? "From console.anthropic.com › API keys. " : openai ? "From platform.openai.com › API keys. " : ""}
+          {g.cloud
+            ? `Stored encrypted on this server and never shown again, not even to you. Like any hosted service that calls a provider for you, the server's operator could technically use it: set a budget at ${label} as well.`
+            : "Stored encrypted on your RecallSpring server. It is never shown again, not even to you."}
         </span>
       </label>
       <div className="grading-two">
@@ -193,7 +200,8 @@ function SetupForm({ g, conn, adding, onDone }: { g: GradingSettings; conn?: Gra
             Monthly limit (USD)
             <input type="number" min={0.5} max={1000} step={0.5} inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value)} />
             <span className="hint">
-              Grading stops at the limit. Set a budget{azure || foundry ? " in Azure" : anthropic ? " in the Claude Console" : " with your provider"} as
+              Grading stops at the limit. Set a budget
+              {azure || foundry ? " in Azure" : anthropic ? " in the Claude Console" : openai ? " at OpenAI" : " with your provider"} as
               well.
             </span>
           </label>
@@ -259,6 +267,7 @@ const SETUP_PROVIDERS: [GradingProvider, string][] = [
   ["azure_openai", "Azure OpenAI"],
   ["anthropic_api", "Claude (Anthropic)"],
   ["foundry_anthropic", "Claude in Foundry"],
+  ["openai", "OpenAI"],
   ["openai_compatible", "Other"],
 ];
 
@@ -315,6 +324,12 @@ function Working({ g }: { g: GradingSettings }) {
         <p className="notice warn small" role="status" style={{ margin: 0 }}>
           Your default model&apos;s connection ({connectionName(defaultConn)}) is not working, so new answers wait. Fix its key, or
           choose another default.
+        </p>
+      )}
+      {g.default_not_offered && (
+        <p className="notice warn small" role="status" style={{ margin: 0 }}>
+          Your default model is on a connection this server does not offer. Answers are saved and wait for a grade; choose another
+          default model.
         </p>
       )}
       {several && <div className="tiny muted grading-models-title">Connections</div>}
@@ -464,7 +479,8 @@ function ConnectionCard({ g, c, single, roomForModel }: { g: GradingSettings; c:
     },
     onError: () => void qc.invalidateQueries({ queryKey: keys.grading }),
   });
-  const working = c.state === "working" && c.has_key;
+  const notOffered = c.offered === false;
+  const working = c.state === "working" && c.has_key && !notOffered;
   const name = connectionName(c);
   const deployments = c.provider === "azure_openai" || c.provider === "foundry_anthropic";
   const holdsHarder = c.models.some((m) => m.is_harder || m.id === g.harder_model_id);
@@ -477,7 +493,9 @@ function ConnectionCard({ g, c, single, roomForModel }: { g: GradingSettings; c:
           {c.tested_at ? ` · tested ${dateTime(c.tested_at)}` : ""}
         </span>
       </span>
-      <span className={working ? "chip good" : "chip bad"}>{working ? "Working" : "Not working"}</span>
+      <span className={working ? "chip good" : notOffered ? "chip warn" : "chip bad"}>
+        {working ? "Working" : notOffered ? "Not offered here" : "Not working"}
+      </span>
     </span>
   );
   if (changing) {
@@ -518,13 +536,13 @@ function ConnectionCard({ g, c, single, roomForModel }: { g: GradingSettings; c:
       {addingModel && <AddModel connection={c} onDone={() => setAddingModel(false)} />}
       {!addingModel && (
         <div className="row grading-conn-actions">
-          <button type="button" className="btn small" disabled={!roomForModel || !c.has_key} onClick={() => setAddingModel(true)}>
+          <button type="button" className="btn small" disabled={!roomForModel || !c.has_key || notOffered} onClick={() => setAddingModel(true)}>
             {deployments ? "+ Add a deployment" : "+ Add a model"}
           </button>
-          <button type="button" className="btn small" onClick={() => setChanging(true)}>
-            {c.provider === "anthropic_api" ? "Change key" : c.provider === "openai_compatible" ? "Change base URL or key" : "Change endpoint or key"}
+          <button type="button" className="btn small" disabled={notOffered} onClick={() => setChanging(true)}>
+            {c.provider === "anthropic_api" || c.provider === "openai" ? "Change key" : c.provider === "openai_compatible" ? "Change base URL or key" : "Change endpoint or key"}
           </button>
-          {!single && (
+          {(!single || notOffered) && (
             <button type="button" className="btn small danger-text" onClick={() => setRemoving(true)}>
               Remove connection…
             </button>

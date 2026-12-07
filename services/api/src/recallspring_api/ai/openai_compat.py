@@ -4,8 +4,10 @@ Two presets of one adapter (docs/04 → Grading in the app):
 
 * ``azure_openai``: Azure OpenAI's v1 API, ``https://<resource>.openai.azure.com/openai/v1/chat/completions``; the
   ``model`` field is the learner's deployment name and the key goes in the ``api-key`` header.
-* ``openai_compatible``: any service with the same API (OpenAI, Gemini's compatible endpoint, OpenRouter, a local
-  model server); ``<base URL>/chat/completions`` with a Bearer key.
+* ``openai``: OpenAI itself at its one address, ``https://api.openai.com/v1`` (ADR-016 §8, 2026-12-07: offered on
+  Cloud, where a free address is not).
+* ``openai_compatible``: any service with the same API (Gemini's compatible endpoint, OpenRouter, a local model
+  server); ``<base URL>/chat/completions`` with a Bearer key. A server of one's own only.
 
 Only RecallSpring's grading request is sent: instructions, the question, the learner's answer and the cited
 excerpts, with a strict JSON schema for the reply. The key is never logged; errors keep a short code only, never the
@@ -45,8 +47,10 @@ from .provider import (
     Usage,
 )
 
-PROVIDERS = ("azure_openai", "openai_compatible")
-LABELS = {"azure_openai": "Azure OpenAI", "openai_compatible": "OpenAI-compatible"}
+PROVIDERS = ("azure_openai", "openai", "openai_compatible")
+LABELS = {"azure_openai": "Azure OpenAI", "openai": "OpenAI", "openai_compatible": "OpenAI-compatible"}
+OPENAI_URL = "https://api.openai.com/v1"
+OPENAI_HOST = "api.openai.com"
 AZURE_HOST_SUFFIXES = (".openai.azure.com", ".services.ai.azure.com", ".cognitiveservices.azure.com")
 # JSON Schema keywords that strict structured output does not accept; RecallSpring checks them itself afterwards.
 _UNSUPPORTED_KEYWORDS = (
@@ -74,7 +78,10 @@ class UrlRefused(ValueError):
 
 def normalize_url(provider: str, raw: str, allow_private: bool = False) -> str:
     """The base URL to store: Azure ``https://<resource>.<azure host>/openai/v1``; others as given, without a slash
-    at the end. Plain http and private addresses only when the server allows them (a model on the same network)."""
+    at the end. Plain http and private addresses only when the server allows them (a model on the same network).
+    OpenAI has one address, whatever was typed."""
+    if provider == "openai":
+        return OPENAI_URL
     url = (raw or "").strip().rstrip("/")
     parts = urlsplit(url)
     if parts.scheme not in ("https", "http") or not parts.hostname:
@@ -230,7 +237,7 @@ class OpenAICompatibleProvider:
         }
         # Reasoning models at Azure and OpenAI take max_completion_tokens (not max_tokens); others take max_tokens.
         host = (urlsplit(self.base_url).hostname or "").lower()
-        if self.id == "azure_openai" or host == "api.openai.com":
+        if self.id in ("azure_openai", "openai") or host == OPENAI_HOST:
             body["max_completion_tokens"] = self.max_output
         else:
             body["max_tokens"] = self.max_output

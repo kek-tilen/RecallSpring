@@ -17,10 +17,12 @@ export const GRADING_REASONS: Record<string, string> = {
   ai_invalid_output: "The feedback could not be read. Your answer is saved; grade it again.",
   ai_declined: "Claude declined to grade this answer. Your answer is saved; grade it again or with another model.",
   photos_need_assistant: "Answers with photos are graded by your assistant for now.",
+  ai_not_offered: "This server does not offer your model's provider. Your answer is saved; choose another model.",
 };
 
 export const PROVIDER_LABELS: Record<string, string> = {
   azure_openai: "Azure OpenAI",
+  openai: "OpenAI",
   openai_compatible: "OpenAI-compatible",
   anthropic_api: "Claude (Anthropic)",
   foundry_anthropic: "Claude in Microsoft Foundry",
@@ -84,7 +86,7 @@ export function connectionsOf(g: GradingSettings | undefined): GradingConnection
 
 /** "Azure OpenAI · my-res", "Claude (Anthropic)" (one address, so none after the name). */
 export function connectionName(c: Pick<GradingConnection, "provider" | "provider_label" | "base_url">): string {
-  return c.provider === "anthropic_api" ? c.provider_label : `${c.provider_label} · ${resourceName(c.base_url)}`;
+  return c.provider === "anthropic_api" || c.provider === "openai" ? c.provider_label : `${c.provider_label} · ${resourceName(c.base_url)}`;
 }
 
 /** The connection a model is called through. */
