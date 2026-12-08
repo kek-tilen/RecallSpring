@@ -717,3 +717,206 @@ def test_ipv6_callers_count_by_their_64(remote: Any) -> None:
     assert oauth_api.caller(req("2001:db8:1:3::5")) != oauth_api.caller(req("2001:db8:1:2::5"))
     assert oauth_api.caller(req("::ffff:203.0.113.7")) == "203.0.113.7"
     assert oauth_api.caller(req("203.0.113.7")) == "203.0.113.7"
+
+
+# ---------------------------------------------------------------- after the re-check (2026-12-08)
+
+
+def at(monkeypatch: pytest.MonkeyPatch, address: str) -> None:
+    """The next requests come from ``address`` (the limits and the refresh grace compare callers)."""
+    monkeypatch.setattr(oauth_api, "caller", lambda _request: address)
+
+
+def test_one_caller_cannot_hold_every_open_sign_in_request(
+    owner_api: Api, app_side: TestClient, remote: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R1: each caller has its own share of open requests; at the server-wide ceiling the oldest expire."""
+    client_id = register(app_side).json()["client_id"]
+    monkeypatch.setitem(oauth_api._LIMITS, "authorize_open", (3, 600))
+    oauth_api.reset_limits()
+    at(monkeypatch, "203.0.113.5")
+    held = [request_id(authorize(app_side, client_id, pkce()[1])) for _ in range(3)]
+    assert authorize(app_side, client_id, pkce()[1]).headers["location"] == "/oauth/consent?problem=busy"
+    monkeypatch.setattr(oauth, "MAX_OPEN_REQUESTS", 3)
+    at(monkeypatch, "198.51.100.9")  # a learner elsewhere still gets through: the oldest request expires
+    mine = request_id(authorize(app_side, client_id, pkce()[1]))
+    assert owner_api.post("/oauth/request", {"request": held[0]}).status_code == 410
+    assert owner_api.post("/oauth/request", {"request": held[1]}).status_code == 200
+    assert owner_api.post("/oauth/request", {"request": mine}).status_code == 200
+
+
+def test_only_registrations_that_were_made_count(
+    app_side: TestClient, remote: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R1: refused registrations fill nothing; each caller has a day's share; the server-wide day is a last resort."""
+    monkeypatch.setitem(oauth_api._LIMITS, "register", (100, 3600))
+    monkeypatch.setitem(oauth_api._LIMITS, "register_made", (1, 86_400))
+    monkeypatch.setitem(oauth_api._LIMITS, "register_all", (2, 86_400))
+    oauth_api.reset_limits()
+    at(monkeypatch, "203.0.113.5")
+    for _ in range(5):
+        assert app_side.post("/oauth/register", json={"redirect_uris": ["ftp://x"]}).status_code == 400
+    assert register(app_side).status_code == 201
+    r = register(app_side)
+    assert r.status_code == 429 and "from this address" in r.json()["error_description"]
+    at(monkeypatch, "198.51.100.9")
+    assert register(app_side).status_code == 201
+    at(monkeypatch, "192.0.2.77")
+    r = register(app_side)
+    assert r.status_code == 429 and "no more registrations today" in r.json()["error_description"]
+
+
+def test_a_metadata_server_that_trickles_its_headers_is_cut_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """R2: the deadline covers the status line and headers too (a watchdog closes the client)."""
+    import socket
+    import threading
+    import time
+
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    port = listener.getsockname()[1]
+    stop = threading.Event()
+
+    def trickle() -> None:
+        conn, _ = listener.accept()
+        conn.recv(4096)
+        try:
+            conn.sendall(b"HTTP/1.1 200 OK\r\n")
+            while not stop.is_set():
+                conn.sendall(b"X")  # a header that never ends, a byte at a time
+                time.sleep(0.2)
+        except OSError:
+            pass
+        finally:
+            conn.close()
+
+    threading.Thread(target=trickle, daemon=True).start()
+    monkeypatch.setattr(oauth, "TRANSPORT", None)
+    monkeypatch.setattr(oauth, "METADATA_SECONDS", 1.0)
+    monkeypatch.setattr(oauth, "METADATA_READ_SECONDS", 1.0)
+    began = time.monotonic()
+    try:
+        with pytest.raises(oauth.PageError):
+            oauth._read_metadata(f"http://127.0.0.1:{port}/meta")
+        assert 0.9 < time.monotonic() - began < 3.0  # cut off by the deadline, not before
+    finally:
+        stop.set()
+        listener.close()
+
+
+def test_metadata_reads_are_shared_out_and_a_stored_document_still_serves(
+    owner_api: Api, app_side: TestClient, remote: Any, documents: Documents, frozen: FrozenClock
+) -> None:
+    """R2: two reads per caller; when reading again fails or is busy, a document stored this week serves."""
+    oauth.reset_memory()
+    oauth._take_place("198.51.100.1")
+    oauth._take_place("198.51.100.1")
+    with pytest.raises(oauth.PageError):
+        oauth._take_place("198.51.100.1")
+    oauth._take_place("198.51.100.2")
+    for who in ("198.51.100.1", "198.51.100.1", "198.51.100.2"):
+        oauth._give_place(who)
+    assert oauth._reading == {}
+
+    documents.docs[META_URL] = {"client_id": META_URL, "client_name": "Claude", "redirect_uris": [CLAUDE_CALLBACK]}
+    request_id(authorize(app_side, META_URL, pkce()[1]))
+    frozen.advance(hours=25)
+    del documents.docs[META_URL]  # its server answers 404 now
+    request_id(authorize(app_side, META_URL, pkce()[1]))  # the stored document serves
+    assert len(documents.fetched) == 2
+    frozen.advance(days=7)
+    r = authorize(app_side, META_URL, pkce()[1])
+    assert r.headers["location"] == "/oauth/consent?problem=metadata_unavailable"
+
+
+def test_a_sign_in_body_of_unknown_length_over_the_limit_is_a_413(app_side: TestClient, remote: Any) -> None:
+    """R3: sign-in paths take any framing without a session, up to the anonymous size: a longer chunked body is
+    a 413 with the limit in KB, never 500."""
+    from recallspring_api import body_limit
+
+    def chunks() -> Iterator[bytes]:
+        for _ in range(10):
+            yield b"a" * 16_384
+
+    for path in ("/oauth/register", "/oauth/token", "/oauth/revoke"):
+        r = app_side.post(path, content=chunks(), headers={"Content-Type": "application/x-www-form-urlencoded"})
+        assert r.status_code == 413, (path, r.status_code, r.text)
+        assert r.json()["code"] == "body_too_large" and "64 KB" in r.json()["message"]
+    assert (body_limit.size(65_536), body_limit.size(1024**2), body_limit.size(5 * 1024**2)) == (
+        "64 KB",
+        "1 MB",
+        "5 MB",
+    )
+
+
+def test_text_that_cannot_be_stored_is_refused_or_replaced(app_side: TestClient, remote: Any) -> None:
+    """R4: a lone surrogate from JSON: replaced in a name, refused in a return address; never 500 or 503."""
+    head = {"Content-Type": "application/json"}
+    body = b'{"redirect_uris": ["http://127.0.0.1/cb"], "client_name": "a\\ud800b"}'
+    r = app_side.post("/oauth/register", content=body, headers=head)
+    assert r.status_code == 201 and r.json()["client_name"] == "a?b"
+    r = app_side.post("/oauth/register", content=b'{"redirect_uris": ["http://127.0.0.1/cb\\ud800"]}', headers=head)
+    assert r.status_code == 400 and r.json()["error"] == "invalid_redirect_uri"
+    assert oauth.bad_text("ok\ud800") and oauth.bad_text("a\x00") and not oauth.bad_text("Študij ✓")
+
+
+def test_a_refresh_token_used_again_within_seconds(
+    owner_api: Api, app_side: TestClient, remote: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R5: from the same address it is an app retrying (refused, recorded in History); from another address it may
+    be a copy, and the sign-in ends."""
+    at(monkeypatch, "203.0.113.5")
+    s = sign_in(owner_api, app_side)
+    fresh = refresh(app_side, s["client_id"], s["refresh_token"]).json()
+    assert refresh(app_side, s["client_id"], s["refresh_token"]).status_code == 400
+    assert hello(app_side, fresh["access_token"]).status_code == 200
+    assert "used again within seconds from the same address" in json.dumps(owner_api.get("/history").json())
+
+    at(monkeypatch, "203.0.113.5")
+    t = sign_in(owner_api, app_side)
+    newer = refresh(app_side, t["client_id"], t["refresh_token"]).json()
+    at(monkeypatch, "198.51.100.66")  # the copy, seconds later from elsewhere
+    assert refresh(app_side, t["client_id"], t["refresh_token"]).status_code == 400
+    assert hello(app_side, newer["access_token"]).status_code == 401
+    assert "came from two addresses within seconds" in json.dumps(owner_api.get("/history").json())
+
+
+def test_claude_code_on_two_computers_keeps_both_sign_ins(
+    owner_api: Api, app_side: TestClient, remote: Any, documents: Documents
+) -> None:
+    """R6: one published client_id on every computer: a new sign-in does not end the other computer's."""
+    documents.docs[oauth.CLAUDE_CODE_CLIENT] = {
+        "client_id": oauth.CLAUDE_CODE_CLIENT,
+        "client_name": "Claude Code",
+        "redirect_uris": ["http://localhost/callback"],
+    }
+
+    def on_computer(port: int) -> dict[str, Any]:
+        verifier, challenge = pkce()
+        redirect = f"http://localhost:{port}/callback"
+        back = allow(owner_api, request_id(authorize(app_side, oauth.CLAUDE_CODE_CLIENT, challenge, redirect)))
+        r = exchange(app_side, oauth.CLAUDE_CODE_CLIENT, back["code"], verifier, redirect)
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    laptop, desktop = on_computer(4711), on_computer(4712)
+    assert hello(app_side, laptop["access_token"]).status_code == 200
+    assert hello(app_side, desktop["access_token"]).status_code == 200
+    rows = owner_api.get("/settings/connector").json()["sign_ins"]
+    assert [(r["assistant"], r["verified"]) for r in rows] == [("claude", True), ("claude", True)]
+
+
+def test_settings_and_history_say_when_an_app_only_named_itself(
+    owner_api: Api, app_side: TestClient, remote: Any
+) -> None:
+    """R7: an app on this computer that calls itself Claude is not shown as Claude."""
+    sign_in(owner_api, app_side, "http://127.0.0.1:5000/cb", "Claude")
+    sign_in(owner_api, app_side)  # Claude at its documented callback
+    rows = owner_api.get("/settings/connector").json()["sign_ins"]
+    assert [(r["name"], r["return_host"], r["verified"]) for r in rows] == [
+        ("Claude", "", False),
+        ("Claude", "claude.ai", True),
+    ]
+    history = json.dumps(owner_api.get("/history").json())
+    assert "An app calling itself Claude on your computer" in history and "Claude from claude.ai" in history

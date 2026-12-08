@@ -37,12 +37,16 @@ NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
 
 # Per address (ADR-016 §9): reading an app's metadata and registering cost the server something, so a caller
 # cannot make it do either without end. In-process like the sign-in limiter (one API process per server). An IPv6
-# caller counts by its /64 (one connection's addresses), and registrations have a server-wide ceiling a day too.
+# caller counts by its /64 (one connection's addresses). Each caller has its own share of what is stored (open
+# requests, registrations made); the server-wide day's registrations count only ones that were made and are a last
+# resort far above any one caller's share (2026-12-08).
 _LIMITS: dict[str, tuple[int, int]] = {
-    "authorize": (60, 60),
+    "authorize": (60, 60),  # requests, answered or not
+    "authorize_open": (20, 600),  # sign-in requests started (each waits up to 10 minutes for the learner)
     "token": (120, 60),
-    "register": (20, 3600),
-    "register_all": (500, 86_400),
+    "register": (20, 3600),  # attempts
+    "register_made": (20, 86_400),  # registrations made, per caller
+    "register_all": (5000, 86_400),  # registrations made, server-wide
 }
 SWEEP_KEYS = 10_000  # past this many remembered callers, keys without recent requests are forgotten
 _limiters: dict[str, LoginRateLimiter] = {}
@@ -68,16 +72,28 @@ def caller(request: Request) -> str:
     return str(address)
 
 
-def _over(request: Request, name: str, key: str | None = None) -> bool:
+def _limiter(name: str) -> LoginRateLimiter:
     limiter = _limiters.get(name)
     if limiter is None:
         limiter = _limiters[name] = LoginRateLimiter(*_LIMITS[name])
     if len(limiter) > SWEEP_KEYS:
         limiter.sweep()
-    key = key or caller(request)
-    if limiter.blocked(key):
+    return limiter
+
+
+def _blocked(request: Request, name: str, key: str | None = None) -> bool:
+    return _limiter(name).blocked(key or caller(request))
+
+
+def _count(request: Request, name: str, key: str | None = None) -> None:
+    _limiter(name).record_failure(key or caller(request))  # counts what happened, not only failures
+
+
+def _over(request: Request, name: str, key: str | None = None) -> bool:
+    """Blocked, or else counted: every request counts."""
+    if _blocked(request, name, key):
         return True
-    limiter.record_failure(key)  # every request counts, not only failures
+    _count(request, name, key)
     return False
 
 
@@ -132,13 +148,13 @@ def _page(**params: str) -> RedirectResponse:
 def authorize(request: Request, db: Session = Depends(get_db)) -> Response:
     if not oauth.enabled():
         return _not_offered()
-    if _over(request, "authorize"):
+    if _over(request, "authorize") or _blocked(request, "authorize_open"):
         return _page(problem="busy")
     items = request.query_params.multi_items()
     params = dict(items)
     repeated = frozenset(k for k in params if sum(1 for name, _ in items if name == k) > 1)
     try:
-        started = oauth.start(db, params, repeated=repeated)
+        started = oauth.start(db, params, repeated=repeated, caller=caller(request))
     except oauth.PageError as exc:
         db.commit()  # a metadata document read is kept even when the request is refused
         return _page(problem=exc.reason.split(":", 1)[0])
@@ -146,6 +162,7 @@ def authorize(request: Request, db: Session = Depends(get_db)) -> Response:
     if started.redirect is not None:
         return RedirectResponse(started.redirect, status_code=302, headers=NO_STORE)
     assert started.request_id is not None
+    _count(request, "authorize_open")
     return _page(request=started.request_id)
 
 
@@ -159,7 +176,7 @@ async def token(request: Request, db: Session = Depends(get_db)) -> Response:
     if isinstance(form, Response):
         return form
     try:
-        body = oauth.exchange(db, form)
+        body = oauth.exchange(db, form, caller(request))
     except oauth.OAuthError as exc:
         db.commit()  # a reused code or refresh token ends its sign-in even though this request fails
         return _oauth_error(exc.status, exc.error, exc.description)
@@ -197,9 +214,9 @@ async def revoke(request: Request, db: Session = Depends(get_db)) -> Response:
 async def register(request: Request, db: Session = Depends(get_db)) -> Response:
     if not oauth.enabled():
         return _not_offered()
-    if _over(request, "register"):
+    if _over(request, "register") or _blocked(request, "register_made"):
         return _too_many("Too many registrations from this address; try again later.", 3600)
-    if _over(request, "register_all", "all"):
+    if _blocked(request, "register_all", "all"):
         return _too_many("This server takes no more registrations today; try again tomorrow.", 3600)
     try:
         body: Any = json.loads(await request.body())
@@ -210,6 +227,8 @@ async def register(request: Request, db: Session = Depends(get_db)) -> Response:
     except oauth.OAuthError as exc:
         return _oauth_error(exc.status, exc.error, exc.description)
     db.commit()
+    _count(request, "register_made")  # only registrations that were made fill the shares
+    _count(request, "register_all", "all")
     return JSONResponse(answer, status_code=201, headers=NO_STORE)
 
 

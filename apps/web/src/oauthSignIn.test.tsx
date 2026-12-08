@@ -168,6 +168,7 @@ describe("Settings › Assistants", () => {
       assistant: "claude",
       name: "Claude",
       return_host: "claude.ai",
+      verified: true,
       created_at: "2026-12-07T20:41:00Z",
       last_used_at: "2026-12-07T20:45:00Z",
     };
@@ -179,5 +180,22 @@ describe("Settings › Assistants", () => {
     const dialog = screen.getByRole("dialog");
     fireEvent.click(Array.from(dialog.querySelectorAll("button")).find((b) => b.textContent === "Disconnect")!);
     await waitFor(() => expect(calls.some((c) => c.path === "/settings/connector/sign-ins/g1/end" && c.method === "POST")).toBe(true));
+  });
+
+  it("says an app RecallSpring cannot verify only calls itself by its name", () => {
+    serve({});
+    const base = { created_at: "2026-12-08T09:00:00Z", last_used_at: null, return_host: "", assistant: "claude" as const };
+    wrap(
+      <SignIns
+        items={[
+          { ...base, id: "g1", name: "Claude", verified: false },
+          { ...base, id: "g2", name: "Claude Code", verified: true },
+        ]}
+        label="Claude sign-ins"
+      />,
+    );
+    expect(screen.getByText("An app calling itself Claude · this computer")).toBeTruthy();
+    expect(screen.getByText("Claude Code · this computer")).toBeTruthy();
+    expect(screen.getAllByText(/cannot check which app this is/)).toHaveLength(1);
   });
 });

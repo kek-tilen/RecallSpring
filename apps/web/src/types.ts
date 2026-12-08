@@ -1414,6 +1414,8 @@ export interface ConnectorSignIn {
   name: string;
   /** Where it returns to ("claude.ai"); "" for an app on the learner's computer. */
   return_host: string;
+  /** RecallSpring knows the app; otherwise it only named itself, and the row says "calls itself". */
+  verified: boolean;
   created_at: string;
   last_used_at: string | null;
 }

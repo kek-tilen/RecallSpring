@@ -78,6 +78,8 @@ def _settings_view(db: Session, user: User) -> dict[str, Any]:
     tokens = db.scalars(
         select(ConnectorToken).where(ConnectorToken.user_id == user.id).order_by(ConnectorToken.created_at)
     )
+    grants = oauth.running_grants(db, user.id)
+    ids = oauth.client_ids(db, grants)
     return ConnectorSettingsOut(
         limit_percent=limit_percent(user),
         daily_default=get_settings().connector_daily_requests_default,
@@ -96,10 +98,11 @@ def _settings_view(db: Session, user: User) -> dict[str, Any]:
                 assistant=g.assistant,
                 name=g.client_name,
                 return_host=g.return_host,
+                verified=oauth.verified(g, ids.get(g.client_row_id)),
                 created_at=g.created_at,
                 last_used_at=g.last_used_at,
             )
-            for g in oauth.running_grants(db, user.id)
+            for g in grants
         ],
     ).model_dump(mode="json")
 

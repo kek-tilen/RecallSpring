@@ -177,7 +177,12 @@ learner's own, confirmed second step (or the account deletion they confirm), and
   no automatic error redirects to unknown apps; metadata reads with a whole-read deadline and no database
   connection held; a 30-second grace for a refresh token used twice; `/oauth/revoke`; a new sign-in of the same app
   replaces the old one; one remote-connector client per sign-in; sign-in only on https; IPv6 limits by /64 and
-  server-wide ceilings. Still open for Cloud: an operator view of apps and limits for the assistants' own ranges.
+  server-wide ceilings. Re-checked 2026-12-08: per-caller shares below far higher server-wide last resorts (the
+  oldest unanswered request expires; only registrations made count), a watchdog over the whole metadata read with
+  the stored document as fallback, the grace only for the same address, Claude Code keeps one sign-in per computer,
+  apps that named themselves are shown so after Allow, and the connector's 401 points at sign-in only when the API
+  offers it. Still open for Cloud: an operator view of apps and limits for the assistants' own ranges; a sign-in
+  request that is stored only once a signed-in learner opens the page.
 
 ### 10. Small things
 

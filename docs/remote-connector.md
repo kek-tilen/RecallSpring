@@ -58,7 +58,8 @@ Claude (claude.ai, Desktop, phone) and Codex sign in to RecallSpring at its addr
 - **Who counts as known (2026-12-07, after the independent review).** Only what the server verified: one of the
   return addresses above, or Claude Code's published metadata address. An app never becomes known by the name it
   gives itself; an app on the learner's computer called "Codex" is shown as "an app on your computer calling itself
-  Codex" (its name still labels its grades). Every page says to allow only a sign-in the learner started: as a
+  Codex" (its name still labels its grades), and so is its row in Settings and its entry in History after Allow
+  ("An app calling itself Claude", 2026-12-08). Every page says to allow only a sign-in the learner started: as a
   warning for apps on the learner's computer and unknown apps, and for Claude and ChatGPT "only if you just added
   RecallSpring in your own Claude".
 - **Errors go back to the app on their own** only at the known return addresses and on the learner's computer;
@@ -66,23 +67,34 @@ Claude (claude.ai, Desktop, phone) and Codex sign in to RecallSpring at its addr
   browser to an address anyone registered.
 - **Client ID metadata documents.** An app whose `client_id` is an https address (Claude's way) is read from that
   address: public internet only (names are resolved; never this server's own network), no redirects, uncompressed,
-  at most 16 KB and 5 seconds for the whole read, no database connection held meanwhile, at most four at once,
-  read again after a day. An address that could not be read is answered from memory for a minute.
+  at most 16 KB and 5 seconds for the whole read (a watchdog cuts off connecting, headers and body alike), no
+  database connection held meanwhile, at most eight at once and two per caller, read again after a day. An address
+  that could not be read is answered from memory for a minute. When reading again fails or every place is taken, a
+  document stored in the last 7 days still serves, so an app that signed in before is not shut out.
 - **One permission:** exactly what a connector token allows (read, plus saving answers, grades, questions and
   notes; never delete or settings). The page says so.
 - **Every new sign-in asks.** Refreshing a running one never does. The same app signing in again for the same
-  learner replaces its earlier sign-in (Codex on two computers registers twice: two sign-ins).
+  learner replaces its earlier sign-in when the app is reached through the internet (Claude, ChatGPT) or registered
+  itself (Codex registers once per computer: two computers, two sign-ins). Claude Code's published metadata address
+  is the same on every computer, so there each computer keeps its own sign-in, and one not used for 30 days ends.
 - **Ends** on Disconnect (Settings › Assistants), a password change or sign-in link (a code allowed in the last
   minute is cancelled too), suspension or deletion of the account, the app signing out, a code used twice, a
-  refresh token used again more than 30 seconds after its first use (it may have been copied; sooner, it is an app
-  that retried, and is only refused), a change of the server's address, or 30 days without use. History records
-  each sign-in and why it ended.
+  refresh token used again more than 30 seconds after its first use, or sooner from another address than the first
+  use (it may have been copied; sooner from the same address it is an app that retried: refused, the sign-in goes
+  on, and History notes it), a change of the server's address, or 30 days without use. History records each
+  sign-in and why it ended.
 - Codes, tokens and request ids are random and stored only as SHA-256 hashes. A sign-in counts like the assistant's
   token: the same daily limit, per-learner limits and grade labels. The remote connector keeps one API client per
-  sign-in, so an assistant's MCP session goes on when its hourly access token changes.
-- **Limits.** `/oauth/authorize` (60 a minute), `/oauth/token` and `/oauth/revoke` (120 a minute) and
-  `/oauth/register` (20 an hour) per caller in the app; an IPv6 caller counts by its /64. Server-wide: at most 500
-  unanswered sign-in requests and 500 registrations a day. Over a limit the answer is `429` with `Retry-After`.
+  sign-in, so an assistant's MCP session goes on when its hourly access token changes; all of them share one
+  connection pool and send their token with each request. Its 401 names the sign-in metadata only while the API
+  offers sign-in for that same address (asked once a minute), so a connector the API has no address for (Docker
+  without `RS_REMOTE_URL`) never sends an assistant in a circle.
+- **Limits.** Per caller in the app (an IPv6 caller counts by its /64): `/oauth/authorize` 60 a minute and 20
+  sign-in requests started in 10 minutes; `/oauth/token` and `/oauth/revoke` 120 a minute; `/oauth/register` 20
+  attempts an hour and 20 registrations made a day. Server-wide, as a last resort far above any caller's share:
+  past 5000 unanswered sign-in requests the oldest expire (the newest always gets through), and 5000 registrations
+  made a day (refused ones never count). Over a limit the answer is `429` with `Retry-After` (the page says "busy"
+  for `/oauth/authorize`). A body over 64 KB on these paths is `413`, whatever its framing.
   The limits see the caller's address only when the proxy is in `RS_TRUSTED_PROXIES`.
 - **Housekeeping.** An app that never started a sign-in is forgotten after a day; one that did keeps its
   registration a year after its last use (the app keeps its `client_id` and cannot learn it was forgotten).

@@ -1016,6 +1016,9 @@ class ConnectorSignInOut(BaseModel):
     assistant: str  # claude | codex | antigravity | chatgpt | other
     name: str
     return_host: str  # "claude.ai"; "" for an app on the learner's computer
+    # RecallSpring knows the app (Claude's or ChatGPT's documented callback, Claude Code's published address); an
+    # app that is not verified only named itself, and Settings says "calls itself" (2026-12-08)
+    verified: bool
     created_at: datetime
     last_used_at: datetime | None
 

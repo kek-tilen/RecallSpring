@@ -4,6 +4,7 @@ few at a time (2026-12-06): an anonymous request can no longer fill the temp spa
 from __future__ import annotations
 
 import asyncio
+import json
 import threading
 from pathlib import Path
 from typing import Any
@@ -85,13 +86,16 @@ def test_a_body_longer_than_it_said_is_cut_off(monkeypatch: pytest.MonkeyPatch) 
     async def receive() -> Any:
         return chunks.pop(0)
 
-    async def send(_m: Any) -> None:
-        return None
+    sent: list[Any] = []
+
+    async def send(m: Any) -> None:
+        sent.append(m)
 
     scope = {"type": "http", "method": "POST", "path": "/api/v1/notes", "headers": []}  # no Content-Length
-    with pytest.raises(body_limit.BodyTooLarge):
-        asyncio.run(BodyLimit(app)(scope, receive, send))
+    asyncio.run(BodyLimit(app)(scope, receive, send))
     assert read == [600]  # the second chunk went over: stopped there
+    assert sent[0]["status"] == 413  # answered, not an unhandled error (2026-12-08)
+    assert json.loads(sent[1]["body"])["code"] == "body_too_large"
 
 
 def test_only_a_few_passwords_are_hashed_at_once(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:

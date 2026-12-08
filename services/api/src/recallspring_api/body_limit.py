@@ -8,7 +8,8 @@ before the route runs:
   limit, imports and ZIPs up to the import limit, everything else up to ``RS_MAX_JSON_BODY_BYTES``;
 - a body larger than a few KB (or of unknown length) needs a valid session, connector token or transcriber token
   first (``401 not_authenticated``); sign-in and first-run bodies are small;
-- bytes are counted as they arrive, so a body longer than it said is cut off with the same 413;
+- bytes are counted as they arrive, so a body longer than it said (or of unknown length) is cut off with the same
+  413, also when the route was already reading it (2026-12-08: no 500 and no traceback);
 - an assistant's own sign-in requests (``/oauth/token``, ``/oauth/revoke``, ``/oauth/register``) come without a
   session by nature: they may have any framing, and are bounded at the anonymous size instead (2026-12-07).
 
@@ -57,7 +58,19 @@ class BodyTooLarge(HTTPException):
     code = "body_too_large"
 
     def __init__(self, limit: int) -> None:
-        super().__init__(413, f"The request is larger than {limit // 1024**2 or 1} MB.")
+        super().__init__(413, f"The request is larger than {size(limit)}.")
+
+
+def size(limit: int) -> str:
+    """``64 KB``, ``1 MB``: whole units, as the limit is shown to whoever sent too much."""
+    return f"{limit // 1024**2} MB" if limit >= 1024**2 else f"{max(1, limit // 1024)} KB"
+
+
+def _too_large(exc: BaseException) -> bool:
+    """BodyTooLarge, or a group of errors from a task (anyio) that holds one."""
+    if isinstance(exc, BodyTooLarge):
+        return True
+    return isinstance(exc, BaseExceptionGroup) and any(_too_large(e) for e in exc.exceptions)
 
 
 def body_limit(path: str, settings: Settings) -> int:
@@ -147,6 +160,7 @@ class BodyLimit:
             await _refuse(scope, receive, send, 401, "not_authenticated", "Sign in first.")
             return
         received = 0
+        answered = False
 
         async def counted() -> Message:
             nonlocal received
@@ -157,4 +171,15 @@ class BodyLimit:
                     raise BodyTooLarge(limit)
             return message
 
-        await self.app(scope, counted, send)
+        async def watched(message: Message) -> None:
+            nonlocal answered
+            if message["type"] == "http.response.start":
+                answered = True
+            await send(message)
+
+        try:
+            await self.app(scope, counted, watched)
+        except BaseException as exc:
+            if answered or not _too_large(exc):
+                raise
+            await _refuse(scope, receive, send, 413, "body_too_large", str(BodyTooLarge(limit).detail))

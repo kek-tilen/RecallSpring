@@ -52,16 +52,37 @@ class ConnectorError(ToolError):
     """An anticipated failure; the message is shown to Claude and never contains tokens or learner text."""
 
 
+def http_client(api_url: str, transport: httpx.AsyncBaseTransport | None = None) -> httpx.AsyncClient:
+    """The HTTP client for the connector API, without a token: each request sends its own. The remote connector
+    shares one between every connector token and sign-in (one connection pool and TLS context, 2026-12-08)."""
+    return httpx.AsyncClient(
+        base_url=f"{api_url.rstrip('/')}/api/v1/connector",
+        headers={"User-Agent": "recallspring-mcp"},
+        timeout=httpx.Timeout(30.0, connect=5.0),
+        transport=transport,
+    )
+
+
 class RecallSpringClient:
-    def __init__(self, api_url: str, token: str, transport: httpx.AsyncBaseTransport | None = None) -> None:
+    """One connector token's (or sign-in's) calls. ``shared``: an HTTP client from ``http_client`` that this one
+    uses but does not close; otherwise it has its own."""
+
+    def __init__(
+        self,
+        api_url: str,
+        token: str,
+        transport: httpx.AsyncBaseTransport | None = None,
+        *,
+        shared: httpx.AsyncClient | None = None,
+    ) -> None:
         self.api_url = api_url.rstrip("/")
         self._slots: dict[asyncio.AbstractEventLoop, asyncio.Semaphore] = {}  # this token's own (_api_slot)
-        self._http = httpx.AsyncClient(
-            base_url=f"{self.api_url}/api/v1/connector",
-            headers={"Authorization": f"Bearer {token}", "User-Agent": "recallspring-mcp"},
-            timeout=httpx.Timeout(30.0, connect=5.0),
-            transport=transport,
-        )
+        self._token = token
+        self._owns_http = shared is None
+        self._http = shared if shared is not None else http_client(self.api_url, transport)
+
+    def _auth(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self._token}"} if self._token else {}
 
     @classmethod
     def from_environment(cls) -> RecallSpringClient:
@@ -86,7 +107,7 @@ class RecallSpringClient:
         """Raw response body and its content type (images)."""
         try:
             async with _api_slot(self._slots):
-                response = await self._http.request("GET", path)
+                response = await self._http.request("GET", path, headers=self._auth())
         except httpx.TransportError as exc:
             raise ConnectorError(
                 f"RecallSpring is not reachable at {self.api_url}. Start the RecallSpring API and try again."
@@ -106,6 +127,7 @@ class RecallSpringClient:
         return await self._send("POST", path, data=fields, files={"file": file}, headers=headers)
 
     async def _send(self, method: str, path: str, **kwargs: Any) -> Any:
+        kwargs["headers"] = {**kwargs.get("headers", {}), **self._auth()}
         try:
             async with _api_slot(self._slots):
                 response = await self._http.request(method, path, **kwargs)
@@ -123,7 +145,7 @@ class RecallSpringClient:
         the body: ``client``, and for an assistant that signed in (OAuth) ``expires_in`` (seconds until its access
         token ends) and ``sign_in`` (its sign-in's id). Nothing is kept on the client, so one client can check
         many tokens at once."""
-        headers = {"Authorization": f"Bearer {token}"} if token is not None else None
+        headers = {"Authorization": f"Bearer {token}"} if token is not None else self._auth()
         try:
             async with _api_slot(self._slots):
                 response = await self._http.get("/hello", headers=headers)
@@ -139,10 +161,26 @@ class RecallSpringClient:
 
     def set_token(self, token: str) -> None:
         """A signed-in assistant's next access token (hourly): the same sign-in keeps its client and MCP session."""
-        self._http.headers["Authorization"] = f"Bearer {token}"
+        self._token = token
+
+    async def sign_in_offered(self, resource: str) -> bool | None:
+        """Whether the API offers assistants' sign-in for ``resource`` (``<public>/mcp``): its protected-resource
+        metadata names exactly that. None when the API cannot be reached."""
+        try:
+            response = await self._http.get(f"{self.api_url}/.well-known/oauth-protected-resource/mcp")
+        except httpx.TransportError:
+            return None
+        if response.status_code != 200:
+            return False
+        try:
+            body = response.json()
+        except ValueError:
+            return False
+        return isinstance(body, dict) and body.get("resource") == resource
 
     async def aclose(self) -> None:
-        await self._http.aclose()
+        if self._owns_http:
+            await self._http.aclose()
 
 
 def _error_message(response: httpx.Response) -> str:

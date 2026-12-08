@@ -435,6 +435,7 @@ _EVENT_TEXT = {
     "connector.disconnected": "Assistant disconnected",
     "connector.signed_in": "Assistant signed in",
     "connector.sign_in_ended": "Assistant's sign-in ended",
+    "connector.sign_in_token_reused": "Assistant's sign-in token used twice",
     "concepts.marked_known": "You marked concepts as known",
     "study.settings_changed": "Study settings changed",
     "study.availability_changed": "Study time changed",
@@ -486,6 +487,7 @@ SIGN_IN_ENDED = {
     "password_changed": "your password changed",
     "account_closed": "the account was suspended or deleted",
     "refresh_reused": "a used sign-in token came back (it may have been copied)",
+    "refresh_reused_elsewhere": "its sign-in token came from two addresses within seconds (it may have been copied)",
     "code_reused": "a used sign-in code came back (it may have been copied)",
     "unused": "not used for 30 days",
     "replaced": "it signed in again",
@@ -546,7 +548,12 @@ def _detail(event_type: str, payload: dict[str, Any]) -> str | None:
         return f"{assistants.DEFAULT_LABEL.get(client, client)}, {n} token{'' if n == 1 else 's'}"
     if event_type == "connector.signed_in":
         host = payload.get("return_host")
-        return f"{payload.get('name')}" + (f" from {host}" if host else " on your computer")
+        # An app RecallSpring does not know only named itself (2026-12-08); older entries have no "verified".
+        name = payload.get("name")
+        who = f"An app calling itself {name}" if payload.get("verified") is False else f"{name}"
+        return who + (f" from {host}" if host else " on your computer")
+    if event_type == "connector.sign_in_token_reused":
+        return f"{payload.get('name')}: used again within seconds from the same address (an app retrying); refused"
     if event_type == "connector.sign_in_ended":
         why = SIGN_IN_ENDED.get(str(payload.get("reason")), str(payload.get("reason")))
         return f"{payload.get('name')}: {why}"

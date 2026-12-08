@@ -2356,7 +2356,7 @@ def serve_http(host: str, port: int) -> None:
     token file."""
     import uvicorn
 
-    from .client import DEFAULT_API_URL
+    from .client import DEFAULT_API_URL, http_client
     from .remote import build_app, security_for
 
     global _remote
@@ -2366,11 +2366,13 @@ def serve_http(host: str, port: int) -> None:
     os.environ.setdefault("RS_WEB_URL", public)  # links in tool results open the web app at that address
     api_url = os.environ.get("RS_API_URL", DEFAULT_API_URL)
     _remote = True
+    shared = http_client(api_url)  # one connection pool for every connector token and sign-in (2026-12-08)
     app = build_app(
         mcp,
-        lambda token: RecallSpringClient(api_url, token),
+        lambda token: RecallSpringClient(api_url, token, shared=shared),
         security_for(public, port),
         resource_metadata=f"{public}/.well-known/oauth-protected-resource/mcp" if _sign_in_offered(public) else None,
+        resource=f"{public}/mcp",  # named only while the API offers sign-in for this address
     )
     uvicorn.run(app, host=host, port=port, log_level="warning", proxy_headers=True, server_header=False)
 

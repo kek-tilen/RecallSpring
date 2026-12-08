@@ -237,3 +237,74 @@ def test_tokens_do_not_pile_up(fake: FakeApi) -> None:
             assert c.post("/mcp", json=INIT, headers=bearer(f"rso_random-{n}")).status_code == 401
         assert len(built) == 2  # the shared checker and the sign-in's client
         assert len(gate.clients) == 1
+
+
+# ---------------------------------------------------------------- after the re-check (2026-12-08)
+
+
+def test_the_checker_holds_no_token_and_clients_share_one_connection_pool(fake: FakeApi) -> None:
+    """R8: the checker is made without a token (a real one never stays in it), and every connector token's client
+    sends its own token over one shared HTTP client, which closing one of them leaves open."""
+    from recallspring_mcp.client import http_client
+
+    shared = http_client("http://127.0.0.1:4318", httpx.MockTransport(fake.handler))
+    made: list[RecallSpringClient] = []
+
+    def client_for(token: str) -> RecallSpringClient:
+        made.append(RecallSpringClient("http://127.0.0.1:4318", token, shared=shared))
+        return made[-1]
+
+    security = TransportSecuritySettings(allowed_hosts=["testserver"], allowed_origins=["https://study.example.org"])
+    gate = build_app(server.mcp, client_for, security)
+    with TestClient(gate) as http:
+        one, two = connect(http, GOOD), connect(http, OTHER)
+        assert "Course for rsc_good" in call(http, GOOD, one, "list_courses").text
+        assert "Course for rsc_other" in call(http, OTHER, two, "list_courses").text
+    assert gate.checker is made[0] and gate.checker._token == ""  # noqa: SLF001
+    assert "authorization" not in {k.lower() for k in shared.headers}
+    assert {c._http for c in made} == {shared}  # noqa: SLF001
+    import asyncio
+
+    asyncio.run(made[1].aclose())
+    assert not shared.is_closed
+
+
+def test_sign_in_is_pointed_at_only_when_the_api_offers_it_here() -> None:
+    """R9: a connector whose public address the API does not offer sign-in for (Docker without RS_REMOTE_URL)
+    answers 401 without resource_metadata, instead of sending an assistant in a circle."""
+    offered = {"resource": None}
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.path)
+        if offered["resource"] is None:
+            return httpx.Response(404, json={"code": "not_found"})
+        return httpx.Response(200, json={"resource": offered["resource"]})
+
+    now = [0.0]
+
+    def client_for(token: str) -> RecallSpringClient:
+        return RecallSpringClient("http://127.0.0.1:4318", token, transport=httpx.MockTransport(handler))
+
+    security = TransportSecuritySettings(allowed_hosts=["testserver"], allowed_origins=["http://127.0.0.1:4319"])
+    gate = build_app(
+        server.mcp,
+        client_for,
+        security,
+        resource_metadata=METADATA,
+        resource="http://127.0.0.1:4319/mcp",
+        clock=lambda: now[0],
+    )
+    with TestClient(gate) as http:
+        r = http.post("/mcp", json=INIT, headers=ACCEPT)
+        assert r.status_code == 401 and "resource_metadata" not in r.headers["www-authenticate"]
+        assert asked == ["/.well-known/oauth-protected-resource/mcp"]
+        http.post("/mcp", json=INIT, headers=ACCEPT)
+        assert len(asked) == 1  # the answer is kept for a minute
+        offered["resource"] = "https://elsewhere.example.org/mcp"  # offered, but for another address
+        now[0] += 61
+        assert "resource_metadata" not in http.post("/mcp", json=INIT, headers=ACCEPT).headers["www-authenticate"]
+        offered["resource"] = "http://127.0.0.1:4319/mcp"
+        now[0] += 61
+        r = http.post("/mcp", json=INIT, headers=ACCEPT)
+        assert f'resource_metadata="{METADATA}"' in r.headers["www-authenticate"]

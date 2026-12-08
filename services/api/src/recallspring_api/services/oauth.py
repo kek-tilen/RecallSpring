@@ -16,7 +16,7 @@ that RecallSpring does not know it. Every new sign-in shows the page; refreshing
 
 Codes, refresh and access tokens and request ids are random and stored only as SHA-256 hashes. A code works once
 within a minute; using it again ends the sign-in it made. A refresh token used twice ends its sign-in too, unless the
-second use comes within a few seconds of the first (an app that retried or refreshed from two places at once).
+second use comes within a few seconds of the first from the same address (an app that retried; History shows it).
 
 After the independent review of 2026-12-07: "known" means an exact documented return address (Claude's and
 ChatGPT's callbacks) or Claude Code's published metadata address, never an app's own name; every app on the
@@ -68,12 +68,15 @@ UNSTARTED_HOURS = 24  # an app that never started a sign-in is removed after thi
 KEEP_CLIENT_DAYS = 365  # an app that started one is kept this long after its last use (it holds its client_id)
 REFRESH_GRACE_SECONDS = 30  # a refresh token used again this soon: refused, but the sign-in is not ended
 MAX_METADATA_BYTES = 16_384
-METADATA_SECONDS = 5.0  # the whole read of a metadata document, connecting included
-METADATA_READ_SECONDS = 2.0  # each step of it (so the deadline is passed by at most this much)
-METADATA_AT_ONCE = 4  # metadata documents read at the same time, server-wide
+METADATA_SECONDS = 5.0  # the whole read of a metadata document: connecting, headers and body (a watchdog)
+METADATA_READ_SECONDS = 2.0  # each step of it (the watchdog's cut takes effect within this much)
+METADATA_AT_ONCE = 8  # metadata documents read at the same time, server-wide
+METADATA_PER_CALLER = 2  # of which one caller (address or IPv6 /64) may hold this many
+METADATA_STALE_DAYS = 7  # a stored document this old still serves when reading it again fails or is busy
 FAILED_SECONDS = 60.0  # a metadata address that could not be read is not read again for this long
 FAILED_MAX = 1000
-MAX_OPEN_REQUESTS = 500  # unanswered sign-in requests at once, server-wide
+MAX_OPEN_REQUESTS = 5000  # unanswered sign-in requests, server-wide: past this the oldest expire (last resort)
+REFRESHED_MAX = 10_000  # refresh tokens whose first use's caller is remembered (for the grace period)
 MAX_REDIRECT_URIS = 10
 MAX_URI_CHARS = 2048
 
@@ -98,18 +101,29 @@ _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 TRANSPORT: httpx.BaseTransport | None = None
 
 _fetching = threading.BoundedSemaphore(METADATA_AT_ONCE)
+_reading: dict[str, int] = {}  # caller -> metadata reads it holds now
 _failed: dict[str, tuple[float, str]] = {}  # metadata address -> (until, reason)
-_failed_lock = threading.Lock()
+_refreshed: dict[str, tuple[float, str]] = {}  # refresh token hash -> (first used, by which caller)
+_memory_lock = threading.Lock()
 
 
 def reset_memory() -> None:
-    """Tests: forget metadata addresses that could not be read."""
-    with _failed_lock:
+    """Tests: forget metadata addresses that could not be read, reads in progress and refresh callers."""
+    with _memory_lock:
         _failed.clear()
+        _reading.clear()
+        _refreshed.clear()
 
 
-def has_control(value: str) -> bool:
-    return bool(_CONTROL.search(value))
+def bad_text(value: str) -> bool:
+    """Control characters, or text that cannot be stored (a lone surrogate such as ``"\\ud800"`` from JSON)."""
+    if _CONTROL.search(value):
+        return True
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return True
+    return False
 
 
 class OAuthError(Exception):
@@ -214,7 +228,7 @@ def redirect_refusal(uri: Any) -> str | None:
     fragment, no user name, no control characters or backslashes, no other scheme."""
     if not isinstance(uri, str) or not uri or len(uri) > MAX_URI_CHARS:
         return "a return address must be text of at most 2048 characters"
-    if has_control(uri) or "\\" in uri or " " in uri:
+    if bad_text(uri) or "\\" in uri or " " in uri:
         return "a return address must not contain spaces, backslashes or control characters"
     try:
         parts = urlsplit(uri)
@@ -286,10 +300,15 @@ def asking(client: OAuthClient, redirect_uri: str) -> Asking:
 # ---------------------------------------------------------------- clients
 
 
+def _one_line(value: str) -> str:
+    storable = value.encode("utf-8", "replace").decode("utf-8")  # a lone surrogate becomes "?"
+    return " ".join(_CONTROL.sub(" ", storable).split())
+
+
 def _clean_name(value: Any, fallback: str) -> str:
-    """An app's name as shown: one line, no control characters, at most 100 characters."""
-    text = " ".join(_CONTROL.sub(" ", value).split()) if isinstance(value, str) else ""
-    return (text or " ".join(_CONTROL.sub(" ", fallback).split()) or "An app")[:100]
+    """An app's name as shown: one line, no control characters, storable, at most 100 characters."""
+    text = _one_line(value) if isinstance(value, str) else ""
+    return (text or _one_line(fallback) or "An app")[:100]
 
 
 def _text_list(value: Any, default: list[str]) -> list[str] | None:
@@ -367,42 +386,75 @@ def _metadata_address_refusal(url: str) -> str | None:
 
 
 def _read_metadata(url: str) -> bytes:
-    """At most 16 KB, uncompressed, within METADATA_SECONDS for the whole read (each step at most
-    METADATA_READ_SECONDS, so a server that sends a byte now and then is cut off by the deadline)."""
-    deadline = time.monotonic() + METADATA_SECONDS
+    """At most 16 KB, uncompressed, within METADATA_SECONDS for the whole read. A watchdog closes the client when
+    the time is up, whichever step it is in (connecting, the status line and headers, the body), so a server that
+    sends a byte now and then is cut off within METADATA_READ_SECONDS of the deadline (each step's own limit)."""
+    expired = threading.Event()
     headers = {"Accept": "application/json", "Accept-Encoding": "identity"}
-    with (
-        httpx.Client(transport=TRANSPORT, timeout=METADATA_READ_SECONDS, follow_redirects=False) as client,
-        client.stream("GET", url, headers=headers) as response,
-    ):
-        if response.status_code != 200:
-            raise PageError("metadata_unavailable")
-        if response.headers.get("content-encoding", "identity").strip().lower() not in ("", "identity"):
-            raise PageError("metadata_unavailable")  # asked for identity: never inflate a body here
-        content = bytearray()
-        for chunk in response.iter_bytes():  # identity only (checked above): the bytes as sent
-            content += chunk
-            if len(content) > MAX_METADATA_BYTES:
-                raise PageError("metadata_too_large")
-            if time.monotonic() > deadline:
+    client = httpx.Client(transport=TRANSPORT, timeout=METADATA_READ_SECONDS, follow_redirects=False)
+
+    def cut_off() -> None:
+        expired.set()
+        client.close()
+
+    watchdog = threading.Timer(METADATA_SECONDS, cut_off)
+    watchdog.daemon = True
+    watchdog.start()
+    try:
+        with client, client.stream("GET", url, headers=headers) as response:
+            if response.status_code != 200:
                 raise PageError("metadata_unavailable")
-        if time.monotonic() > deadline:
-            raise PageError("metadata_unavailable")
+            if response.headers.get("content-encoding", "identity").strip().lower() not in ("", "identity"):
+                raise PageError("metadata_unavailable")  # asked for identity: never inflate a body here
+            content = bytearray()
+            for chunk in response.iter_bytes():  # identity only (checked above): the bytes as sent
+                content += chunk
+                if len(content) > MAX_METADATA_BYTES:
+                    raise PageError("metadata_too_large")
+                if expired.is_set():
+                    raise PageError("metadata_unavailable")
+    except PageError:
+        raise
+    except Exception as exc:  # the watchdog closed the client under a read: whatever the library raised
+        if expired.is_set():
+            raise PageError("metadata_unavailable") from exc
+        raise
+    finally:
+        watchdog.cancel()
+    if expired.is_set():
+        raise PageError("metadata_unavailable")
     return bytes(content)
 
 
-def _fetch_metadata(url: str) -> dict[str, Any]:
+def _take_place(caller: str) -> None:
+    """One of METADATA_AT_ONCE reads, and at most METADATA_PER_CALLER of them for one caller; never waits."""
+    with _memory_lock:
+        if _reading.get(caller, 0) >= METADATA_PER_CALLER or not _fetching.acquire(blocking=False):
+            raise PageError("busy")
+        _reading[caller] = _reading.get(caller, 0) + 1
+
+
+def _give_place(caller: str) -> None:
+    with _memory_lock:
+        left = _reading.get(caller, 0) - 1
+        if left > 0:
+            _reading[caller] = left
+        else:
+            _reading.pop(caller, None)
+        _fetching.release()
+
+
+def _fetch_metadata(url: str, caller: str = "") -> dict[str, Any]:
     """The app's client ID metadata document: small JSON, https, no redirects, a few seconds at most. A few at once
-    server-wide; an address that could not be read is answered from memory for a minute."""
+    server-wide and two per caller; an address that could not be read is answered from memory for a minute."""
     if why := _metadata_address_refusal(url):
         raise PageError(f"metadata_address:{why}")
     now = time.monotonic()
-    with _failed_lock:
+    with _memory_lock:
         until, reason = _failed.get(url, (0.0, ""))
     if until > now:
         raise PageError(reason)
-    if not _fetching.acquire(blocking=False):
-        raise PageError("busy")
+    _take_place(caller)
     try:
         doc = json.loads(_read_metadata(url))
         if not isinstance(doc, dict) or doc.get("client_id") != url:
@@ -421,23 +473,25 @@ def _fetch_metadata(url: str) -> dict[str, Any]:
         _remember_failure(url, "metadata_unavailable")
         raise PageError("metadata_unavailable") from exc
     finally:
-        _fetching.release()
+        _give_place(caller)
 
 
 def _remember_failure(url: str, reason: str) -> None:
-    with _failed_lock:
+    with _memory_lock:
         _failed.pop(url, None)
         _failed[url] = (time.monotonic() + FAILED_SECONDS, reason)
         while len(_failed) > FAILED_MAX:
             _failed.pop(next(iter(_failed)))
 
 
-def find_client(db: Session, client_id: str) -> OAuthClient | None:
+def find_client(db: Session, client_id: str, caller: str = "") -> OAuthClient | None:
     """A registered app, or a metadata app (read now when new or older than a day). None: unknown.
 
     The document is read with no database connection held (the session is rolled back first; nothing was written),
-    so slow app servers cannot use up the pool; two first requests for one new app both end with the same row."""
-    if not client_id or len(client_id) > 512 or has_control(client_id):
+    so slow app servers cannot use up the pool; two first requests for one new app both end with the same row.
+    When reading it again fails or every place is taken, a document stored in the last week still serves: an app
+    that signed in here before is not shut out by its server's hiccup or by someone keeping the reads busy."""
+    if not client_id or len(client_id) > 512 or bad_text(client_id):
         return None
     row = db.scalar(select(OAuthClient).where(OAuthClient.client_id == client_id))
     if not client_id.startswith("https://"):
@@ -445,8 +499,15 @@ def find_client(db: Session, client_id: str) -> OAuthClient | None:
     now = clock.now()
     if row is not None and row.fetched_at and now - row.fetched_at < timedelta(hours=METADATA_HOURS):
         return row
+    stored_at = row.fetched_at if row is not None else None
     db.rollback()  # gives the connection back while the app's server answers
-    doc = _fetch_metadata(client_id)
+    try:
+        doc = _fetch_metadata(client_id, caller)
+    except PageError as exc:
+        recent = stored_at is not None and now - stored_at < timedelta(days=METADATA_STALE_DAYS)
+        if exc.reason in ("busy", "metadata_unavailable") and recent:
+            return db.scalar(select(OAuthClient).where(OAuthClient.client_id == client_id))
+        raise
     values = {
         "client_name": _clean_name(doc.get("client_name"), urlsplit(client_id).hostname or "An app"),
         "redirect_uris": doc["redirect_uris"],
@@ -480,15 +541,16 @@ class Started:
     redirect: str | None = None
 
 
-def start(db: Session, params: dict[str, str], *, repeated: frozenset[str] = frozenset()) -> Started:
+def start(db: Session, params: dict[str, str], *, repeated: frozenset[str] = frozenset(), caller: str = "") -> Started:
     """``GET /oauth/authorize``. Problems with the app or its return address show RecallSpring's own page
     (``PageError``): the learner is never sent to an address that was not checked. Other problems go back to the
-    app as OAuth errors, but only to a known callback or the learner's computer; any other app gets the page too."""
+    app as OAuth errors, but only to a known callback or the learner's computer; any other app gets the page too.
+    Each caller has its own share of open requests (api/oauth.py); the server-wide number is a last resort."""
     if not enabled():
         raise PageError("not_offered")
     if repeated & {"client_id", "redirect_uri"}:  # which app, or where to: never a guess (OAuth 2.1 §3.1)
         raise PageError("invalid_request")
-    client = find_client(db, params.get("client_id", ""))
+    client = find_client(db, params.get("client_id", ""), caller)
     if client is None:
         raise PageError("unknown_app")
     given = params.get("redirect_uri")
@@ -501,7 +563,7 @@ def start(db: Session, params: dict[str, str], *, repeated: frozenset[str] = fro
         if not redirect_uri or redirect_refusal(redirect_uri):
             raise PageError("redirect_uri")
     state = params.get("state")
-    if state is not None and (len(state) > 1024 or has_control(state)):
+    if state is not None and (len(state) > 1024 or bad_text(state)):
         state = None  # not sent back; the request is refused below
 
     def back(error: str, description: str) -> Started:
@@ -524,13 +586,18 @@ def start(db: Session, params: dict[str, str], *, repeated: frozenset[str] = fro
     target = params.get("resource")
     if target is not None and target.rstrip("/") != resource():
         return back("invalid_target", f"The resource is {resource()}.")
-    open_now = db.scalar(
-        select(func.count())
-        .select_from(OAuthRequest)
-        .where(OAuthRequest.decision.is_(None), OAuthRequest.expires_at > clock.now())
-    )
-    if (open_now or 0) >= MAX_OPEN_REQUESTS:  # a server-wide ceiling, whatever the callers' addresses (2026-12-07)
-        raise PageError("busy")
+    now = clock.now()
+    unanswered = (OAuthRequest.decision.is_(None), OAuthRequest.expires_at > now)
+    open_now = db.scalar(select(func.count()).select_from(OAuthRequest).where(*unanswered)) or 0
+    if open_now >= MAX_OPEN_REQUESTS:
+        # The last resort (2026-12-08): the oldest unanswered requests expire, so the newest (most likely a learner
+        # who is at the page right now) always gets through; nobody can hold the whole server's share.
+        oldest = select(OAuthRequest.id).where(*unanswered).order_by(OAuthRequest.expires_at)
+        db.execute(
+            update(OAuthRequest)
+            .where(OAuthRequest.id.in_(oldest.limit(open_now - MAX_OPEN_REQUESTS + 1).scalar_subquery()))
+            .values(expires_at=now)
+        )
     raw = secrets.token_urlsafe(32)
     db.add(
         OAuthRequest(
@@ -645,15 +712,16 @@ def _issue(db: Session, grant: OAuthGrant) -> dict[str, Any]:
 INVALID_GRANT = "The code or refresh token is invalid, expired or already used. Sign in again."
 
 
-def exchange(db: Session, form: dict[str, str]) -> dict[str, Any]:
-    """``POST /oauth/token``: a code for tokens, or a refresh token for new ones."""
+def exchange(db: Session, form: dict[str, str], caller: str = "") -> dict[str, Any]:
+    """``POST /oauth/token``: a code for tokens, or a refresh token for new ones. ``caller``: the address (or IPv6
+    /64) it came from, compared when a refresh token comes back within the grace period."""
     if not enabled():
         raise OAuthError(400, "invalid_request", "Sign-in is not offered on this server.")
     kind = form.get("grant_type")
     if kind == "authorization_code":
         return _from_code(db, form)
     if kind == "refresh_token":
-        return _from_refresh(db, form)
+        return _from_refresh(db, form, caller)
     raise OAuthError(400, "unsupported_grant_type", "Only authorization_code and refresh_token are offered.")
 
 
@@ -704,27 +772,72 @@ def _from_code(db: Session, form: dict[str, str]) -> dict[str, Any]:
     row.grant_id = grant.id
     client.last_used_at = now
     # The same app signing in again for the same learner (Claude after its connector was added again) replaces the
-    # earlier sign-in rather than leaving it running. Codex on two computers registers twice: two apps, two sign-ins.
-    earlier = select(OAuthGrant.id).where(
-        OAuthGrant.user_id == user.id,
-        OAuthGrant.client_row_id == client.id,
-        OAuthGrant.ended_at.is_(None),
-        OAuthGrant.id != grant.id,
-    )
-    for gid in db.scalars(earlier).all():
-        end_grant(db, gid, "replaced", None)
+    # earlier sign-in rather than leaving it running: an app reached through the internet (one connector per
+    # learner), or a registered app (Codex registers once per computer). A published metadata address on this
+    # computer is the same client_id on every computer (every Claude Code), so there both stay (2026-12-08) and the
+    # one not used for 30 days ends by itself.
+    if client.kind == "registered" or not who.on_this_computer:
+        earlier = select(OAuthGrant.id).where(
+            OAuthGrant.user_id == user.id,
+            OAuthGrant.client_row_id == client.id,
+            OAuthGrant.ended_at.is_(None),
+            OAuthGrant.id != grant.id,
+        )
+        for gid in db.scalars(earlier).all():
+            end_grant(db, gid, "replaced", None)
     audit(
         db,
         actor_id=user.id,
         action="connector.signed_in",
         target_type="oauth_grant",
         target_id=grant.id,
-        details={"assistant": grant.assistant, "name": grant.client_name, "return_host": grant.return_host},
+        details={
+            "assistant": grant.assistant,
+            "name": grant.client_name,
+            "return_host": grant.return_host,
+            "verified": who.known,
+        },
     )
     return _issue(db, grant)
 
 
-def _from_refresh(db: Session, form: dict[str, str]) -> dict[str, Any]:
+def verified(grant: OAuthGrant, client_id: str | None) -> bool:
+    """Whether RecallSpring knows the app behind a sign-in (the same rule as ``asking``'s ``known``, from what the
+    sign-in keeps): a documented callback of Claude or ChatGPT, or Claude Code's published metadata address. Any
+    other app only named itself."""
+    if grant.return_host:
+        return grant.assistant in ("claude", "chatgpt")
+    return client_id == CLAUDE_CODE_CLIENT
+
+
+def client_ids(db: Session, grants: list[OAuthGrant]) -> dict[uuid.UUID, str]:
+    rows = db.execute(
+        select(OAuthClient.id, OAuthClient.client_id).where(OAuthClient.id.in_({g.client_row_id for g in grants}))
+    )
+    return {row_id: client_id for row_id, client_id in rows}
+
+
+def _first_use(token_hash: str) -> str | None:
+    """Which caller used a refresh token first, if that was within the grace period (in memory)."""
+    with _memory_lock:
+        entry = _refreshed.get(token_hash)
+    if entry is None or time.monotonic() - entry[0] > REFRESH_GRACE_SECONDS:
+        return None
+    return entry[1]
+
+
+def _remember_use(token_hash: str, caller: str) -> None:
+    with _memory_lock:
+        now = time.monotonic()
+        _refreshed[token_hash] = (now, caller)
+        if len(_refreshed) > REFRESHED_MAX:  # older than the grace period: no longer needed
+            for key in [k for k, (at, _) in _refreshed.items() if now - at > REFRESH_GRACE_SECONDS]:
+                del _refreshed[key]
+        while len(_refreshed) > REFRESHED_MAX:
+            _refreshed.pop(next(iter(_refreshed)))
+
+
+def _from_refresh(db: Session, form: dict[str, str], caller: str = "") -> dict[str, Any]:
     raw = form.get("refresh_token", "")
     token = db.scalar(
         select(OAuthToken)
@@ -738,10 +851,24 @@ def _from_refresh(db: Session, form: dict[str, str]) -> dict[str, Any]:
         raise OAuthError(400, "invalid_grant", INVALID_GRANT)
     now = clock.now()
     if token.used_at is not None:  # used twice: one of the two copies may have been stolen (OAuth 2.1 §4.3.1)
+        first = _first_use(token.token_hash)
         if now - token.used_at > timedelta(seconds=REFRESH_GRACE_SECONDS):
             end_grant(db, grant.id, "refresh_reused", None)
-        # Within a few seconds it is an app that retried or refreshed from two places at once (decided after the
-        # review of 2026-12-07): refused, but the sign-in and the first answer's tokens keep working.
+        elif first is not None and caller and first != caller:
+            # Within seconds, but from another address than the first use (2026-12-08): someone may have used a copy
+            # just before the app's own refresh. The sign-in ends; the learner signs in again.
+            end_grant(db, grant.id, "refresh_reused_elsewhere", None)
+        else:
+            # Within a few seconds from the same address it is an app that retried (decided after the review of
+            # 2026-12-07): refused, but the sign-in and the first answer's tokens keep working. History shows it.
+            audit(
+                db,
+                actor_id=grant.user_id,
+                action="connector.sign_in_token_reused",
+                target_type="oauth_grant",
+                target_id=grant.id,
+                details={"assistant": grant.assistant, "name": grant.client_name},
+            )
         raise OAuthError(400, "invalid_grant", INVALID_GRANT)
     client = db.get(OAuthClient, grant.client_row_id)
     user = db.get(User, grant.user_id)
@@ -756,6 +883,7 @@ def _from_refresh(db: Session, form: dict[str, str]) -> dict[str, Any]:
     ):
         raise OAuthError(400, "invalid_grant", INVALID_GRANT)
     token.used_at = now
+    _remember_use(token.token_hash, caller)
     return _issue(db, grant)
 
 

@@ -346,9 +346,12 @@ export function SignIns({ items, label }: { items: ConnectorSignIn[]; label: str
           <li key={g.id} className="token-item">
             <div className="token-main">
               <strong className="small">
-                {g.name}
+                {g.verified ? g.name : `An app calling itself ${g.name}`}
                 {g.return_host ? ` · ${g.return_host}` : " · this computer"}
               </strong>
+              {!g.verified && (
+                <span className="tiny muted">RecallSpring cannot check which app this is. If you do not recognise it, disconnect it.</span>
+              )}
               <span className="tiny muted">
                 Allowed {dateTime(g.created_at)} · {g.last_used_at ? `used ${dateTime(g.last_used_at)}` : "not used yet"}
               </span>
