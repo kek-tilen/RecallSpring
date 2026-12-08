@@ -15,7 +15,8 @@ scope).
 **What stays:** the audit and the learning events of removed rows keep their kind and time, not their content
 (``details`` and ``payload`` are emptied). A stored file is removed when no row of the same learner refers to it any
 more (files are stored per learner and content); a page or waveform cache when no learner has that content any more.
-Backups keep a copy until the backups that hold it expire (``backup.retention_days``).
+Backups keep a copy until the backups that hold it expire (``backup.retention_days``); the removed-for-good list
+(``services/removed.py``) keeps the ids, so a restored backup never brings it back by itself.
 """
 
 from __future__ import annotations
@@ -52,7 +53,7 @@ from ..models import (
     StudyTarget,
     User,
 )
-from . import oauth
+from . import oauth, removed
 from .deleted import RESTORE_DAYS, freed_bytes, recently_deleted
 from .events import audit
 
@@ -150,12 +151,16 @@ class Files:
     renders: set[tuple[uuid.UUID, str]] = field(default_factory=set)  # (learner, digest): see render_key
     transcriptions: set[uuid.UUID] = field(default_factory=set)
     accounts: set[uuid.UUID] = field(default_factory=set)
+    # For the removed-for-good list (services/removed.py), written once the removal is committed:
+    # (reason, table, row id, learner).
+    listed: list[tuple[str, str, uuid.UUID, uuid.UUID | None]] = field(default_factory=list)
 
     def merge(self, other: Files) -> None:
         self.blobs.update(other.blobs)
         self.renders |= other.renders
         self.transcriptions |= other.transcriptions
         self.accounts |= other.accounts
+        self.listed += other.listed
 
 
 def _files_of(db: Session, p: Plan) -> Files:
@@ -189,7 +194,13 @@ def _remove(path: Path) -> int:
 
 
 def remove_files(files: Files) -> int:
-    """After the rows are gone (committed): remove what no row needs any more. Returns the bytes freed."""
+    """After the rows are gone (committed): put them on the removed-for-good list and remove what no row needs any
+    more. Returns the bytes freed."""
+    by_reason: dict[tuple[str, str], list[tuple[uuid.UUID, uuid.UUID | None]]] = {}
+    for reason, table, row_id, user_id in files.listed:
+        by_reason.setdefault((reason, table), []).append((row_id, user_id))
+    for (reason, table), rows in by_reason.items():
+        removed.record(reason, table, rows)
     settings = get_settings()
     freed = 0
     with new_session() as db:
@@ -310,6 +321,7 @@ def purge_items(
             )
         n, f = _purge(db, model, model.__table__.c.id.in_(ids))
         rows += n
+        f.listed += [("delete_now", model.__tablename__, i, user.id) for i in ids]
         files.merge(f)
         audit(
             db,
@@ -331,6 +343,7 @@ def purge_account(db: Session, user_id: uuid.UUID) -> tuple[int, Files]:
     """Everything of the account, the row itself last (not committed)."""
     rows, files = execute(db, plan(User.__table__, User.__table__.c.id == user_id))
     files.accounts.add(user_id)
+    files.listed.append(("account_deleted", "users", user_id, user_id))
     audit(db, actor_id=None, action="account.removed", target_type="user", target_id=user_id)
     return rows, files
 
@@ -356,7 +369,10 @@ def run_due() -> dict[str, int]:
         with new_session() as db:
             if db.scalar(select(literal(1)).where(model.deleted_at < cutoff).limit(1)) is None:
                 continue
+            owner = model.__table__.c.user_id if "user_id" in model.__table__.c else literal(None)
+            expired = list(db.execute(select(model.id, owner).where(model.deleted_at < cutoff)))
             rows, files = _purge(db, model, model.__table__.c.deleted_at < cutoff)
+            files.listed += [("expired", model.__tablename__, i, u) for i, u in expired]
             if rows:
                 audit(
                     db, actor_id=None, action="deleted.expired", target_type=model.__tablename__, details={"rows": rows}
@@ -373,6 +389,7 @@ def run_due() -> dict[str, int]:
         db.commit()
     if any(tidied.values()):
         log.info("oauth tidy: %s", tidied)
+    done["listed_dropped"] = removed.trim()
     if done["accounts"] or done["rows"]:
         log.info("purge: %s", done)
     return done

@@ -96,6 +96,7 @@
 | T-25 | Source text asks the connector to delete data | No destructive tool exists; records stay append-only; audit shows the attempt |
 | T-26 | Connector answer capture | Form path stores the exact typed text; transcription path is flagged `assistant_transcription` |
 | T-27 | Fabricated evidence ref in `record_assessment` | Ref dropped, grade downgraded to `provisional`, schedule not lengthened |
+| T-28 | A learner asks to restore a course that is gone for good (2026-12-08) | `restore-learner` lists the backups that hold it, a dry run changes nothing, `--apply` inserts only missing rows of that learner (never another's, never sign-ins or tokens), keeps a taken name as "(restored)", restores files byte for byte, works out review dates again and marks the request Done; *Delete now* stays out unless the learner said so and the operator allows it; the removed-for-good list never removes it again (tests/test_learner_restore.py) |
 
 ## Handoffs and proof required for every milestone
 

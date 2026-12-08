@@ -119,6 +119,13 @@ class Settings(BaseSettings):
     # data). backup_settings_from_web = false keeps the folder to the server settings (e.g. a hosted operator).
     backup_settings_file: Path = _REPO_ROOT / "local-data" / "backup-settings.json"
     backup_settings_from_web: bool = True
+    # The removed-for-good list (services/removed.py): ids of what was removed for good, kept OUTSIDE the backups so
+    # a restored backup never brings it back. Must stay on the server's own disk, next to backup_settings_file.
+    removed_list_file: Path = _REPO_ROOT / "local-data" / "removed-for-good.jsonl"
+    # Alerts to the operator's phone (services/alerts.py): when each one fires.
+    alert_backup_days: int = 2
+    alert_disk_gb: float = 5.0
+    alert_transcriber_minutes: int = 30
     # Only the folders (where backups go, the synced folder) from the server settings; schedule, encryption and the
     # cloud copy stay in Settings. The Docker image sets this (2026-11-28): Settings would see folders inside the
     # container, not on the computer.

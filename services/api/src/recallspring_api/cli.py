@@ -20,6 +20,12 @@ recallspring setup-link [--url <address>] [--hours 24]
                                                  (a one-time link for the first account, e.g. in Docker)
 recallspring upgrade-db [--no-backup]            (backs up a database that holds data, then updates its structure;
                                                  replays review states of an older scheduler policy)
+recallspring restore-requests [list | close <id> --not-possible "<why>"]
+                                                 (learners' requests to restore something from a backup)
+recallspring restore-learner --request <id> [--from <snapshot or date>] [--course-id <id>]
+                             [--include-deleted-on-purpose] [--apply] [--identity -|<key file>]
+                                                 (without --from: which backups hold it; with --from: a dry run;
+                                                 --apply restores what is missing; the recovery key on stdin)
 """
 
 from __future__ import annotations
@@ -475,6 +481,138 @@ def upgrade_db(no_backup: bool, ini: Path | None = None) -> int:
     return 0
 
 
+def _read_identity(value: str | None) -> str | None:
+    """The recovery key: ``-`` reads it from stdin (from another computer: ``ssh server '…' < key.txt``), else a file.
+    Kept in memory only, never printed."""
+    if value is None:
+        return None
+    if value == "-":
+        return sys.stdin.read(65536)
+    return Path(value).read_text(encoding="utf-8", errors="replace")[:65536]
+
+
+def restore_requests_cli(action: str, request: str | None, why: str | None) -> int:
+    from .errors import ApiError
+    from .services import restore_requests
+
+    with new_session() as db:
+        if action == "close":
+            if not request or not why:
+                print('Usage: recallspring restore-requests close <id> --not-possible "<why>"', file=sys.stderr)
+                return 2
+            try:
+                row = restore_requests.find(db, request)
+                restore_requests.not_possible(db, None, row.id, why, None)
+            except ApiError as exc:
+                print(exc.message, file=sys.stderr)
+                return 1
+            db.commit()
+            print(f"Request {str(row.id)[:8]} closed as not possible; the learner sees your note.")
+            return 0
+        items = restore_requests.for_operator(db)["items"]
+    if not items:
+        print("No restore requests.")
+    for i in items:
+        what = "everything missing" if i["scope"] == "everything" else f"one course: {i['course_name']}"
+        print(f"{i['id'][:8]}  {i['status']:<12} {i['username']} · {what} · sent {i['created_at'][:16]}")
+        if i["when"]:
+            print(f"          still there: {i['when']}")
+        if i["note"]:
+            print(f"          “{i['note']}”")
+        if i["deleted_on_purpose"]:
+            print("          the learner says they removed it themselves with Delete now")
+        if i["status"] in ("sent", "in_progress"):
+            print(f"          {i['command']}")
+    return 0
+
+
+def restore_learner(
+    request: str, snapshot: str | None, course_id: str | None, on_purpose: bool, apply: bool, identity: str | None
+) -> int:
+    import uuid as _uuid
+
+    from .services import learner_restore as lr
+
+    try:
+        row = lr.request_for(request)
+        key_text = _read_identity(identity)
+        what = "everything missing" if row.scope == "everything" else f'one course: "{row.course_name}"'
+        print(f"Request {str(row.id)[:8]} · {what}" + (f" (still there {row.when_text})" if row.when_text else ""))
+        if snapshot is None:
+            print("Looking through the backups, newest first…")
+            for snap in lr.find(row, key_text):
+                found = snap["found"]
+                if not found:
+                    print(f"  {snap['snapshot']}   not in this backup")
+                for f in found:
+                    size = f" ({_size(f['bytes'])})" if f.get("bytes") else ""
+                    gone = " [deleted then]" if f.get("deleted") else ""
+                    ident = f"  id {f['id']}" if f.get("id") else ""
+                    print(
+                        f"  {snap['snapshot']}   {f['title']}{gone}   {f['notes']} notes · {f['files']} files{size}"
+                        f" · {f['answers']} answers{ident}"
+                    )
+            print("Nothing changed. To see what a restore would bring back: add --from <snapshot>")
+            return 0
+        folder = lr.choose(snapshot)
+        outcome = lr.restore(
+            row.id,
+            folder,
+            key_text,
+            course_id=_uuid.UUID(course_id) if course_id else None,
+            include_deleted_on_purpose=on_purpose,
+            apply=apply,
+        )
+    except lr.RestoreError as exc:
+        print(f"Restore refused or failed ({exc.code}): {exc.message}", file=sys.stderr)
+        return 1
+    except OSError as exc:
+        print(f"Could not read the recovery key: {exc.strerror}", file=sys.stderr)
+        return 1
+    head = "Restored" if apply else "Dry run (nothing written)"
+    print(f"{head}. From the backup {outcome.snapshot}:")
+    if outcome.course_title:
+        print(f"  course     {outcome.course_title}")
+    counts = outcome.counts()
+    missing = " · ".join(f"{n} {label}" for label, n in counts.items() if n)
+    print(f"  missing    {missing or 'nothing'}")
+    rows = sum(outcome.restored.values())
+    print(f"  rows       {rows} in all; files {outcome.files_copied} ({_size(outcome.files_bytes)})")
+    if outcome.skipped_on_purpose:
+        print(f"  skipped    {outcome.skipped_on_purpose} removed with Delete now (needs --include-deleted-on-purpose)")
+    if outcome.deleted_on_purpose_restored:
+        print(
+            f"  NOTE       {outcome.deleted_on_purpose_restored} item(s) removed with Delete now come back (exception)"
+        )
+    if outcome.skipped_deleted:
+        print(f"  skipped    {outcome.skipped_deleted} already deleted when the backup was made")
+    if outcome.skipped_missing_link or outcome.skipped_conflict:
+        print(
+            f"  skipped    {outcome.skipped_missing_link} without what they need, {outcome.skipped_conflict} clashing"
+        )
+    if outcome.files_unavailable:
+        print(f"  WARNING    {outcome.files_unavailable} file(s) are not in the backup")
+    print(f"  reviews    worked out again: {outcome.due_this_week} due this week")
+    if apply:
+        print(f"Request {str(row.id)[:8]} is Done; the learner sees it in Settings and History.")
+    else:
+        print("Run again with --apply to restore.")
+    return 0
+
+
+def _apply_removed_list() -> None:
+    """Before the app opens: what was removed for good stays removed, even after a backup was restored
+    (services/removed.py). Logged, never fatal: a failure here must not keep the app down."""
+    import logging
+
+    from .services import removed
+
+    try:
+        removed.apply()
+    except Exception:  # noqa: BLE001
+        logging.getLogger(__name__).exception("could not apply the removed-for-good list")
+
+
 def serve_api(host: str, port: int, log_file: Path | None) -> int:
     """scripts/start-local.ps1 runs this without a window, logging to local-data/logs/api.log."""
     import uvicorn
@@ -488,6 +626,7 @@ def serve_api(host: str, port: int, log_file: Path | None) -> int:
         print(exc.code, file=sys.stderr)
         return 1
     singleton.keep_in_background("api")
+    _apply_removed_list()
     # Forwarded headers count only from RS_TRUSTED_PROXIES (default 127.0.0.1); empty trusts no proxy.
     trusted = get_settings().trusted_proxies
     proxy = {"proxy_headers": bool(trusted), "forwarded_allow_ips": trusted or None}
@@ -544,7 +683,29 @@ def main(argv: list[str] | None = None) -> int:
     up = sub.add_parser("upgrade-db", help="back up a database that holds data, then update its structure")
     up.add_argument("--no-backup", action="store_true", help="skip the backup (not recommended)")
     up.add_argument("--config", type=Path, help="alembic.ini (default: the one next to this package)")
+    rr = sub.add_parser("restore-requests", help="learners' requests to restore something from a backup")
+    rr.add_argument("action", nargs="?", choices=["list", "close"], default="list")
+    rr.add_argument("request", nargs="?", help="the request id (its first 8 characters are enough)")
+    rr.add_argument("--not-possible", dest="why", help="close it and tell the learner why")
+    rl = sub.add_parser("restore-learner", help="restore what one learner is missing from a backup (dry run first)")
+    rl.add_argument("--request", required=True, help="the request id (its first 8 characters are enough)")
+    rl.add_argument("--from", dest="snapshot", help="snapshot name or date; without it, list the backups that hold it")
+    rl.add_argument("--course-id", help="when several courses match the name")
+    rl.add_argument(
+        "--include-deleted-on-purpose", action="store_true", help="also what the learner removed with Delete now"
+    )
+    rl.add_argument("--apply", action="store_true", help="restore (without it: a dry run that changes nothing)")
+    rl.add_argument("--identity", help="'-' reads the recovery key from stdin; or a key file")
     args = parser.parse_args(argv)
+    if args.command in ("restore-requests", "restore-learner"):
+        import logging
+
+        logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s %(message)s")
+        if args.command == "restore-requests":
+            return restore_requests_cli(args.action, args.request, args.why)
+        return restore_learner(
+            args.request, args.snapshot, args.course_id, args.include_deleted_on_purpose, args.apply, args.identity
+        )
     if args.command in ("backup", "backup-status", "backup-restore"):
         import logging
 
@@ -595,6 +756,7 @@ def main(argv: list[str] | None = None) -> int:
             except singleton.AlreadyRunning as exc:
                 print(exc.code, file=sys.stderr)
                 return 1
+            _apply_removed_list()
             run_worker()
         return 0
     return seed_demo(args.username)

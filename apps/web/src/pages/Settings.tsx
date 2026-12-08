@@ -16,6 +16,7 @@ import { WeekMinutes } from "../components/WeekMinutes";
 import { TranscriberSettings } from "../components/Transcription";
 import { ServerSettings } from "../components/ServerSettings";
 import { GettingItBack, RecentlyDeletedRow } from "../components/DataRows";
+import { RestoreFromBackupRow, ServerAlerts, ServerRestoreRequests, useWaitingRestores } from "../components/RestoreRequests";
 import { DeleteMyAccountRow, YourSpaceRow } from "../components/DeleteForGood";
 import { CloudCopyRow } from "../components/CloudCopy";
 import { DriveRow } from "../components/DriveRow";
@@ -898,6 +899,7 @@ const CARD_SECTION: Record<string, SectionId> = {
   connector: "assistants",
   backups: "data",
   "cloud-copy": "data",
+  "restore-from-backup": "data",
   "backup-encryption": "data",
   history: "data",
   export: "data",
@@ -907,6 +909,8 @@ const CARD_SECTION: Record<string, SectionId> = {
   service: "account",
   transcription: "account",
   invitations: "server",
+  "restore-requests": "server",
+  alerts: "server",
   accounts: "server",
 };
 
@@ -938,6 +942,8 @@ export function SettingsPage() {
   const { hash } = useLocation();
   const current = sectionOf(hash, operator);
   const sections = SECTIONS.filter((x) => x.id !== "server" || operator);
+  const waiting = useWaitingRestores(operator);
+  const [askingRestore, setAskingRestore] = useState(false);
   useEffect(() => {
     // A link to a card (/settings#chatgpt) opens its section and scrolls to the card.
     const id = hash.slice(1);
@@ -965,6 +971,11 @@ export function SettingsPage() {
               <li key={x.id}>
                 <Link to={{ hash: x.id }} replace aria-current={current === x.id ? "page" : undefined}>
                   {x.title}
+                  {x.id === "server" && waiting > 0 && (
+                    <span className="count" aria-label={`${waiting} restore ${waiting === 1 ? "request" : "requests"} waiting`}>
+                      {waiting}
+                    </span>
+                  )}
                 </Link>
               </li>
             ))}
@@ -1033,7 +1044,8 @@ export function SettingsPage() {
                   </div>
                 )}
                 {backup.data && <GettingItBack b={backup.data} />}
-                <RecentlyDeletedRow />
+                <RecentlyDeletedRow onAskOlder={operator ? undefined : () => setAskingRestore(true)} />
+                <RestoreFromBackupRow operator={operator} asking={askingRestore} setAsking={setAskingRestore} />
                 <div className="settings-row" id="history">
                   <span>
                     <h3 className="settings-row-title">History</h3>
@@ -1078,6 +1090,10 @@ export function SettingsPage() {
           {current === "server" && operator && (
             <Section id="server">
               <ServerSettings />
+              <div className="stack" style={{ marginTop: 16 }}>
+                <ServerRestoreRequests />
+                <ServerAlerts />
+              </div>
             </Section>
           )}
         </div>

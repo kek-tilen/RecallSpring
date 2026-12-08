@@ -1985,6 +1985,51 @@ class ChangeProposal(Base):
     )
 
 
+RESTORE_SCOPES = ("course", "everything")
+RESTORE_STATES = ("sent", "in_progress", "done", "not_possible", "withdrawn")
+RESTORE_OPEN = ("sent", "in_progress")
+
+
+class RestoreRequest(Base):
+    """A learner asks the operator to bring something back from a backup (migration 0072, 2026-12-08). The operator
+    restores by hand with ``recallspring restore-learner`` (encrypted backups open only with their key); this row is
+    the request, its state and what the restore did. One open request per learner. Deleted 30 days after it closed
+    (services/restore_requests.py)."""
+
+    __tablename__ = "restore_requests"
+
+    id: Mapped[uuid.UUID] = _pk()
+    user_id: Mapped[uuid.UUID] = _owner()
+    scope: Mapped[str] = mapped_column(String(12), nullable=False)
+    course_name: Mapped[str | None] = mapped_column(String(200))
+    when_text: Mapped[str | None] = mapped_column(String(100))
+    note: Mapped[str | None] = mapped_column(String(500))
+    deleted_on_purpose: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false"), default=False
+    )
+    status: Mapped[str] = mapped_column(String(12), nullable=False, server_default="sent", default="sent")
+    operator_note: Mapped[str | None] = mapped_column(String(500))
+    result: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb"), default=dict
+    )
+    created_at: Mapped[datetime] = _created()
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    dismissed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        CheckConstraint("scope IN (" + ",".join(f"'{k}'" for k in RESTORE_SCOPES) + ")", name="scope"),
+        CheckConstraint("status IN (" + ",".join(f"'{k}'" for k in RESTORE_STATES) + ")", name="status"),
+        CheckConstraint("scope = 'everything' OR course_name IS NOT NULL", name="course_named"),
+        Index(
+            "uq_restore_requests_one_open",
+            "user_id",
+            unique=True,
+            postgresql_where=text("status IN ('sent','in_progress')"),
+        ),
+    )
+
+
 @event.listens_for(User, "before_insert")
 def _first_account_operates(_mapper: Any, connection: Any, user: User) -> None:
     """A new account whose role was not chosen becomes the operator when the server has none yet (the first

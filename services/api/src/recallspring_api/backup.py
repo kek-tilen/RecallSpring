@@ -811,7 +811,15 @@ def _identity(key_file: Path | None, manifest: dict[str, Any]) -> x25519.Identit
         text_ = key_file.read_text(encoding="utf-8", errors="replace")[:65536]
     except OSError as exc:
         raise BackupError("key_unreadable", f"Could not read the recovery key file {key_file}.") from exc
-    match = IDENTITY_RE.search(text_.upper())
+    return identity_from_text(text_, manifest)
+
+
+def identity_from_text(text_: str, manifest: dict[str, Any]) -> x25519.Identity:
+    """The recovery key in a text (a key file's content, or what was piped in on stdin), checked against the backup
+    it must open. The text is never logged or kept."""
+    enc = manifest["encrypted"]
+    needed = f"key {enc.get('key_id')}"
+    match = IDENTITY_RE.search(text_[:65536].upper())
     if not match:
         raise BackupError("key_unreadable", "No recovery key (AGE-SECRET-KEY-1…) found in that file.")
     try:

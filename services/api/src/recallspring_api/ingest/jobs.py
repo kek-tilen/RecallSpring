@@ -481,7 +481,7 @@ def _server_loop(stop: threading.Event) -> None:
 def server_round(due: dict[str, float]) -> None:
     """Backups, the cloud copy, expiries and removing for good every 10 minutes; each learner's cloud folder on its
     own schedule. A failure in one step is logged and the others still run."""
-    from ..services import anki_import, chatgpt_import, my_drive, purge, transcription
+    from ..services import alerts, anki_import, chatgpt_import, my_drive, purge, restore_requests, transcription
 
     if time.monotonic() >= due["backup"]:
         due["backup"] = time.monotonic() + BACKUP_CHECK_SECONDS  # first, so a failure is not retried at once
@@ -493,6 +493,8 @@ def server_round(due: dict[str, float]) -> None:
             exports.expire_all,  # finished exports are kept 24 hours
             transcription.stop_deleted_now,  # transcriptions of deleted recordings (services/transcription.py)
             purge.run_due,  # deleted accounts, Recently deleted after 30 days, old write replays (services/purge.py)
+            restore_requests.expire_closed,  # closed restore requests after 30 days
+            alerts.check_all,  # backups, disk space, transcriber: a push to the operator's phone, when set up
         ):
             try:
                 step()

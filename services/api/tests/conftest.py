@@ -54,6 +54,9 @@ os.environ.update(
         ),
         "RS_RUN_DIR": tempfile.mkdtemp(prefix="recallspring-test-run-"),  # the worker heartbeat (runtime.py)
         "RS_SECRETS_DIR": tempfile.mkdtemp(prefix="recallspring-test-secrets-"),  # never the real sign-ins
+        "RS_REMOVED_LIST_FILE": str(
+            pathlib.Path(tempfile.mkdtemp(prefix="recallspring-test-removed-")) / "removed-for-good.jsonl"
+        ),
     }
 )
 
@@ -134,6 +137,7 @@ def clean_tables() -> Iterator[None]:
     names = ", ".join(f'"{t.name}"' for t in Base.metadata.sorted_tables)
     with get_engine().begin() as conn:
         conn.execute(text(f"TRUNCATE {names} CASCADE"))
+    pathlib.Path(get_settings().removed_list_file).unlink(missing_ok=True)  # the list lives beside the database
 
 
 @pytest.fixture

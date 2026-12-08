@@ -88,6 +88,7 @@ ENV PATH=/opt/api/bin:$PATH \
     RS_RUN_DIR=/data/run \
     RS_SECRETS_DIR=/data/secrets \
     RS_BACKUP_SETTINGS_FILE=/data/backup-settings.json \
+    RS_REMOVED_LIST_FILE=/data/removed-for-good.jsonl \
     RS_BACKUP_FOLDERS_FROM_WEB=false \
     RS_BACKUP_DIR=/backups \
     RS_BACKUP_DOCKER_CONTAINER= \

@@ -453,6 +453,9 @@ _EVENT_TEXT = {
     "backup.cloud_failed": "Cloud copy failed",
     "backup.cloud_files_deleted": "Cloud copy files deleted",
     "backup.unencrypted_removed": "Unencrypted backups removed",
+    "restore.requested": "You asked for a restore from a backup",
+    "restore.withdrawn": "You withdrew your restore request",
+    "restore.done": "Restored from a backup",
     "review.defer": "Review deferred",
     "assessment.grade_override": "Grade overridden",
     "auth.login": "Signed in",
@@ -576,6 +579,10 @@ def _detail(event_type: str, payload: dict[str, Any]) -> str | None:
     if event_type == "drive.copy_existing":
         n = payload.get("files")
         return f"{n} file{'' if n == 1 else 's'}"
+    if event_type == "restore.requested":
+        return "Everything that is missing" if payload.get("scope") == "everything" else "One course"
+    if event_type == "restore.done":
+        return restore_detail(payload)
     if event_type == "backup.unencrypted_removed":
         n = payload.get("count")
         return f"{n} backup{'' if n == 1 else 's'}"
@@ -600,6 +607,20 @@ def _detail(event_type: str, payload: dict[str, Any]) -> str | None:
             return "no limit on new facts a day"
         return f"{payload.get('per_day')} a day" + (f", {boost} a day until {until}" if boost else "")
     return None
+
+
+def restore_detail(r: dict[str, Any]) -> str:
+    """What a restore brought back, as the learner reads it (History and the request in Settings)."""
+    parts = []
+    for key, one, many in (("notes", "note", "notes"), ("files", "file", "files"), ("answers", "answer", "answers")):
+        n = int(r.get(key) or 0)
+        if n:
+            parts.append(f"{n} {one if n == 1 else many}")
+    what = f"“{r['course_title']}”" if r.get("course_title") else "What was missing"
+    when = f" from the backup of {r['backup_date']}" if r.get("backup_date") else ""
+    due = r.get("due_this_week")
+    tail = f". Review dates worked out again: {due} due this week" if due else ". Review dates worked out again"
+    return f"{what}{when}: {', '.join(parts) or 'nothing was missing'}{tail}."
 
 
 def _labels(db: Session, items: list[tuple[str, uuid.UUID | None]]) -> dict[uuid.UUID, str]:
@@ -692,7 +713,7 @@ def history(db: Session, user: User, limit: int) -> list[dict[str, Any]]:
             "type": a.action,
             "text": _EVENT_TEXT.get(a.action, a.action),
             "detail": _detail(a.action, a.details)
-            if a.action.startswith(("backup.", "focus.", "auth.", "drive.", "facts.", "connector.sign"))
+            if a.action.startswith(("backup.", "focus.", "auth.", "drive.", "facts.", "connector.sign", "restore."))
             else None,
             "entity_type": a.target_type,
             "entity_id": str(a.target_id) if a.target_id else None,

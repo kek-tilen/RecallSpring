@@ -266,6 +266,8 @@ def _world(a: Api, a_conn: ConnectorApi, tmp_path: Any, frozen: FrozenClock) -> 
         )
     )["id"]
     w["chat_folder_id"] = _id(_ok(a.post("/ai/chatgpt/folders", {"name": f"Chats {SECRET}"})), "folders")
+    asked = {"scope": "course", "course_name": f"Biology {SECRET}", "note": f"Week 5 {SECRET}"}
+    w["restore_request_id"] = _ok(a.post("/settings/restore-requests", asked))["open"]["id"]
 
     with new_session() as db:
         user = db.scalar(select(User).where(User.username == "alice"))
@@ -553,9 +555,13 @@ def test_no_learner_reaches_another_learners_records(two: Any, tmp_path: Any, fr
     assert unexpected == [], "\n".join(unexpected)
 
     after = _a_view(a, a_conn, w)
-    # The operator's account list shows B too (B was active meanwhile): not A's records.
-    volatile |= {"GET /api/v1/server/accounts", "GET /api/v1/server"}
+    # The operator's account list and restore requests show B too (B was active meanwhile): not A's records. The
+    # dashboard's recent activity is A's History, where A's own export downloads above are listed.
+    volatile |= {"GET /api/v1/server/accounts", "GET /api/v1/server", "GET /api/v1/server/restore-requests"}
+    volatile |= {"GET /api/v1/dashboard", "GET /api/v1/history"}
     changed = sorted(k for k in before if k not in volatile and before[k] != after.get(k))
+    mine = [i for i in _ok(a.get("/server/restore-requests"))["items"] if i["id"] == w["restore_request_id"]]
+    assert [(i["status"], i["note"]) for i in mine] == [("sent", f"Week 5 {SECRET}")]  # A's request untouched
     assert changed == [], changed  # nothing B sent changed anything A sees
     with new_session() as db:
         alice = db.scalar(select(User).where(User.username == "alice"))

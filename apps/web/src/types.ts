@@ -1851,3 +1851,47 @@ export interface ChangeProposal {
   changed: string[] | null;
   can_undo: boolean;
 }
+
+/** A request to the operator to restore something from a backup (2026-12-08). */
+export type RestoreRequestStatus = "sent" | "in_progress" | "done" | "not_possible" | "withdrawn";
+
+export interface RestoreRequest {
+  id: string;
+  scope: "course" | "everything";
+  course_name: string | null;
+  when: string | null;
+  note: string | null;
+  deleted_on_purpose: boolean;
+  status: RestoreRequestStatus;
+  operator_note: string | null;
+  result: Record<string, unknown>;
+  /** What came back, as the learner reads it (also in History). */
+  result_text: string | null;
+  created_at: string;
+  updated_at: string;
+  closed_at: string | null;
+  /** Operator list only. */
+  username?: string;
+  /** Operator list only: what to run on the server. */
+  command?: string;
+}
+
+export interface MyRestoreRequests {
+  items: RestoreRequest[];
+  open: RestoreRequest | null;
+  /** How long the server's backups keep a copy; null when it makes none. */
+  backup_days: number | null;
+}
+
+export interface OperatorRestoreRequests {
+  items: RestoreRequest[];
+  waiting: number;
+}
+
+/** Settings › Server › Alerts (2026-12-08): the address itself is never sent back. */
+export interface AlertSettings {
+  set: boolean;
+  ends_with: string | null;
+  kinds: { kind: "restore_request" | "backup" | "disk" | "transcriber"; label: string; on: boolean }[];
+  last_sent_at: string | null;
+}

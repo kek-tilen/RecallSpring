@@ -5,7 +5,7 @@ import { request } from "../api";
 import { bytes, dateLabel, plural, timeOnly } from "../format";
 import type { BackupStatus, DeletedItem, DeletedList, PurgeResult } from "../types";
 import { CopyButton } from "./Copy";
-import { backupNote, TypedDeleteDialog } from "./DeleteForGood";
+import { backupNote, deleteNowNote, TypedDeleteDialog } from "./DeleteForGood";
 import { ErrorNote } from "./ui";
 
 /** Settings › Data & backups rows that open in place (2026-11-27): Recently deleted (with Delete now, ADR-016 §2) and
@@ -107,7 +107,7 @@ function goesWith(i: DeletedItem): string[] {
   }
 }
 
-export function RecentlyDeletedRow() {
+export function RecentlyDeletedRow({ onAskOlder }: { onAskOlder?: () => void } = {}) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [kind, setKind] = useState<DeletedItem["type"] | "all">("all");
@@ -268,6 +268,14 @@ export function RecentlyDeletedRow() {
           <p className="tiny muted" style={{ margin: 0 }}>
             After {days} days an item is removed for good, files included. Delete now removes it at once. {backups}
           </p>
+          {onAskOlder && (
+            <p className="small" style={{ margin: 0 }}>
+              Something older is missing?{" "}
+              <button type="button" className="linklike" onClick={onAskOlder}>
+                Ask the operator to restore it from a backup…
+              </button>
+            </p>
+          )}
         </div>
       )}
       <TypedDeleteDialog
@@ -282,12 +290,12 @@ export function RecentlyDeletedRow() {
       >
         {purging === "all" ? (
           <p style={{ margin: 0 }}>
-            <strong>This cannot be undone.</strong> Everything in Recently deleted goes for good{total ? ` (${bytes(total)} is freed)` : ""}.
+            <strong>You cannot undo this yourself.</strong> Everything in Recently deleted goes for good{total ? ` (${bytes(total)} is freed)` : ""}.
           </p>
         ) : purging ? (
           <>
             <p style={{ margin: 0 }}>
-              <strong>This cannot be undone.</strong> It removes for good:
+              <strong>You cannot undo this yourself.</strong> It removes for good:
             </p>
             <ul style={{ margin: 0 }}>
               {goesWith(purging).map((line) => (
@@ -296,11 +304,9 @@ export function RecentlyDeletedRow() {
             </ul>
           </>
         ) : null}
-        {backups && (
-          <p className="tiny muted" style={{ margin: 0 }}>
-            {backups}
-          </p>
-        )}
+        <p className="tiny muted" style={{ margin: 0 }}>
+          {deleteNowNote(q.data?.backup_days)}
+        </p>
       </TypedDeleteDialog>
     </div>
   );
