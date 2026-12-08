@@ -12,7 +12,16 @@
 #   transcriber  optional (profile transcriber, docs/transcription.md): a transcriber node on this machine's NVIDIA
 #            GPU that talks to the api inside the out network; COMPOSE_PROFILES=transcriber in .env turns it on
 
+# Each container's log (the API's holds IP addresses) is kept to 3 files of 10 MB, then overwritten: the Data
+# Retention & Deletion Policy (recallspring.org/retention/) promises IP addresses only until the log rotates.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 x-app: &app
+  logging: *logging
   image: ${RS_IMAGE:?set RS_IMAGE in .env}
   user: "${RS_UID:-10001}:${RS_GID:-10001}"
   read_only: true
@@ -31,6 +40,9 @@ x-app: &app
     # RecallSpring keeps one in data/secrets), and whether a model on this network may be used.
     RS_SECRETS_KEY: ${RS_SECRETS_KEY:-}
     RS_GRADING_ALLOW_PRIVATE_URLS: ${RS_GRADING_ALLOW_PRIVATE_URLS:-false}
+    # Who runs this server (the controller under the GDPR): shown on the join and sign-in pages and in Settings.
+    RS_OPERATOR_NAME: ${RS_OPERATOR_NAME:-}
+    RS_OPERATOR_CONTACT: ${RS_OPERATOR_CONTACT:-}
   volumes:
     - ./data:/data
     - ${RS_BACKUP_HOST_DIR:-./backups}:/backups
@@ -53,6 +65,7 @@ services:
       timeout: 3s
       retries: 30
     mem_limit: 512m
+    logging: *logging
     restart: unless-stopped
 
   migrate:
@@ -131,6 +144,7 @@ services:
     networks: [out]
     mem_limit: 6g
     pids_limit: 256
+    logging: *logging
     restart: unless-stopped
 
 networks:

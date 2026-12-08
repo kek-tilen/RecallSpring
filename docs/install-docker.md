@@ -75,6 +75,13 @@ reaches a server log, and RecallSpring keeps only its hash. Without the link, no
 Lost the link, or it expired? `~/RecallSpring/recallspring setup-link` prints a new one (the old one stops working).
 Once an account exists, no new link is made.
 
+**Inviting others?** Name yourself as this server's operator: set `RS_OPERATOR_NAME` (a name) and
+`RS_OPERATOR_CONTACT` (an e-mail or an https address) in the `.env` in the install folder, then
+`recallspring start`. Learners see them on the join and sign-in pages and in Settings › Data & backups › Privacy, next
+to the [Privacy Notice](https://recallspring.org/privacy/) and the
+[Data Retention & Deletion Policy](https://recallspring.org/retention/). Under the GDPR you are the controller of
+their data. Until both are set, Settings › Server reminds you and the join page says the operator is not named.
+
 ## 4. Every day
 
 The `recallspring` command lives in the install folder (on Windows `recallspring.cmd`, which runs `recallspring.ps1`

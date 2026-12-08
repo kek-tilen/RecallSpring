@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy Notice · RecallSpring</title>
+<meta name="description" content="What RecallSpring, the open-source study app, does with your data on any server that runs it.">
+<meta name="color-scheme" content="light dark">
+<link rel="canonical" href="https://recallspring.org/privacy/">
+<link rel="icon" href="../assets/brand/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../assets/brand/favicon-32x32.png" sizes="32x32" type="image/png">
+<link rel="stylesheet" href="../page.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="../"><img src="../assets/brand/favicon.svg" alt="" width="32" height="32">RecallSpring</a>
+    <nav class="links" aria-label="Main">
+      <a class="hide-sm" href="../#how">How it works</a>
+      <a href="../#install">Install</a>
+      <a href="./" aria-current="page">Privacy</a>
+      <a href="../retention/">Data retention</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <h1>Privacy Notice</h1>
+  <p class="meta">Version 1 · effective 8 December 2026 · RecallSpring 1.x</p>
+
+  <p>RecallSpring is open-source study software, and anyone can run it on their own server. This notice says what
+    RecallSpring does with your data on <strong>any</strong> server that runs it unchanged.</p>
+
+  <div class="note"><strong>Who is responsible for your data.</strong> The <strong>operator</strong> of the server you
+    use: the person or organisation that runs it and invited you. Under the GDPR they are the controller. Your server
+    shows their name and contact on its join and sign-in pages and in <em>Settings › Data &amp; backups › Privacy</em>.
+    Write to them about anything on this page. The RecallSpring project and this website never receive data from a
+    RecallSpring server.</div>
+
+  <h2>What your server keeps</h2>
+  <ul>
+    <li><strong>Your account:</strong> your sign-in name, a hash of your password or your passkey's public key, your
+      time zone and settings. No e-mail address is needed.</li>
+    <li><strong>Your studying:</strong> the files and notes you add, courses, exams and their dates, questions, your
+      answers (saved <em>before</em> any AI grades them), grades with the grader's explanation and confidence, your
+      review plan, Focus blocks and chats in the app.</li>
+    <li><strong>AI use with your own key:</strong> how much each call cost and how many tokens it used. The key itself
+      is stored encrypted, apart from the database and the backups, and is never shown again.</li>
+    <li><strong>History:</strong> a record of changes to your data (what, when, by whom), which you can read in the
+      app.</li>
+    <li><strong>Technical:</strong> two cookies that keep you signed in and protect forms. They are strictly necessary,
+      so there is no consent banner. Server logs hold IP addresses for security.</li>
+  </ul>
+
+  <h2>What it does not do</h2>
+  <ul>
+    <li>No advertising, trackers or analytics, and nothing is sold.</li>
+    <li>RecallSpring does not train AI models on your data.</li>
+    <li>It never translates your notes on its own, never uses an AI key that is not yours, and never switches to a paid
+      key when yours runs out.</li>
+  </ul>
+
+  <h2>When your data goes to another company</h2>
+  <p>Only when you, or for backups the operator, choose it:</p>
+  <ul>
+    <li><strong>Your assistant</strong> (Claude, ChatGPT, Codex and others): when you connect it, it reads and writes
+      what you ask it to through RecallSpring's connector, under your own agreement with that company.</li>
+    <li><strong>Grading in the app with your own key:</strong> your answer and the parts of your material it needs go to
+      the provider you chose (for example Anthropic, OpenAI or Microsoft Azure), under your agreement with them. Calls
+      in the background happen only if you turned that on separately.</li>
+    <li><strong>Your cloud folder</strong> (Google Drive, Dropbox, OneDrive or a synced folder): when you connect it,
+      RecallSpring puts copies of your notes and files there.</li>
+    <li><strong>Backups:</strong> encrypted with a recovery key the operator keeps away from the server. They are kept
+      on the server and may be copied to the operator's cloud storage or to an off-site copy (for example Azure, in an
+      EU region). Whoever stores the copies cannot read them.</li>
+    <li><strong>Audio transcription</strong> runs on a computer of the operator's, not with a third party.</li>
+  </ul>
+
+  <h2>Why (legal basis)</h2>
+  <p>To give you the study service you joined for (contract, Art. 6(1)(b) GDPR). Security logs, History and backups
+    keep it safe and recoverable (legitimate interest, Art. 6(1)(f)). AI features are used only when you ask for them,
+    with your own account or key.</p>
+
+  <h2>Your rights</h2>
+  <ul>
+    <li><strong>See and take your data:</strong> <em>Settings › Data &amp; backups › Export</em> (your files, notes as
+      Markdown, answers and grades as CSV and JSON).</li>
+    <li><strong>Correct it:</strong> edit it in the app. You can also override any AI grade.</li>
+    <li><strong>Delete it:</strong> delete anything (it waits 30 days in <em>Recently deleted</em>, or goes at once with
+      <em>Delete now</em>), or delete your account. The <a href="../retention/">Data Retention &amp; Deletion Policy</a>
+      says when it leaves the backups.</li>
+    <li>Object to or restrict processing, and complain to the data protection authority where you live or work. Write
+      to your server's operator first; they must answer within a month.</li>
+  </ul>
+
+  <h2>AI grades</h2>
+  <p>Grades by an AI are a study aid, not a validated test score. Each one keeps its explanation and confidence, and
+    you can override it.</p>
+
+  <h2>This website</h2>
+  <p>recallspring.org uses no cookies and no trackers. It is hosted by GitHub Pages, which sees your IP address when
+    it serves a page, under GitHub's own privacy statement.</p>
+
+  <h2>Changes</h2>
+  <p>Version 1, 8 December 2026: first version. Each change is dated here; earlier versions are in the project's
+    <a href="https://github.com/kek-tilen/RecallSpring/commits/main/site/privacy/index.html">history on GitHub</a>.</p>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>RecallSpring is free software under the <a href="https://github.com/kek-tilen/RecallSpring/blob/main/LICENSE">AGPL-3.0</a>.</span>
+    <span><a href="./">Privacy</a> · <a href="../retention/">Data retention</a> · This site uses no cookies and no trackers.</span>
+  </div>
+</footer>
+</body>
+</html>

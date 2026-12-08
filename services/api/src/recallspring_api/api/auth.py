@@ -388,6 +388,27 @@ def _has_users(db: Session) -> bool:
     return bool(db.scalar(select(exists().where(User.id.isnot(None)))))
 
 
+PRIVACY_URL = "https://recallspring.org/privacy/"
+RETENTION_URL = "https://recallspring.org/retention/"
+
+
+@router.get("/operator")
+def operator_info() -> dict[str, Any]:
+    """Who runs this server (the controller under the GDPR), from RS_OPERATOR_NAME and RS_OPERATOR_CONTACT, with the
+    Privacy Notice and the Data Retention & Deletion Policy. Public: the join and sign-in pages show it."""
+    s = get_settings()
+    contact = s.operator_contact
+    kind = None if contact is None else ("web" if contact.startswith("https://") else "email")
+    return {
+        "name": s.operator_name,
+        "contact": contact,
+        "contact_kind": kind,
+        "named": s.operator_name is not None and contact is not None,
+        "privacy_url": PRIVACY_URL,
+        "retention_url": RETENTION_URL,
+    }
+
+
 @router.get("/setup")
 def setup_status(request: Request, db: Session = Depends(get_db)) -> dict[str, object]:
     """Whether this install still needs its first account, and whether this browser may create it."""

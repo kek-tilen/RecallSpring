@@ -9,6 +9,7 @@ import { keys } from "../queries";
 import type { SessionInfo } from "../types";
 import { FirstRunForm } from "./Welcome";
 import { leaveTyping } from "../typing";
+import { OperatorNote } from "../components/Privacy";
 
 type Refusal = "disabled" | "not_local" | "needs_code";
 
@@ -200,6 +201,7 @@ function SignIn() {
           </p>
         )}
         <p className="muted tiny">This sign-in is RecallSpring's own. It is separate from any AI assistant or provider.</p>
+        <OperatorNote />
       </form>
     </main>
   );

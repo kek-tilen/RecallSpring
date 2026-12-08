@@ -7,6 +7,7 @@ from the home folder); a ``.env`` in the current folder still overrides it, and 
 from __future__ import annotations
 
 import ipaddress
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
@@ -14,6 +15,8 @@ from typing import Any, Literal
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+EMAIL_RE = re.compile(r"[^@\s<>\"']+@[^@\s<>\"']+\.[^@\s<>\"'.]+")
+HTTPS_RE = re.compile(r"https://[^\s<>\"']+")
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 _API_ENV = Path(__file__).resolve().parents[2] / ".env"  # services/api/.env (absent in an installed package)
 
@@ -81,6 +84,12 @@ class Settings(BaseSettings):
     # ADR-016: "cloud" when one server holds many unrelated learners. It switches on the stricter rules (no synced
     # folder of everyone's material; more follow); "self_hosted" is one owner's install, as before.
     deployment: Literal["self_hosted", "cloud"] = "self_hosted"
+    # Who runs this server (2026-12-08): the controller under the GDPR. Shown on the join and sign-in pages and in
+    # Settings › Data & backups › Privacy, next to the Privacy Notice and the Data Retention & Deletion Policy on
+    # recallspring.org, which describe every server. Kept in the server's settings, never in Git.
+    operator_name: str | None = Field(default=None, max_length=120)
+    # An e-mail address or an https address where learners reach the operator about their data.
+    operator_contact: str | None = Field(default=None, max_length=200)
     # ADR-016 §3a: how many accounts this server takes (RS_MAX_ACCOUNTS); None = no limit (one owner's install).
     # Allowances are not reserved: the operator sets this from the disk size, the allowance and the measured use.
     max_accounts: int | None = Field(default=None, ge=1)
@@ -171,6 +180,25 @@ class Settings(BaseSettings):
     def _empty_is_none(cls, v: Any) -> Any:
         # Docker Compose passes an unset RS_REMOTE_URL as an empty string: the same as not set.
         return None if isinstance(v, str) and not v.strip() else v
+
+    @field_validator("operator_name", "operator_contact", mode="before")
+    @classmethod
+    def _operator_text(cls, v: Any) -> Any:
+        if not isinstance(v, str):
+            return v
+        v = v.strip()
+        if not v:
+            return None
+        if any(ord(c) < 32 or ord(c) == 127 for c in v):
+            raise ValueError("RS_OPERATOR_NAME / RS_OPERATOR_CONTACT: no control characters")
+        return v
+
+    @field_validator("operator_contact")
+    @classmethod
+    def _operator_contact(cls, v: str | None) -> str | None:
+        if v is None or EMAIL_RE.fullmatch(v) or HTTPS_RE.fullmatch(v):
+            return v
+        raise ValueError("RS_OPERATOR_CONTACT: an e-mail address or an https:// address")
 
     @field_validator("trusted_proxies")
     @classmethod

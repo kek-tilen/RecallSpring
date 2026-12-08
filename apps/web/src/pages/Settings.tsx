@@ -19,6 +19,7 @@ import { GettingItBack, RecentlyDeletedRow } from "../components/DataRows";
 import { RestoreFromBackupRow, ServerAlerts, ServerRestoreRequests, useWaitingRestores } from "../components/RestoreRequests";
 import { DeleteMyAccountRow, YourSpaceRow } from "../components/DeleteForGood";
 import { CloudCopyRow } from "../components/CloudCopy";
+import { OperatorReminder, PrivacyRow } from "../components/Privacy";
 import { OffsiteCopyRow } from "../components/OffsiteCopy";
 import { DriveRow } from "../components/DriveRow";
 import { ExportRow } from "../components/ExportRow";
@@ -1059,6 +1060,7 @@ export function SettingsPage() {
                 </div>
                 <ExportRow />
                 <DriveRow />
+                <PrivacyRow />
               </div>
               {backup.data && <BackupDetails b={backup.data} />}
             </Section>
@@ -1091,6 +1093,9 @@ export function SettingsPage() {
           )}
           {current === "server" && operator && (
             <Section id="server">
+              <div style={{ marginBottom: 16 }}>
+                <OperatorReminder />
+              </div>
               <ServerSettings />
               <div className="stack" style={{ marginTop: 16 }}>
                 <ServerRestoreRequests />

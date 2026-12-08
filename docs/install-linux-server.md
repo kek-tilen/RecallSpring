@@ -52,6 +52,13 @@ The install prints a one-time link with your address. Open it once the proxy wor
 **Already installed?** Add `RS_BIND`, `RS_REMOTE_URL` and `RS_TRUSTED_PROXIES` to the `.env` in the install folder,
 then `recallspring start`.
 
+**Inviting others?** Name yourself as this server's operator: set `RS_OPERATOR_NAME` (a name) and
+`RS_OPERATOR_CONTACT` (an e-mail or an https address) in the `.env` in the install folder, then
+`recallspring start`. Learners see them on the join and sign-in pages and in Settings › Data & backups › Privacy, next
+to the [Privacy Notice](https://recallspring.org/privacy/) and the
+[Data Retention & Deletion Policy](https://recallspring.org/retention/). Under the GDPR you are the controller of
+their data. Until both are set, Settings › Server reminds you and the join page says the operator is not named.
+
 ### Firewall and SELinux
 
 - Docker opens its published ports itself, past firewalld's zones. Listening on the VPN address is what keeps

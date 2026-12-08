@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data Retention &amp; Deletion Policy · RecallSpring</title>
+<meta name="description" content="How long a RecallSpring server keeps each kind of data, and what deleting does.">
+<meta name="color-scheme" content="light dark">
+<link rel="canonical" href="https://recallspring.org/retention/">
+<link rel="icon" href="../assets/brand/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../assets/brand/favicon-32x32.png" sizes="32x32" type="image/png">
+<link rel="stylesheet" href="../page.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="../"><img src="../assets/brand/favicon.svg" alt="" width="32" height="32">RecallSpring</a>
+    <nav class="links" aria-label="Main">
+      <a class="hide-sm" href="../#how">How it works</a>
+      <a href="../#install">Install</a>
+      <a href="../privacy/">Privacy</a>
+      <a href="./" aria-current="page">Data retention</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <h1>Data Retention &amp; Deletion Policy</h1>
+  <p class="meta">Version 1 · effective 8 December 2026 · defaults of RecallSpring 1.x</p>
+
+  <p>How long a RecallSpring server keeps each kind of data, and what deleting does. These are the
+    <strong>defaults</strong>. An operator can change the backup schedule; your server shows its own in
+    <em>Settings › Data &amp; backups</em>. Who runs your server: see the <a href="../privacy/">Privacy Notice</a>.</p>
+
+  <div class="note"><strong>In short:</strong> what you delete waits 30 days in <em>Recently deleted</em>, then it is
+    removed for good. Backups may hold it up to 35 days more. With the defaults it is gone from every copy within
+    <strong>65 days</strong>, or within <strong>35 days</strong> if you use <em>Delete now</em> or delete your account.</div>
+
+  <div class="table-scroll">
+  <table>
+    <thead>
+      <tr><th scope="col">Data</th><th scope="col">Kept</th><th scope="col">Then</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Your material, notes, answers, grades, plan and History</td><td>As long as your account</td><td>Until you delete them</td></tr>
+      <tr><td>Something you deleted</td><td>30 days in <em>Recently deleted</em>, where you can bring it back</td><td>Removed for good; at once with <em>Delete now</em></td></tr>
+      <tr><td>Your account (<em>Delete my account</em>)</td><td>Removed within 24 hours (usually minutes), with everything in it</td><td>Leaves the backups as they expire</td></tr>
+      <tr><td>Backups on the server (encrypted)</td><td>Daily ones 7 days, weekly ones 4 weeks</td><td>Deleted by the server</td></tr>
+      <tr><td>Off-site backup copy (encrypted, if the operator uses one)</td><td>28 days, then 7 days in the storage's recycle bin</td><td>Deleted by the storage service</td></tr>
+      <tr><td>An export (ZIP) you made</td><td>24 hours</td><td>Deleted; at once with <em>Delete it now</em></td></tr>
+      <tr><td>An import waiting for your OK</td><td>7 days</td><td>Deleted</td></tr>
+      <tr><td>Your AI keys and connector sign-ins</td><td>Until you remove them</td><td>Deleted at once; never in backups</td></tr>
+      <tr><td>An assistant's sign-in you no longer use</td><td>30 days</td><td>Ended; the record is kept 30 days for History</td></tr>
+      <tr><td>Sign-in records (which account, when)</td><td>24 hours while signed in</td><td>Deleted 30 days after they ended</td></tr>
+      <tr><td>History of a removed account, and the server's own records</td><td>12 months, kind and time only</td><td>Deleted</td></tr>
+      <tr><td>IP addresses in server logs</td><td>Until the log rotates (usually a few days)</td><td>Overwritten</td></tr>
+      <tr><td>A request to restore from a backup</td><td>30 days after it was closed</td><td>Deleted</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2>Bringing something back from a backup</h2>
+  <p>After the 30 days you cannot bring something back yourself. Ask your operator in <em>Settings › Data &amp; backups
+    › Restore from a backup</em>. They can restore it only while a backup still holds it: usually up to 7 days back,
+    sometimes up to 5 weeks. Something you removed with <em>Delete now</em> comes back only if you say so in the request.
+    A deleted account never comes back.</p>
+
+  <h2>Deleted stays deleted</h2>
+  <p>If a whole server is ever restored from an older backup, RecallSpring removes again everything that was removed
+    for good. For this it keeps a list of ids only (no content), as long as a backup can hold what they name.</p>
+
+  <h2>Changes</h2>
+  <p>Version 1, 8 December 2026: first version. Each change is dated here; earlier versions are in the project's
+    <a href="https://github.com/kek-tilen/RecallSpring/commits/main/site/retention/index.html">history on GitHub</a>.</p>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>RecallSpring is free software under the <a href="https://github.com/kek-tilen/RecallSpring/blob/main/LICENSE">AGPL-3.0</a>.</span>
+    <span><a href="../privacy/">Privacy</a> · <a href="./">Data retention</a> · This site uses no cookies and no trackers.</span>
+  </div>
+</footer>
+</body>
+</html>

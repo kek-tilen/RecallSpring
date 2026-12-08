@@ -294,6 +294,10 @@ RS_REMOTE_URL=$URL
 RS_TRUSTED_PROXIES=${PROXIES:-127.0.0.1}
 RS_TIMEZONE=$(time_zone)
 RS_BACKUP_HOST_DIR=$BACKUPS
+# Who runs this server, shown to the learners next to the Privacy Notice (recallspring.org/privacy/). Set both when
+# anyone else uses it: a name, and an e-mail or https address for questions about their data.
+RS_OPERATOR_NAME=
+RS_OPERATOR_CONTACT=
 EOF
   if [ -n "$SYNC" ]; then
     mkdir -p "$SYNC/RecallSpring/Backups" "$SYNC/RecallSpring/Material" || fail "could not make $SYNC/RecallSpring"

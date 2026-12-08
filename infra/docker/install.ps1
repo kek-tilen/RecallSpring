@@ -192,6 +192,10 @@ RS_PORT=$Port
 RS_MCP_PORT=$McpPort
 RS_TIMEZONE=$tz
 RS_BACKUP_HOST_DIR=$(& $toDocker $Backups)
+# Who runs this server, shown to the learners next to the Privacy Notice (recallspring.org/privacy/). Set both when
+# anyone else uses it: a name, and an e-mail or https address for questions about their data.
+RS_OPERATOR_NAME=
+RS_OPERATOR_CONTACT=
 
 "@
     Write-Private (Join-Path $Dir ".env") ($envText -replace "`r`n", "`n")

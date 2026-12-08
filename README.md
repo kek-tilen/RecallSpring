@@ -232,6 +232,13 @@ The full guide, with updates, backups and troubleshooting: [docs/install-windows
 
 > **Status:** early development. Expect changes, and keep your own backups.
 
+## Privacy
+
+What a RecallSpring server keeps, and for how long: the [Privacy Notice](https://recallspring.org/privacy/) and the
+[Data Retention & Deletion Policy](https://recallspring.org/retention/). They describe every server; if others use
+yours, name yourself as its operator with `RS_OPERATOR_NAME` and `RS_OPERATOR_CONTACT`
+([docs/install-docker.md](docs/install-docker.md#3-your-first-account)).
+
 ## Contributing
 
 Issues and pull requests are welcome.

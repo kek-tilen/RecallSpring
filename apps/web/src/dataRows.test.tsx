@@ -97,7 +97,7 @@ describe("Data & backups rows", () => {
     setup({ restorable_days: 30, items: [] });
     await screen.findByRole("heading", { level: 3, name: "Getting it back" });
     const titles = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
-    expect(titles.slice(-6)).toEqual(["Getting it back", "Recently deleted", "Restore from a backup", "History", "Export", "Your cloud folder"]);
+    expect(titles.slice(-7)).toEqual(["Getting it back", "Recently deleted", "Restore from a backup", "History", "Export", "Your cloud folder", "Privacy"]);
     const details = screen.getByText("Backup details").closest("details")!;
     const history = screen.getByRole("heading", { level: 3, name: "History" });
     expect(history.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

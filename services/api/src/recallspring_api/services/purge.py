@@ -41,6 +41,7 @@ from ..ingest.storage import blob_path, render_key
 from ..models import (
     AiConversation,
     AuditEvent,
+    AuthSession,
     Base,
     Course,
     Fact,
@@ -60,6 +61,11 @@ from .events import audit
 log = logging.getLogger(__name__)
 
 IDEMPOTENCY_HOURS = 24
+# The Data Retention & Deletion Policy (recallspring.org/retention/, 2026-12-08): a sign-in record goes 30 days after it
+# expired or was signed out; audit entries of no account (a removed account, the server's own work) after 12 months.
+# A learner's own History (actor = the learner) stays as long as the account.
+SESSION_KEEP_DAYS = 30
+AUDIT_KEEP_DAYS = 365
 ALWAYS_WITH_PARENT = {"study_target_scope"}
 MAX_CONDITIONS = 2000  # a guard: the plan of the largest case (an account) has a few hundred
 
@@ -352,7 +358,8 @@ def purge_account(db: Session, user_id: uuid.UUID) -> tuple[int, Files]:
 
 
 def run_due() -> dict[str, int]:
-    """Worker: accounts waiting to be removed, rows deleted more than 30 days ago, write replays older than 24 hours.
+    """Worker: accounts waiting to be removed, rows deleted more than 30 days ago, write replays older than 24 hours,
+    sign-in records 30 days after they ended and audit entries of no account after 12 months.
     Each in its own transaction; files after each commit. Safe to run again at any time."""
     done = {"accounts": 0, "rows": 0, "freed_bytes": 0, "replays": 0}
     with new_session() as db:
@@ -383,6 +390,22 @@ def run_due() -> dict[str, int]:
     with new_session() as db:
         old = clock.now() - timedelta(hours=IDEMPOTENCY_HOURS)
         done["replays"] = db.execute(delete(IdempotencyRecord).where(IdempotencyRecord.created_at < old)).rowcount or 0
+        db.commit()
+    with new_session() as db:  # sign-in records and audit entries past the retention policy
+        ended = clock.now() - timedelta(days=SESSION_KEEP_DAYS)
+        done["sessions"] = (
+            db.execute(
+                delete(AuthSession).where(or_(AuthSession.expires_at < ended, AuthSession.revoked_at < ended))
+            ).rowcount
+            or 0
+        )
+        old_audit = clock.now() - timedelta(days=AUDIT_KEEP_DAYS)
+        done["audit"] = (
+            db.execute(
+                delete(AuditEvent).where(AuditEvent.actor_id.is_(None), AuditEvent.occurred_at < old_audit)
+            ).rowcount
+            or 0
+        )
         db.commit()
     with new_session() as db:  # sign-ins of assistants (ADR-016 §9): old requests, tokens and registrations
         tidied = oauth.tidy(db)

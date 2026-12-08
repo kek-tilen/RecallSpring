@@ -8,6 +8,7 @@ import { keys } from "../queries";
 import { leaveTyping } from "../typing";
 import type { SessionInfo } from "../types";
 import { TimeZoneSelect, browserZone } from "./Welcome";
+import { OperatorNote } from "../components/Privacy";
 
 /**
  * Invitations and sign-in links (ADR-016 §1, 2026-12-06). The operator sends a link such as `/join#inv=…` or
@@ -188,6 +189,7 @@ export function JoinPage() {
         {join.isPending ? "Making your account…" : "Make my account"}
       </button>
       <p className="muted tiny">This account is RecallSpring&apos;s own. It is separate from Claude, ChatGPT and any AI provider.</p>
+      <OperatorNote />
     </Frame>
   );
 }

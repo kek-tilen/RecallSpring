@@ -327,6 +327,27 @@ next to Cloud copy. Guide: docs/offsite-azure.md.
 - **Rollback:** no migration. Stop it (or delete `offsite-azure.bin` and `offsite-status.json`); an older version
   ignores both.
 
+### Privacy Notice and Data Retention & Deletion Policy (2026-12-08)
+
+Two public pages on recallspring.org (`site/privacy/`, `site/retention/`; GitHub Pages, so they stay up when a server
+is down) describe what RecallSpring does on every server that runs it unchanged, with the defaults. They must match
+the code: change them in the same commit as a retention limit, a new kind of data or a new recipient, with a dated
+line under *Changes*.
+
+- **The operator (controller):** `RS_OPERATOR_NAME` and `RS_OPERATOR_CONTACT` (an e-mail or an `https://` address;
+  control characters and other forms are refused at start). `GET /auth/operator` (public) gives them with the two
+  page addresses; the join and sign-in pages and Settings › Data & backups › *Privacy* show them, and Settings ›
+  Server reminds the operator while either is empty. Never in Git.
+- **Limits the pages promise** (worker, `services/purge.py`, with the 10-minute purge): sign-in records
+  (`auth_sessions`) 30 days after they expired or were signed out; audit entries with no actor (a removed account,
+  the server's own work) after 12 months; a learner's own History stays as long as the account. Docker keeps each
+  container's log to 3 × 10 MB (`compose.yml`, `x-logging`), so IP addresses in the API's access log last until it
+  rotates. The rest were already limited: Recently deleted 30 days, exports 24 hours, staged imports 7 days, write
+  replays 24 hours, assistant sign-ins (30 days unused, ended ones 30 days, app registrations a year), closed restore
+  requests 30 days, backups 7 daily + 4 weekly, the off-site copy 28 + 7 days.
+- **Rollback:** no migration. An older version keeps sign-in records and audit entries again; the compose log limit can
+  stay.
+
 ### Export (`services/exports.py`, 2026-11-27)
 
 Settings → Data & backups → *Export* makes a ZIP of one learner's own records as plain files: material by course
