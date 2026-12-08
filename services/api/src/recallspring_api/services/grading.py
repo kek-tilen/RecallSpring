@@ -642,8 +642,10 @@ async def _save_connection(
             if add and row is None:
                 raise ApiError(409, "grading_not_set_up", "Set up grading in the app first.")
             target = None
-            if row is not None and not add:
-                target = _own_connection(db, user_id, wanted) if wanted else default_connection(db, row)
+            if wanted is not None and not add:  # a named connection is the learner's own, set up or not
+                target = _own_connection(db, user_id, wanted)
+            elif row is not None and not add:
+                target = default_connection(db, row)
             if add:
                 _check_room(db, user_id, new_connection=True)
             if _same_address(db, user_id, provider, base_url, target.id if target else None) is not None:

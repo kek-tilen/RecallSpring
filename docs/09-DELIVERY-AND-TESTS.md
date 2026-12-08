@@ -83,7 +83,7 @@
 | T-12 | Provider disconnect, quota or USD limit reached | App usable for notes/scheduling; no silent provider/model switch, no paid fallback |
 | T-13 | App restart | DB data, sources, notes, attempts and review dates persist |
 | T-14 | Export and restore | Full dataset plus original source files recovered; no secrets in export |
-| T-15 | Backend authorization | Cross-user access fails in test fixture even if single user in prod |
+| T-15 | Backend authorization | Cross-user access fails in test fixture even if single user in prod. Since 2026-12-08 `test_isolation.py` calls every API and connector operation (from the OpenAPI description) as a second learner with the first learner's ids: nothing of theirs is shown, every route about their records answers 404 (403 on the operator's pages, 401 on the transcriber's), no 422 hides the ownership check, and their own view is unchanged afterwards; a new kind of id fails it until the test has one |
 | T-16 | ProtectedApp health on private deploy | Container IDs and response baseline unchanged |
 | T-17 | Compose inspection | New services have no public DB/API binds, no shared existing volumes |
 | T-18 | 443 not configured | No public login goes live over HTTP |

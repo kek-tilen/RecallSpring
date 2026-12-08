@@ -15,15 +15,17 @@ from typing import Any
 
 import httpx
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from recallspring_api.ai import keys, openai_compat
 from recallspring_api.config import get_settings
 from recallspring_api.db import new_session
+from recallspring_api.main import create_app
 from recallspring_api.models import AiGradingConnection, AiGradingModel, AiGradingSettings, AiUsageLedger, AuditEvent
 from recallspring_api.services import grading
 
-from .conftest import Api
+from .conftest import Api, make_user
 from .test_grading_in_app import KEY, FakeAzure, _attempt, _ledger, _set_up
 
 OR_KEY = "sk-or-THIS-IS-SECRET-x7Pa"
@@ -222,6 +224,31 @@ def test_changing_a_connection_tests_it_at_its_own_address(owner_api: Api, azure
         {"provider": "azure_openai", "base_url": "https://my-res.openai.azure.com", "model": "x", "api_key": "k"},
     )
     assert r.status_code == 409 and r.json()["code"] == "grading_connection_exists"
+
+
+def test_another_learners_connection_is_not_found_even_before_their_own_setup(owner_api: Api, azure: FakeAzure) -> None:
+    """Found by the isolation sweep (2026-12-08): a learner without grading who named someone else's connection got a
+    first setup of their own instead of 404."""
+    _set_up(owner_api)
+    cid = _add_openrouter(owner_api).json()["connections"][1]["id"]
+    make_user("intruder")
+    with TestClient(create_app()) as other_client:
+        other = Api(other_client)
+        assert other.login("intruder").status_code == 200
+        sent = len(azure.requests)
+        body = {
+            "provider": "openai_compatible",
+            "base_url": OR_URL,
+            "model": OR_MODEL,
+            "api_key": "k",
+            "monthly_limit_usd": 5,
+            "price_in_per_mtok": 0.1,
+            "price_out_per_mtok": 0.3,
+        }
+        r = other.put(f"/settings/grading/connections/{cid}", body)
+        assert r.status_code == 404 and r.json()["code"] == "grading_connection_not_found"
+        assert len(azure.requests) == sent  # nothing was sent anywhere
+        assert other.get("/settings/grading").json().get("connections", []) == []
 
 
 def test_a_default_from_another_connection_moves_the_rollback_mirror(owner_api: Api, azure: FakeAzure) -> None:
