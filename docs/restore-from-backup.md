@@ -65,6 +65,13 @@ knows (they can no longer withdraw it).
 
    The request becomes **Done**; the learner sees what came back in Settings and in History.
 
+**From a copy elsewhere:** `--backups <folder>` reads the backups from another backup folder instead of this
+server's, for example a weekly copy downloaded from Azure (docs/offsite-azure.md) or a folder from Cloud copy:
+
+```sh
+recallspring restore-learner --request 7f3c2a91 --backups ./offsite --from 2026-12-06 --identity - < recovery-key.txt
+```
+
 "Everything that is missing" takes one backup per run. If an older backup has more, run it again with that one;
 each run only fills in what is still missing.
 

@@ -97,6 +97,7 @@
 | T-26 | Connector answer capture | Form path stores the exact typed text; transcription path is flagged `assistant_transcription` |
 | T-27 | Fabricated evidence ref in `record_assessment` | Ref dropped, grade downgraded to `provisional`, schedule not lengthened |
 | T-28 | A learner asks to restore a course that is gone for good (2026-12-08) | `restore-learner` lists the backups that hold it, a dry run changes nothing, `--apply` inserts only missing rows of that learner (never another's, never sign-ins or tokens), keeps a taken name as "(restored)", restores files byte for byte, works out review dates again and marks the request Done; *Delete now* stays out unless the learner said so and the operator allows it; the removed-for-good list never removes it again (tests/test_learner_restore.py) |
+| T-29 | A weekly off-site copy to Azure Blob with an add-only key (2026-12-08) | Keys that can read, write or delete, account or blob SAS, non-https or ending keys are refused with the reason; the address never reaches a response, the audit, an idempotency record or the status file; a weekly copy is complete on its own and a downloaded copy restores a learner with `restore-learner --backups`; one copy a week; a failed copy retries and resumes without uploading again, a damaged block is refused; a withdrawn key and the key's end are warned on Today and by phone once each, then the copy pauses until a new key; only the operator (tests/test_offsite.py with a fake Azure; offsiteCopy.test.tsx) |
 
 ## Handoffs and proof required for every milestone
 

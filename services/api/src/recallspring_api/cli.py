@@ -24,8 +24,12 @@ recallspring restore-requests [list | close <id> --not-possible "<why>"]
                                                  (learners' requests to restore something from a backup)
 recallspring restore-learner --request <id> [--from <snapshot or date>] [--course-id <id>]
                              [--include-deleted-on-purpose] [--apply] [--identity -|<key file>]
+                             [--backups <folder>]
                                                  (without --from: which backups hold it; with --from: a dry run;
-                                                 --apply restores what is missing; the recovery key on stdin)
+                                                 --apply restores what is missing; the recovery key on stdin;
+                                                 --backups: e.g. a weekly copy downloaded from Azure)
+recallspring offsite [status | set --sas - | copy | stop]
+                                                 (the weekly off-site copy to Azure Blob; the key on stdin)
 """
 
 from __future__ import annotations
@@ -526,8 +530,51 @@ def restore_requests_cli(action: str, request: str | None, why: str | None) -> i
     return 0
 
 
+def offsite_cli(action: str, sas: str | None) -> int:
+    """The weekly off-site copy to Azure Blob (offsite.py) from the server, e.g. where Settings cannot change
+    backups. The key is read from stdin only, so it never lands in the shell history."""
+    from . import offsite
+
+    try:
+        if action == "set":
+            if sas != "-":
+                print("Usage: recallspring offsite set --sas - < sas.txt  (the address on stdin)", file=sys.stderr)
+                return 2
+            offsite.set_key(sys.stdin.read(offsite.MAX_URL + 2).strip())
+            print("Saved. The first copy runs now…")
+            action = "copy"
+        if action == "copy":
+            st = offsite.copy("manual")
+            if st.get("state") != "ok":
+                print(f"Copy failed: {(st.get('error') or {}).get('message', 'see the log')}", file=sys.stderr)
+                return 1
+        if action == "stop":
+            offsite.stop()
+            print("Off-site copy stopped. The copies in Azure stay until Azure deletes them.")
+            return 0
+    except offsite.OffsiteError as exc:
+        print(f"Refused ({exc.code}): {exc.message}", file=sys.stderr)
+        return 1
+    v = offsite.view()
+    if v["state"] == "off":
+        print("Off-site copy: off. Set it up with: recallspring offsite set --sas - < sas.txt")
+        return 0
+    print(f"Off-site copy: {v['state']} · Azure {v['account']}/{v['container']} · key ends {v['expires_at'][:10]}")
+    if v.get("last_success_at"):
+        print(f"  last copy {v['last_success_at'][:16]} ({v['last_snapshot']}, {_size(v.get('bytes') or 0)})")
+    if v.get("error"):
+        print(f"  {v['error']['message']}")
+    return 0
+
+
 def restore_learner(
-    request: str, snapshot: str | None, course_id: str | None, on_purpose: bool, apply: bool, identity: str | None
+    request: str,
+    snapshot: str | None,
+    course_id: str | None,
+    on_purpose: bool,
+    apply: bool,
+    identity: str | None,
+    backups: Path | None = None,
 ) -> int:
     import uuid as _uuid
 
@@ -540,7 +587,7 @@ def restore_learner(
         print(f"Request {str(row.id)[:8]} · {what}" + (f" (still there {row.when_text})" if row.when_text else ""))
         if snapshot is None:
             print("Looking through the backups, newest first…")
-            for snap in lr.find(row, key_text):
+            for snap in lr.find(row, key_text, backups):
                 found = snap["found"]
                 if not found:
                     print(f"  {snap['snapshot']}   not in this backup")
@@ -554,7 +601,7 @@ def restore_learner(
                     )
             print("Nothing changed. To see what a restore would bring back: add --from <snapshot>")
             return 0
-        folder = lr.choose(snapshot)
+        folder = lr.choose(snapshot, backups)
         outcome = lr.restore(
             row.id,
             folder,
@@ -696,6 +743,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     rl.add_argument("--apply", action="store_true", help="restore (without it: a dry run that changes nothing)")
     rl.add_argument("--identity", help="'-' reads the recovery key from stdin; or a key file")
+    rl.add_argument("--backups", type=Path, help="another backups folder, e.g. a weekly copy downloaded from Azure")
+    off = sub.add_parser("offsite", help="the weekly off-site copy to Azure Blob (status, set, copy, stop)")
+    off.add_argument("action", nargs="?", choices=["status", "set", "copy", "stop"], default="status")
+    off.add_argument("--sas", help="'-' reads the container SAS address from stdin (never on the command line)")
     args = parser.parse_args(argv)
     if args.command in ("restore-requests", "restore-learner"):
         import logging
@@ -704,8 +755,19 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "restore-requests":
             return restore_requests_cli(args.action, args.request, args.why)
         return restore_learner(
-            args.request, args.snapshot, args.course_id, args.include_deleted_on_purpose, args.apply, args.identity
+            args.request,
+            args.snapshot,
+            args.course_id,
+            args.include_deleted_on_purpose,
+            args.apply,
+            args.identity,
+            args.backups,
         )
+    if args.command == "offsite":
+        import logging
+
+        logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s %(message)s")
+        return offsite_cli(args.action, args.sas)
     if args.command in ("backup", "backup-status", "backup-restore"):
         import logging
 

@@ -790,7 +790,7 @@ export interface Plan {
 }
 
 export interface AttentionItem {
-  kind: "source" | "quiz" | "answers" | "duplicates" | "backup" | "cloud" | "export" | "drive";
+  kind: "source" | "quiz" | "answers" | "duplicates" | "backup" | "cloud" | "offsite" | "export" | "drive";
   id: string | null;
   course_id: string | null;
   title: string;
@@ -995,6 +995,41 @@ export interface BackupStatus {
   remove_unencrypted_pending: boolean;
   /** Cloud copy of the encrypted backups (2026-11-27). */
   cloud?: CloudView;
+  /** Weekly off-site copy to Azure Blob with an add-only key (2026-12-08). */
+  offsite?: OffsiteView;
+}
+
+/** What Settings shows of the off-site copy; never the key itself, only its public facts. */
+export interface OffsiteView {
+  state: "off" | "waiting" | "copying" | "ok" | "failing" | "paused";
+  keep_days: number;
+  guide: string;
+  account?: string;
+  container?: string;
+  /** The key's permission letters, e.g. "cl" (Create and List). */
+  permissions?: string;
+  expires_at?: string;
+  days_left?: number;
+  ends_soon?: boolean;
+  last_success_at?: string | null;
+  last_snapshot?: string | null;
+  bytes?: number | null;
+  files?: number | null;
+  /** Weekly copies made within keep_days, which Azure still holds. */
+  copies?: number;
+  next_copy_at?: string | null;
+  error?: { code: string; message: string; at: string | null } | null;
+  next_try_at?: string | null;
+  progress?: { snapshot: string; files: number; done: number; bytes: number; sent: number } | null;
+}
+
+/** The answer of Check: the key's public facts and the test file it wrote. */
+export interface OffsiteCheck {
+  account: string;
+  container: string;
+  permissions: string;
+  expires_at: string;
+  test_file: string;
 }
 
 /** A code to type at Google; the device code itself never reaches the browser. */

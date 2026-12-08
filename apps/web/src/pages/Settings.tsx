@@ -19,6 +19,7 @@ import { GettingItBack, RecentlyDeletedRow } from "../components/DataRows";
 import { RestoreFromBackupRow, ServerAlerts, ServerRestoreRequests, useWaitingRestores } from "../components/RestoreRequests";
 import { DeleteMyAccountRow, YourSpaceRow } from "../components/DeleteForGood";
 import { CloudCopyRow } from "../components/CloudCopy";
+import { OffsiteCopyRow } from "../components/OffsiteCopy";
 import { DriveRow } from "../components/DriveRow";
 import { ExportRow } from "../components/ExportRow";
 import { SignInRows } from "../components/SignInRows";
@@ -1038,6 +1039,7 @@ export function SettingsPage() {
                   </div>
                 )}
                 {backup.data && <CloudCopyRow b={backup.data} />}
+                {backup.data && <OffsiteCopyRow b={backup.data} />}
                 {backup.data && (
                   <div id="backup-encryption">
                     <BackupEncryption b={backup.data} />

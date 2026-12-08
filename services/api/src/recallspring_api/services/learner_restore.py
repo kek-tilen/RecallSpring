@@ -121,11 +121,22 @@ def snapshot_time(name: str) -> datetime:
     return datetime.strptime(name, backup.STAMP).replace(tzinfo=UTC)
 
 
-def choose(value: str) -> Path:
+def snapshots_in(root: Path | None = None) -> list[Path]:
+    """The backup folder's snapshots, or those of another folder laid out the same way (``--backups``: e.g. a
+    weekly copy downloaded from Azure, offsite.py), oldest first."""
+    if root is None:
+        return backup.snapshots()
+    folder = root / "snapshots"
+    if not folder.is_dir():
+        raise RestoreError("no_snapshot", f"{root} holds no backups (no snapshots folder).")
+    return sorted(p for p in folder.iterdir() if p.is_dir() and backup.SNAPSHOT_RE.match(p.name))
+
+
+def choose(value: str, root: Path | None = None) -> Path:
     """A snapshot by its name (20261126-030000) or a date (2026-11-26: the newest of that day)."""
-    names = backup.snapshots()
+    names = snapshots_in(root)
     if not names:
-        raise RestoreError("no_snapshot", f"There is no backup in {backup.backup_root()} yet.")
+        raise RestoreError("no_snapshot", f"There is no backup in {root or backup.backup_root()} yet.")
     for p in names:
         if p.name == value:
             return p
@@ -258,10 +269,10 @@ def _counts(conn: Connection, p: Plan) -> dict[str, int]:
     return out
 
 
-def find(row: RestoreRequest, key_text: str | None) -> list[dict[str, Any]]:
+def find(row: RestoreRequest, key_text: str | None, root: Path | None = None) -> list[dict[str, Any]]:
     """Every kept backup, newest first, and what it holds for the request. Changes nothing."""
     out = []
-    for folder in reversed(backup.snapshots()):
+    for folder in reversed(snapshots_in(root)):
         with opened(folder, key_text) as o, o.engine.connect() as conn:
             if row.scope == "course":
                 found = courses_named(conn, row.user_id, row.course_name or "")

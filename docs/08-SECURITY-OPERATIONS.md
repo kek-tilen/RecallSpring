@@ -292,6 +292,41 @@ stays the main copy.
   (once per run of failures), `backup.cloud_files_deleted`. Only the operator may connect or disconnect.
 - **Not yet:** a restore command that downloads by itself; telling whether a sync app has finished uploading.
 
+### Off-site copy to Azure Blob (`offsite.py`, 2026-12-08)
+
+Settings → Data & backups → *Off-site copy* (the operator; or `recallspring offsite set --sas - < sas.txt`) uploads the
+newest **encrypted** backup once a week to an Azure Blob container, with a key that can only add and list. It runs
+next to Cloud copy. Guide: docs/offsite-azure.md.
+
+- **Key:** a container SAS address (`sr=c`, `spr=https`, an `*.blob.core.windows.net` host). Refused: a key with any
+  permission beyond Create and List (Add is allowed: it only adds), so none that reads, writes or deletes; an account or blob SAS, a key
+  that ends within 7 days, or encryption off. *Check* writes `check/<time>-<random>.txt` and checks it is listed.
+  The address is sealed to the server identity in `secrets_dir/offsite-azure.bin` (as grading keys), never in the
+  database, a backup, History, the audit, logs, idempotency records or the browser; only the account, container,
+  permissions and end date are shown.
+- **What goes:** `weekly/<snapshot>/snapshots/<snapshot>/{db.dump.age, secret.json.age, manifest.json}` and
+  `weekly/<snapshot>/sealed/<hmac>.age` for every sealed file that snapshot needs, so each weekly copy is a backup
+  folder of its own (Azure's lifecycle rule deletes by age; shared files would be deleted under a newer copy). The
+  manifest goes last. Block blobs in 8 MiB blocks, each with `Content-MD5`, committed with `If-None-Match: *` and the
+  whole file's MD5; then the copy is listed and every size must match.
+- **When:** the first good encrypted backup on or after Sunday 00:00 (the server's zone), one per week; *Copy now* any
+  time. A run resumes: blobs already there with the right size are skipped (Create cannot overwrite). Failures wait
+  15 minutes, 1, 4, 12 hours; a withdrawn key (403) or a paused one waits at least 12 hours. One copy at a time
+  (advisory lock). Status in `RS_RUN_DIR/offsite-status.json`.
+- **Retention:** Azure's lifecycle rule deletes `weekly/` and `check/` 28 days after creation, soft delete keeps
+  them 7 more days; RecallSpring never deletes there (it cannot). The removed-for-good list keeps entries 35 + 7 days
+  while the off-site copy is on.
+- **Warnings:** Today → Needs attention (the operator) and the phone alert kind *offsite* (on by default): the key
+  ends in 60, 30 and 7 days; failing for a day; no copy for 9 days; paused once the key has ended (copying stops,
+  local backups go on, until a new key is pasted). Each alert once per event.
+- **Audited:** `backup.offsite_on`, `backup.offsite_key_replaced`, `backup.offsite_off`, `backup.offsite_failed`
+  (once per run of failures), with the account, container and end date only.
+- **Getting it back:** with the operator's own Azure account (azcopy or Storage Explorer); the downloaded
+  `weekly/<snapshot>` folder restores with `backup-restore --from <folder>`, or one learner's part with
+  `restore-learner --backups <folder>`.
+- **Rollback:** no migration. Stop it (or delete `offsite-azure.bin` and `offsite-status.json`); an older version
+  ignores both.
+
 ### Export (`services/exports.py`, 2026-11-27)
 
 Settings → Data & backups → *Export* makes a ZIP of one learner's own records as plain files: material by course

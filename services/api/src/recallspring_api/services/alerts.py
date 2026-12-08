@@ -7,8 +7,9 @@ a log. An alert never names a learner, a course or anything they wrote, and says
 most once an hour (``run_dir/alerts-state.json``). Sending never raises: a failed alert is logged and the work goes on.
 
 Kinds: a learner asks for a restore; a backup failed or none was made for ``alert_backup_days``; less than
-``alert_disk_gb`` free where the files are kept; no transcriber seen for ``alert_transcriber_minutes`` (off by
-default: a home computer that transcribes is often off at night).
+``alert_disk_gb`` free where the files are kept; the off-site copy fails, none was made for 9 days, or its key ends
+in 60, 30 or 7 days (each once, offsite.py); no transcriber seen for ``alert_transcriber_minutes`` (off by default: a
+home computer that transcribes is often off at night).
 """
 
 from __future__ import annotations
@@ -39,6 +40,7 @@ KINDS: dict[str, tuple[bool, str, str]] = {  # kind: (on by default, label in Se
     "restore_request": (True, "A learner asks for a restore", "New restore request. Open Settings › Server."),
     "backup": (True, "A backup fails, or none was made for {backup_days} days", "{backup}"),
     "disk": (True, "Disk space is low (below {disk_gb} GB)", "Disk space is low: {free} free."),
+    "offsite": (True, "The off-site copy fails, or its key ends soon", "{offsite}"),
     "transcriber": (
         False,
         "The transcriber cannot be reached for {transcriber_minutes} minutes",
@@ -230,6 +232,13 @@ def check_all() -> dict[str, bool]:
             free = None
         if free is not None and free < s.alert_disk_gb * 1024**3:
             sent["disk"] = send("disk", free=f"{free / 1024**3:.1f} GB")
+    if cfg["on"]["offsite"]:
+        from .. import offsite
+
+        for event, message in offsite.alert_messages():
+            if send("offsite", offsite=message):
+                offsite.mark_alerted(event)
+            break  # one an hour at most; the next round sends the next
     if cfg["on"]["transcriber"]:
         with new_session() as db:
             nodes = db.scalar(

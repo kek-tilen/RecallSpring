@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import backup, clock, cloud
+from .. import backup, clock, cloud, offsite
 from ..learning.scheduler import grade_text
 from ..models import (
     Assessment,
@@ -749,6 +749,8 @@ def attention(db: Session, user: User) -> list[dict[str, Any]]:
         if item := backup.attention_item():
             items.append(item)
         if item := cloud.attention_item():
+            items.append(item)
+        if item := offsite.attention_item():
             items.append(item)
         if item := accounts.attention_item():  # the learners' disk at 70 % or more (ADR-016 §3a)
             items.append(item)

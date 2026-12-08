@@ -148,6 +148,9 @@ The old database stays until you are sure; it is never deleted by a restore.
 
 To bring back only what **one learner** is missing (they ask in Settings › Data & backups), restore just that into the running server instead: `./recallspring admin restore-learner --request <id> --identity - < recovery-key.txt`; see [docs/restore-from-backup.md](restore-from-backup.md).
 
+For a weekly encrypted copy outside this server that the server itself cannot delete, see
+[docs/offsite-azure.md](offsite-azure.md) (Azure Blob, an add-only key).
+
 ## 8. Uninstall
 
 `recallspring uninstall` stops RecallSpring and removes its containers. Your data stays (Docker's volume and the

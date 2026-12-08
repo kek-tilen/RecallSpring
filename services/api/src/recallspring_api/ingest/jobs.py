@@ -27,7 +27,7 @@ from typing import Any
 from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.orm import Session
 
-from .. import backup, clock, cloud, runtime, singleton
+from .. import backup, clock, cloud, offsite, runtime, singleton
 from ..config import get_settings
 from ..db import new_session
 from ..models import Job, Source, SourceSection
@@ -488,6 +488,7 @@ def server_round(due: dict[str, float]) -> None:
         for step in (
             backup.run_if_due,
             cloud.copy_if_due,  # the encrypted backups to Google Drive, when connected (cloud.py)
+            offsite.copy_if_due,  # weekly to Azure Blob, add-only, when set up (offsite.py)
             chatgpt_import.expire_all,
             anki_import.expire_all,  # staged Anki decks (services/anki_import.py)
             exports.expire_all,  # finished exports are kept 24 hours

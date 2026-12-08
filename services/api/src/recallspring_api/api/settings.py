@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import backup, clock, cloud, cloud_folder
+from .. import backup, clock, cloud, cloud_folder, offsite
 from ..ai import siwc
 from ..config import get_settings
 from ..connector_auth import daily_limit, limit_off, limit_percent, new_token, used_today
@@ -160,6 +160,7 @@ def _backup_view(db: Session, user: User) -> dict[str, Any]:
     view = backup.status_view()
     view["can_change"] = get_settings().backup_settings_from_web and _backup_owner(db, user)
     view["cloud"] = cloud.view()
+    view["offsite"] = offsite.view()
     return view
 
 
@@ -433,6 +434,85 @@ def cloud_disconnect(
     except cloud.CloudError as exc:
         raise _cloud_error(exc) from exc
     return commit_with_response(db, ctx, payload, 200, _backup_view(db, ctx.user))
+
+
+# ---------------------------------------------------------------- off-site copy to Azure Blob (offsite.py, 2026-12-08)
+
+OFFSITE_STATUS = {
+    "key_invalid": 422,
+    "key_not_container": 422,
+    "key_permissions": 422,
+    "key_too_strong": 422,
+    "key_ending": 422,
+    "needs_encryption": 409,
+    "denied": 422,
+    "missing": 422,
+    "refused": 502,
+    "unreachable": 503,
+}
+
+
+def _offsite_error(exc: offsite.OffsiteError) -> ApiError:
+    return ApiError(OFFSITE_STATUS.get(exc.code, 502), f"offsite_{exc.code}", exc.message)
+
+
+class OffsiteKeyIn(BaseModel):
+    url: str = Field(min_length=1, max_length=offsite.MAX_URL)
+
+
+@router.post("/settings/backup/offsite/check")
+def offsite_check(payload: OffsiteKeyIn, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Check a key before saving it: what it can do, until when, and a test file written (nothing is saved)."""
+    _require_backup_owner(db, ctx.user)
+    db.rollback()
+    try:
+        return offsite.check_key(offsite.parse_key(payload.url))
+    except offsite.OffsiteError as exc:
+        raise _offsite_error(exc) from exc
+
+
+@router.put("/settings/backup/offsite")
+def offsite_set(
+    payload: OffsiteKeyIn, ctx: WriteCtx = Depends(write_ctx), db: Session = Depends(get_db)
+) -> JSONResponse:
+    """Save (or replace) the key, then copy now in the background. The key is never shown again; the idempotency
+    record holds neither the address nor a hash of it."""
+    if replay := replay_if_seen(db, ctx, None):
+        return replay
+    _require_backup_owner(db, ctx.user)
+    db.rollback()
+    try:
+        offsite.set_key(payload.url, actor_id=ctx.user.id, request_id=ctx.request_id)
+    except offsite.OffsiteError as exc:
+        raise _offsite_error(exc) from exc
+    offsite.copy_in_background(actor_id=ctx.user.id, request_id=ctx.request_id)
+    return commit_with_response(db, ctx, None, 200, _backup_view(db, ctx.user))
+
+
+@router.post("/settings/backup/offsite/copy")
+def offsite_copy_now(ctx: WriteCtx = Depends(write_ctx), db: Session = Depends(get_db)) -> JSONResponse:
+    """Copy the newest encrypted backup now, in the background; the page follows the status."""
+    if replay := replay_if_seen(db, ctx, None):
+        return replay
+    _require_backup_owner(db, ctx.user)
+    if offsite.stored() is None:
+        raise ApiError(409, "offsite_off", "No off-site copy is set up.")
+    if offsite.paused():
+        raise ApiError(409, "offsite_paused", "The key has ended. Paste a new one first.")
+    db.rollback()
+    offsite.copy_in_background(actor_id=ctx.user.id, request_id=ctx.request_id)
+    return commit_with_response(db, ctx, None, 202, _backup_view(db, ctx.user))
+
+
+@router.post("/settings/backup/offsite/stop")
+def offsite_stop(ctx: WriteCtx = Depends(write_ctx), db: Session = Depends(get_db)) -> JSONResponse:
+    """Forget the key. The copies in Azure stay until Azure's own rule deletes them."""
+    if replay := replay_if_seen(db, ctx, None):
+        return replay
+    _require_backup_owner(db, ctx.user)
+    db.rollback()
+    offsite.stop(actor_id=ctx.user.id, request_id=ctx.request_id)
+    return commit_with_response(db, ctx, None, 200, _backup_view(db, ctx.user))
 
 
 @router.get("/settings/study")

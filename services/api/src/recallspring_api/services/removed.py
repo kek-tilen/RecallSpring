@@ -133,8 +133,13 @@ def current() -> dict[tuple[str, uuid.UUID], Entry]:
 
 
 def keep_days() -> int:
+    """As long as any copy can still hold what an entry names: the local backups, and the off-site copy in Azure
+    (28 days plus 7 of soft delete) when it is set up; plus a week."""
+    from .. import offsite
+
     days = backup.retention_days()
-    return (days if days is not None else KEEP_DAYS_WITHOUT_BACKUPS) + KEEP_EXTRA_DAYS
+    days = days if days is not None else KEEP_DAYS_WITHOUT_BACKUPS
+    return max(days, offsite.keep_days() or 0) + KEEP_EXTRA_DAYS
 
 
 def trim() -> int:
