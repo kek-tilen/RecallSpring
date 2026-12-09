@@ -21,6 +21,7 @@ import os
 import random
 import time
 import uuid
+from collections import deque
 from itertools import count
 from pathlib import Path
 from typing import Any
@@ -304,6 +305,17 @@ class Uploader(WebUser):
             time.sleep(5)
 
 
+WINDOW: deque[tuple[float, float, bool]] = deque()  # (when, response time ms, failed) of ordinary requests
+
+
+@events.request.add_listener
+def _remember(request_type: str, name: str, response_time: float, exception: Any, **_: Any) -> None:
+    """The stress criterion leaves out what waits on purpose: grading by the model (5-30 s) and parsing an upload."""
+    if request_type == "JOB" or "waits for the model" in name:
+        return
+    WINDOW.append((time.monotonic(), response_time, exception is not None))
+
+
 class Profile(LoadTestShape):
     """(users, spawn rate) over time for each test of the capacity test plan."""
 
@@ -318,11 +330,16 @@ class Profile(LoadTestShape):
         self.recovering_since: float | None = None
 
     def _breached(self) -> bool:
-        if self.runner is None:
+        """The criterion over the last minute of ordinary requests (WINDOW): p95 or the share of failures."""
+        cutoff = time.monotonic() - 60
+        while WINDOW and WINDOW[0][0] < cutoff:
+            WINDOW.popleft()
+        if len(WINDOW) < 50:
             return False
-        total = self.runner.stats.total
-        p95 = total.get_current_response_time_percentile(0.95) or 0
-        return p95 > self.p95_limit or total.fail_ratio > self.fail_limit
+        times = sorted(rt for _, rt, _ in WINDOW)
+        p95 = times[int(0.95 * (len(times) - 1))]
+        failed = sum(1 for *_, f in WINDOW if f) / len(WINDOW)
+        return p95 > self.p95_limit or failed > self.fail_limit
 
     def tick(self) -> tuple[int, float] | None:
         t = self.get_run_time()
