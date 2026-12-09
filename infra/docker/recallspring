@@ -33,6 +33,12 @@ BIND=$(value_of RS_BIND "$ENV_FILE")
 BIND=${BIND:-127.0.0.1}
 URL=$(value_of RS_REMOTE_URL "$ENV_FILE")
 LOCAL="http://$BIND:${PORT:-4318}" # where this computer reaches it; URL is the address people use behind a proxy
+DATA=$(value_of RS_DATA_HOST_DIR "$ENV_FILE") # the data folder, when it is not ./data (another disk)
+case "$DATA" in
+  '') DATA="$DIR/data" ;;
+  /* | [A-Za-z]:/*) ;;
+  *) DATA="$DIR/${DATA#./}" ;;
+esac
 
 dc() { # MSYS_NO_PATHCONV: Git Bash must not turn container paths such as /data into Windows paths
   if [ -f "$DIR/compose.local.yml" ]; then
@@ -157,7 +163,7 @@ cmd_update() {
 }
 
 cmd_uninstall() {
-  say "This stops RecallSpring and removes its containers. Your data stays in Docker's volume and in $DIR,"
+  say "This stops RecallSpring and removes its containers. Your data stays in Docker's volume and in $DATA,"
   say "and the backups stay where they are, so installing again in $DIR brings everything back."
   YES=0
   ask "Remove the containers?" || fail "nothing was changed."
@@ -169,8 +175,8 @@ cmd_uninstall() {
   exec 3<&-
   if [ "$answer" = "delete my data" ]; then
     dc down -v
-    rm -rf "$DIR/data" "$ENV_FILE"
-    say "Deleted the database and $DIR/data. Backups were kept; delete them yourself when you are sure."
+    rm -rf "$DATA" "$ENV_FILE"
+    say "Deleted the database and $DATA. Backups were kept; delete them yourself when you are sure."
   else
     say "Your data was kept."
   fi

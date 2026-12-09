@@ -151,16 +151,19 @@ function Invoke-Update([string[]]$options) {
 }
 
 function Invoke-Uninstall {
-    Say "This stops RecallSpring and removes its containers. Your data stays in Docker's volume and in $Dir,"
+    $data = Get-Value "RS_DATA_HOST_DIR" $EnvFile # the data folder, when it is not .\data (another disk)
+    if (-not $data) { $data = Join-Path $Dir "data" }
+    elseif (-not [IO.Path]::IsPathRooted($data)) { $data = Join-Path $Dir ($data -replace '^\.[\\/]', '') }
+    Say "This stops RecallSpring and removes its containers. Your data stays in Docker's volume and in $data,"
     Say "and the backups stay where they are, so installing again in $Dir brings everything back."
     if (-not (Confirm-Step "Remove the containers?" $false)) { Fail "nothing was changed." }
     Invoke-Dc down --remove-orphans
     $answer = Read-Host "Removed. To delete your data too, type: delete my data"
     if ($answer -eq "delete my data") {
         Invoke-Dc down -v
-        Remove-Item -LiteralPath (Join-Path $Dir "data") -Recurse -Force
+        Remove-Item -LiteralPath $data -Recurse -Force
         Remove-Item -LiteralPath $EnvFile -Force
-        Say "Deleted the database and $Dir\data. Backups were kept; delete them yourself when you are sure."
+        Say "Deleted the database and $data. Backups were kept; delete them yourself when you are sure."
     } else {
         Say "Your data was kept."
     }

@@ -174,7 +174,8 @@ you are sure.
 - Every container runs as a normal user (never root), with a read-only file system, no Linux capabilities,
   `no-new-privileges`, and memory and process limits. No host network, no privileged mode, no Docker socket.
 - The database is on an internal network with no way out and no port on your computer.
-- They can write only to the install folder's `data` folder, the backups folder and the sync folder you named.
+- They can write only to the install folder's `data` folder (or `RS_DATA_HOST_DIR`), the backups folder and the
+  sync folder you named.
 - The image runs in production mode (no API docs page; the first account needs the setup link) and makes no model
   calls of its own: tutoring happens in your assistant (Claude, Codex, ...), as in every RecallSpring install.
 

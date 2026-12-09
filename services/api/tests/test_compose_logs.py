@@ -24,3 +24,16 @@ def test_every_container_rotates_its_log() -> None:
     assert {"db", "migrate", "api", "worker", "mcp", "transcriber"} <= set(services)
     for name, block in services.items():
         assert "<<: *app" in block or "logging: *logging" in block, f"{name} keeps its log without a limit"
+
+
+def test_the_data_folder_can_live_on_a_bigger_disk() -> None:
+    """RS_DATA_HOST_DIR (2026-12-09): some installers give / only a part of the disk; the uploads may live elsewhere,
+    and uninstall deletes that folder, not an empty ./data."""
+    text = COMPOSE.read_text(encoding="utf-8")
+    app = text.split("x-app: &app\n", 1)[1].split("\nservices:\n", 1)[0]
+    assert "- ${RS_DATA_HOST_DIR:-./data}:/data" in app and "./data:/data" not in app.replace("-./data}", "")
+    assert "./data" not in _services(text)["mcp"]  # the connector has no data folder
+    wrapper = (COMPOSE.parent / "recallspring").read_text(encoding="utf-8")
+    assert 'DATA=$(value_of RS_DATA_HOST_DIR "$ENV_FILE")' in wrapper and 'rm -rf "$DATA" "$ENV_FILE"' in wrapper
+    ps1 = (COMPOSE.parent / "recallspring.ps1").read_text(encoding="utf-8")
+    assert 'Get-Value "RS_DATA_HOST_DIR" $EnvFile' in ps1 and "Remove-Item -LiteralPath $data -Recurse" in ps1

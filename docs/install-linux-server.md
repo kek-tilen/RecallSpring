@@ -47,6 +47,21 @@ curl -fsSL https://recallspring.org/install.sh | sh -s -- \
 `/opt/recallspring` must exist and belong to you first (`sudo mkdir /opt/recallspring && sudo chown $USER:
 /opt/recallspring`). Put the backups on another disk if you have one (`--backups`).
 
+**Uploads on a bigger disk.** The uploads, secrets and run state live in `data` in the install folder. Some
+installers give `/` only a part of the disk (Rocky Linux, RHEL and Alma: 70 GB, the rest in `/home`). To keep them
+elsewhere, stop RecallSpring, copy the folder with its owner and permissions, point `RS_DATA_HOST_DIR` in `.env`
+at it and start again; keep the old folder until the new one works:
+
+```sh
+recallspring backup && recallspring stop
+sudo cp -a /opt/recallspring/data /home/recallspring-data   # any folder on the bigger disk
+echo 'RS_DATA_HOST_DIR=/home/recallspring-data' >> /opt/recallspring/.env
+recallspring start
+```
+
+With SELinux enforcing, give the new folder the same label as the old one (`sudo chcon -R --reference
+/opt/recallspring/data /home/recallspring-data`). The database stays in Docker's own volume.
+
 The install prints a one-time link with your address. Open it once the proxy works (section 2).
 
 **Already installed?** Add `RS_BIND`, `RS_REMOTE_URL` and `RS_TRUSTED_PROXIES` to the `.env` in the install folder,

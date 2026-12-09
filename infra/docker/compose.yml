@@ -44,7 +44,8 @@ x-app: &app
     RS_OPERATOR_NAME: ${RS_OPERATOR_NAME:-}
     RS_OPERATOR_CONTACT: ${RS_OPERATOR_CONTACT:-}
   volumes:
-    - ./data:/data
+    # The uploads, secrets and run state; RS_DATA_HOST_DIR puts them on a bigger disk (docs/install-linux-server.md).
+    - ${RS_DATA_HOST_DIR:-./data}:/data
     - ${RS_BACKUP_HOST_DIR:-./backups}:/backups
   networks: [db, out]
   pids_limit: 512

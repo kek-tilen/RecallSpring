@@ -478,8 +478,8 @@ The one-command install for any computer with Docker (docs/install-docker.md). N
   lock for Linux (`infra/docker/linux_lock.py`).
 - **Containers:** read-only root file system, tmpfs `/tmp`, `cap_drop: ALL`, `no-new-privileges`, memory and pid
   limits, the user's uid/gid; no host network, no privileged mode, no Docker socket. Ports on 127.0.0.1 only.
-  PostgreSQL 16 sits on an internal network with no port and no way out. Writable: `./data`, the backups folder and
-  an optional sync folder (`compose.local.yml`).
+  PostgreSQL 16 sits on an internal network with no port and no way out. Writable: `./data` (or `RS_DATA_HOST_DIR`),
+  the backups folder and an optional sync folder (`compose.local.yml`).
 - **First account:** the loopback check of first run cannot work behind Docker's network, so the install issues a
   **setup link** (`recallspring setup-link`, `setup_link.py`): a 12-character one-time code (Crockford base32, about
   60 bits), only its SHA-256 kept in `RS_SECRETS_DIR/setup-link.json` (0600), valid 24 hours (1-168), one at a time,
