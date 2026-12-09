@@ -78,6 +78,9 @@ Delete `sas.txt` afterwards.
 
 - After the first good encrypted backup on or after Sunday (in the server's time zone), RecallSpring uploads it;
   one copy a week. **Copy now** uploads the newest backup at any time.
+- Right after encryption is turned on, every backup so far is unencrypted, so there is nothing to copy yet. The row
+  says **Waiting** (not a failure, no phone alert) and the copy starts after the next backup; **Back up now** starts it
+  sooner.
 - Each weekly copy is **complete on its own**: `weekly/<backup name>/` holds `snapshots/<backup name>/` (the
   encrypted database dump, the encrypted secrets and the manifest) and `sealed/` (every encrypted file that backup
   needs). The local backup folder stores a file once and shares it between backups, but Azure's rule deletes by age,

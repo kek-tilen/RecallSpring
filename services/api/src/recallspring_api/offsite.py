@@ -215,9 +215,28 @@ def _status_path() -> Path:
 def read_status() -> dict[str, Any]:
     try:
         data = json.loads(_status_path().read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
+    if not isinstance(data, dict):
+        return {}
+    if data.get("state") == "failing" and (data.get("error") or {}).get("code") == "no_backup":
+        data |= _WAITING  # recorded as a failure before 2026-12-09
+    return data
+
+
+WAITING_TEXT = "Only encrypted backups leave this server. The copy starts after the next encrypted backup."
+
+# No encrypted backup yet (encryption was just turned on): not a failure, nothing to alert. The worker copies after
+# the next encrypted backup (due() needs one).
+_WAITING: dict[str, Any] = {
+    "state": "waiting",
+    "waiting_for": "backup",
+    "error": None,
+    "failures": 0,
+    "failing_since": None,
+    "next_try_at": None,
+    "progress": None,
+}
 
 
 def _update_status(**changes: Any) -> dict[str, Any]:
@@ -459,7 +478,8 @@ def copy(
 def _copy_locked(key: Key, started: datetime, reason: str) -> dict[str, Any]:
     snaps = _encrypted_snapshots()
     if not snaps:
-        raise OffsiteError("no_backup", "There is no encrypted backup to copy yet.")
+        log.info("off-site copy waits for the first encrypted backup")
+        return _update_status(last_attempt_at=started.isoformat(), **_WAITING)
     snap = snaps[-1]
     files = _files(snap)
     total = 0
@@ -468,7 +488,7 @@ def _copy_locked(key: Key, started: datetime, reason: str) -> dict[str, Any]:
             raise OffsiteError("changed", "The backup changed while it was copied (a newer one replaced it).")
         total += path.stat().st_size
     progress = {"snapshot": snap.name, "files": len(files), "done": 0, "bytes": total, "sent": 0}
-    _update_status(state="copying", last_attempt_at=started.isoformat(), progress=progress)
+    _update_status(state="copying", waiting_for=None, last_attempt_at=started.isoformat(), progress=progress)
     sent = 0
 
     def count(n: int) -> None:
@@ -627,6 +647,7 @@ def view() -> dict[str, Any]:
         "copies": len(st.get("copies", [])),
         "next_copy_at": nxt.isoformat() if nxt else None,
         "error": st.get("error") if state in ("failing", "paused") else None,
+        "waiting_for": st.get("waiting_for") if state == "waiting" else None,
         "next_try_at": st.get("next_try_at"),
         "progress": st.get("progress"),
     }

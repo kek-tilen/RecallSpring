@@ -218,4 +218,13 @@ describe("Off-site copy", () => {
     expect(within(r).getByText(/Azure refused the key \(403\)/)).toBeTruthy();
     expect(within(r).getByText(/^Tries again /)).toBeTruthy();
   });
+  it("waits for the first encrypted backup without calling it a failure", async () => {
+    setup(status({ ...working, state: "waiting", waiting_for: "backup", last_success_at: null, copies: 0, error: null, next_try_at: null }));
+    const r = await screen.findByRole("heading", { level: 3, name: /^Off-site copy/ }).then(() => row());
+    expect(within(r).getByText("Waiting")).toBeTruthy();
+    expect(within(r).queryByText("Failed")).toBeNull();
+    expect(within(r).getByText(/waiting for the first encrypted backup/)).toBeTruthy();
+    expect(within(r).getByText(/Back up now starts it sooner/)).toBeTruthy();
+    expect(within(r).queryByText(/^Tries again /)).toBeNull();
+  });
 });

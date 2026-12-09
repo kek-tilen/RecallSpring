@@ -342,10 +342,53 @@ def test_the_command_takes_the_key_on_stdin_only(
             return sas() + "\n"
 
     monkeypatch.setattr("sys.stdin", Stdin())
-    assert cli(["offsite", "set", "--sas", "-"]) == 1  # saved, but there is no backup to copy yet
+    assert cli(["offsite", "set", "--sas", "-"]) == 0  # saved; no encrypted backup to copy yet is not a failure
     captured = capsys.readouterr()
-    assert "Saved." in captured.out and "no encrypted backup" in captured.err
+    assert "Saved." in captured.out and "Nothing to copy yet" in captured.out and captured.err == ""
     assert cli(["offsite"]) == 0
     out = capsys.readouterr().out
     assert "rsbackuptest/recallspring-offsite" in out and "2027-09-30" in out
     _secret_free(out)
+
+
+@pytest.mark.usefixtures("backups")
+def test_no_encrypted_backup_yet_is_waiting_not_a_failure(
+    owner_api: Api,
+    azure: FakeAzure,
+    frozen: FrozenClock,
+    phone: Phone,  # noqa: F811 - the fixture
+    settings: Any,
+    monkeypatch: Any,
+) -> None:
+    # Encryption just turned on: every backup so far is unencrypted, so there is nothing to copy yet.
+    monkeypatch.setattr(settings, "alert_disk_gb", 0)
+    monkeypatch.setattr(backup, "encryption", lambda: {"key_id": "k", "key_created_at": "2026-11-01T00:00:00Z"})
+    assert owner_api.put("/server/alerts", {"url": "https://ntfy.example.org/rs-topic"}).status_code == 200
+    assert owner_api.put("/settings/backup/offsite", {"url": sas()}).status_code == 200
+    assert owner_api.post("/settings/backup/offsite/copy").status_code == 202
+
+    view = owner_api.get("/settings/backup").json()["offsite"]
+    assert view["state"] == "waiting" and view["waiting_for"] == "backup" and view["error"] is None
+    assert view["next_try_at"] is None and offsite.due() is False
+    alerts.check_all()
+    assert phone == [] and offsite.attention_item() is None
+    with new_session() as db:
+        actions = db.scalars(select(AuditEvent.action).where(AuditEvent.action.like("backup.offsite%"))).all()
+    assert "backup.offsite_failed" not in actions
+
+    # A status written as a failure by an earlier version reads as waiting too.
+    offsite._update_status(
+        state="failing",
+        error={"code": "no_backup", "message": "There is no encrypted backup to copy yet.", "at": None},
+        failures=1,
+        failing_since=frozen().isoformat(),
+        waiting_for=None,
+    )
+    assert offsite.view()["state"] == "waiting" and offsite.view()["waiting_for"] == "backup"
+    alerts.check_all()
+    assert phone == []
+
+    # The first encrypted backup arrives: the worker copies it and waiting ends.
+    snap = backup.backup_root() / "snapshots" / frozen().strftime(backup.STAMP)
+    monkeypatch.setattr(offsite, "_encrypted_snapshots", lambda: [snap])
+    assert offsite.due() is True

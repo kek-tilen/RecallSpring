@@ -545,7 +545,9 @@ def offsite_cli(action: str, sas: str | None) -> int:
             action = "copy"
         if action == "copy":
             st = offsite.copy("manual")
-            if st.get("state") != "ok":
+            if st.get("waiting_for") == "backup":
+                print(f"Nothing to copy yet: {offsite.WAITING_TEXT}")
+            elif st.get("state") != "ok":
                 print(f"Copy failed: {(st.get('error') or {}).get('message', 'see the log')}", file=sys.stderr)
                 return 1
         if action == "stop":
@@ -564,6 +566,8 @@ def offsite_cli(action: str, sas: str | None) -> int:
         print(f"  last copy {v['last_success_at'][:16]} ({v['last_snapshot']}, {_size(v.get('bytes') or 0)})")
     if v.get("error"):
         print(f"  {v['error']['message']}")
+    if v.get("waiting_for") == "backup":
+        print(f"  {offsite.WAITING_TEXT}")
     return 0
 
 

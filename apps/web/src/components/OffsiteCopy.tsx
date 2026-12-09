@@ -45,12 +45,14 @@ function summary(o: OffsiteView): string {
   if (o.state === "copying") return `${head} · ${copyingText(o)}`;
   const last = o.last_success_at ? `last copy ${dateTime(o.last_success_at)}` : "not copied yet";
   if (o.state === "failing") return `${head} · ${last} · ${o.error?.message ?? ""}`;
+  if (o.state === "waiting" && o.waiting_for === "backup") return `${head} · waiting for the first encrypted backup`;
   if (o.state === "waiting" || !o.last_success_at) return `${head} · the first copy starts soon`;
   const next = o.next_copy_at ? ` · next ${dateLabel(o.next_copy_at)}` : "";
   return `${head} · ${last} (${bytes(o.bytes ?? 0)}, checked)${next} · access until ${dateLabel(o.expires_at ?? "")}`;
 }
 
 function chipOf(o: OffsiteView): { tone: string; label: string } {
+  if (o.state === "waiting" && o.waiting_for === "backup") return { tone: "chip", label: "Waiting" };
   if (o.state !== "paused" && o.state !== "off" && o.state !== "failing" && o.ends_soon)
     return { tone: "chip warn", label: `Key ends in ${plural(o.days_left ?? 0, "day")}` };
   return CHIP[o.state];
@@ -256,6 +258,12 @@ export function OffsiteCopyRow({ b }: { b: BackupStatus }) {
           before then, or the weekly copy pauses.
         </p>
       )}
+      {o.waiting_for === "backup" && step === null && (
+        <p className="small muted" style={{ margin: "0 0 8px" }}>
+          Only encrypted backups leave this server, and every backup so far was made before encryption was on. The copy starts after the next
+          backup; Back up now starts it sooner.
+        </p>
+      )}
       {o.state === "failing" && o.next_try_at && step === null && (
         <p className="small muted" style={{ margin: "0 0 8px" }}>
           Tries again {dateTime(o.next_try_at)}.
@@ -306,6 +314,11 @@ export function OffsiteCopyRow({ b }: { b: BackupStatus }) {
             </p>
           )}
           {o.error && <p className="small warn-text" style={{ margin: 0 }}>{o.error.message}</p>}
+          {o.waiting_for === "backup" && (
+            <p className="small muted" style={{ margin: 0 }}>
+              Waiting for the first encrypted backup. The copy starts after the next backup; Back up now starts it sooner.
+            </p>
+          )}
           {copyNow.error && <ErrorNote error={copyNow.error} />}
           <div className="row">
             {o.state !== "paused" && (

@@ -1019,6 +1019,8 @@ export interface OffsiteView {
   copies?: number;
   next_copy_at?: string | null;
   error?: { code: string; message: string; at: string | null } | null;
+  /** "backup": no encrypted backup to copy yet (encryption just turned on); not a failure. */
+  waiting_for?: "backup" | null;
   next_try_at?: string | null;
   progress?: { snapshot: string; files: number; done: number; bytes: number; sent: number } | null;
 }
