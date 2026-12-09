@@ -16,6 +16,9 @@ services:
       RS_LOADTEST: "1"
       # Test 5 sends hours of audio from few accounts: no daily limit per learner here (the default is 60 minutes).
       RS_TRANSCRIPTION_LEARNER_DAILY_MINUTES: "1440"
+      # A test day sends far more connector requests per synthetic learner than a real day (the default is 600 a
+      # day): without this, later runs measure the daily limit's 429 answers instead of the server.
+      RS_CONNECTOR_DAILY_REQUESTS_DEFAULT: "1000000"
     volumes:
       - ${LOADTEST_DIR:?set LOADTEST_DIR in loadtest.env}:/loadtest:ro
   worker:
