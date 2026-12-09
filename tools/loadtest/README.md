@@ -123,9 +123,10 @@ Needs the GPU and public-domain recordings (for example a few LibriVox chapters;
 instance's transcriber first if both would not fit in the GPU's memory. Then, in the test instance:
 
 ```sh
-ltc exec -T api python /loadtest/seed.py --learners 1 --prefix lta --transcriber-token-out /data/loadtest/transcriber-token
+ltc exec -T api python /loadtest/seed.py --learners 1 --prefix lta --out /data/loadtest/accounts-lta.json \
+  --transcriber-token-out /data/loadtest/transcriber-token
 # loadtest.env: COMPOSE_PROFILES=transcriber and RS_TRANSCRIBER_TOKEN=<that file's content>, then step 3 again
-LOADTEST_ACCOUNTS="$LT/data/loadtest/accounts.json" "$LT/venv/bin/python" tools/loadtest/transcribe.py --audio <folder>
+LOADTEST_ACCOUNTS="$LT/data/loadtest/accounts-lta.json" "$LT/venv/bin/python" tools/loadtest/transcribe.py --audio <folder>
 ```
 
 The test instance's transcriber downloads its own copy of the speech model the first time (about 3 GB). The result

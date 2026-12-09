@@ -71,10 +71,23 @@ def main(argv: list[str] | None = None) -> int:
             "Idempotency-Key": str(uuid.uuid4()),
         }
 
+    def call(method: str, url: str, **kw: Any) -> requests.Response:
+        # The server closes an idle kept-alive connection after a few seconds; a request sent just then gets no
+        # answer. Send it again on a new connection (the same Idempotency-Key, so a write is never done twice).
+        for attempt in range(3):
+            try:
+                return s.request(method, url, **kw)
+            except requests.ConnectionError:
+                if attempt == 2:
+                    raise
+                time.sleep(1)
+        raise AssertionError("unreachable")
+
     jobs = []
     for f in files:
         with f.open("rb") as fh:
-            r = s.post(
+            r = call(
+                "POST",
                 f"{api}/api/v1/sources",
                 files={"file": (f.name, fh)},
                 data={"course_id": acc["course_id"]},
@@ -88,7 +101,8 @@ def main(argv: list[str] | None = None) -> int:
     for j in jobs:
         # The worker first reads the recording's length; until then starting is refused, so try again for 5 min.
         for _ in range(60):
-            r = s.post(
+            r = call(
+                "POST",
                 f"{api}/api/v1/sources/{j['source']}/transcription",
                 json={},
                 headers=headers(),
@@ -103,7 +117,7 @@ def main(argv: list[str] | None = None) -> int:
     while pending:
         time.sleep(10)
         for j in list(pending):
-            view = s.get(f"{api}/api/v1/sources/{j['source']}/transcription", timeout=30).json()
+            view = call("GET", f"{api}/api/v1/sources/{j['source']}/transcription", timeout=30).json()
             state = state_of(view)
             if state in DONE:
                 j["state"], j["seconds"], j["audio_seconds"] = (
