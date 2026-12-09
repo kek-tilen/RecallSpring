@@ -118,6 +118,7 @@ services:
     networks: [out]
     mem_limit: 256m
     pids_limit: 128
+    logging: *logging
     restart: unless-stopped
 
   transcriber:

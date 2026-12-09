@@ -1,0 +1,26 @@
+"""The Data Retention & Deletion Policy promises that IP addresses in server logs last only until the log rotates
+(2026-12-08): every container of the Docker install keeps its log to 3 files of 10 MB."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+COMPOSE = Path(__file__).resolve().parents[3] / "infra" / "docker" / "compose.yml"
+
+
+def _services(text: str) -> dict[str, str]:
+    body = text.split("\nservices:\n", 1)[1].split("\nnetworks:\n", 1)[0]
+    parts = re.split(r"^  ([a-z][a-z0-9_-]*):\n", body, flags=re.M)
+    return dict(zip(parts[1::2], parts[2::2], strict=True))
+
+
+def test_every_container_rotates_its_log() -> None:
+    text = COMPOSE.read_text(encoding="utf-8")
+    anchor = text.split("x-logging: &logging\n", 1)[1].split("\n\n", 1)[0]
+    assert 'max-size: "10m"' in anchor and 'max-file: "3"' in anchor and "driver: json-file" in anchor
+    assert "x-app: &app\n  logging: *logging\n" in text
+    services = _services(text)
+    assert {"db", "migrate", "api", "worker", "mcp", "transcriber"} <= set(services)
+    for name, block in services.items():
+        assert "<<: *app" in block or "logging: *logging" in block, f"{name} keeps its log without a limit"
