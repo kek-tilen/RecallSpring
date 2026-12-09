@@ -29,7 +29,9 @@ server keeps a queue, and **transcriber nodes** that the server's owner runs pic
 | `RS_TRANSCRIPTION_LEASE_SECONDS` | 300 | a piece goes back to the queue when its node stops sending heartbeats |
 | `RS_TRANSCRIPTION_MAX_TRIES` | 3 | tries per piece before it is left out |
 
-Days are UTC days. The server needs ffmpeg (the full image has it).
+Days are UTC days. The server needs ffmpeg (the full image has it). In the Docker install, put the first three in
+the `.env` in the install folder, then `recallspring start`; Settings › Account & system › Transcription shows the
+limits in effect.
 
 ## Running a node
 

@@ -43,6 +43,10 @@ x-app: &app
     # Who runs this server (the controller under the GDPR): shown on the join and sign-in pages and in Settings.
     RS_OPERATOR_NAME: ${RS_OPERATOR_NAME:-}
     RS_OPERATOR_CONTACT: ${RS_OPERATOR_CONTACT:-}
+    # Transcription limits (docs/transcription.md): audio minutes a day per learner and for the whole server.
+    RS_TRANSCRIPTION: ${RS_TRANSCRIPTION:-auto}
+    RS_TRANSCRIPTION_LEARNER_DAILY_MINUTES: ${RS_TRANSCRIPTION_LEARNER_DAILY_MINUTES:-60}
+    RS_TRANSCRIPTION_SERVER_DAILY_MINUTES: ${RS_TRANSCRIPTION_SERVER_DAILY_MINUTES:-480}
   volumes:
     # The uploads, secrets and run state; RS_DATA_HOST_DIR puts them on a bigger disk (docs/install-linux-server.md).
     - ${RS_DATA_HOST_DIR:-./data}:/data

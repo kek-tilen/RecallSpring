@@ -37,3 +37,19 @@ def test_the_data_folder_can_live_on_a_bigger_disk() -> None:
     assert 'DATA=$(value_of RS_DATA_HOST_DIR "$ENV_FILE")' in wrapper and 'rm -rf "$DATA" "$ENV_FILE"' in wrapper
     ps1 = (COMPOSE.parent / "recallspring.ps1").read_text(encoding="utf-8")
     assert 'Get-Value "RS_DATA_HOST_DIR" $EnvFile' in ps1 and "Remove-Item -LiteralPath $data -Recurse" in ps1
+
+
+def test_transcription_limits_reach_the_containers() -> None:
+    """docs/transcription.md lists the daily limits as settings in .env (2026-12-09: they were documented but the
+    Docker install did not pass them on, so a changed limit had no effect). The defaults match the app's."""
+    from recallspring_api.config import Settings
+
+    app = COMPOSE.read_text(encoding="utf-8").split("x-app: &app\n", 1)[1].split("\nservices:\n", 1)[0]
+    fields = Settings.model_fields
+    for name, field in (
+        ("RS_TRANSCRIPTION", "transcription"),
+        ("RS_TRANSCRIPTION_LEARNER_DAILY_MINUTES", "transcription_learner_daily_minutes"),
+        ("RS_TRANSCRIPTION_SERVER_DAILY_MINUTES", "transcription_server_daily_minutes"),
+    ):
+        assert f"    {name}: ${{{name}:-{fields[field].default}}}\n" in app, name
+        assert f"`{name}`" in (COMPOSE.parents[2] / "docs" / "transcription.md").read_text(encoding="utf-8")
