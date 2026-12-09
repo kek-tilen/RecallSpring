@@ -1,0 +1,5 @@
+# Run output and the synthetic accounts never go into Git.
+results/
+accounts.json
+loadtest.env
+sample.pdf

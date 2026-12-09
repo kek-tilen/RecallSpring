@@ -1,0 +1,5 @@
+# The same rules as the API (these tools import it inside its container).
+extend = "../../services/api/pyproject.toml"
+
+[lint.isort]
+known-first-party = ["recallspring_api"]

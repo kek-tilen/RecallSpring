@@ -1,0 +1,45 @@
+# The load-test instance (tools/loadtest/README.md). Always together with infra/docker/compose.yml, the project name
+# recallspring-loadtest and loadtest.env, so its containers, database volume, networks, ports and folders are all
+# its own:
+#
+#   docker compose -p recallspring-loadtest --project-directory "$LT" -f infra/docker/compose.yml \
+#     -f tools/loadtest/compose.loadtest.yml --env-file "$LT/loadtest.env" up -d
+#
+# Never with the live project or its .env. RS_LOADTEST=1 lets seed.py run; the fake provider answers grading.
+
+services:
+  migrate:
+    environment:
+      RS_LOADTEST: "1"
+  api:
+    environment:
+      RS_LOADTEST: "1"
+      # Test 5 sends hours of audio from few accounts: no daily limit per learner here (the default is 60 minutes).
+      RS_TRANSCRIPTION_LEARNER_DAILY_MINUTES: "1440"
+    volumes:
+      - ${LOADTEST_DIR:?set LOADTEST_DIR in loadtest.env}:/loadtest:ro
+  worker:
+    environment:
+      RS_LOADTEST: "1"
+      RS_TRANSCRIPTION_LEARNER_DAILY_MINUTES: "1440"
+
+  fakeprovider:
+    image: ${RS_IMAGE:?set RS_IMAGE in loadtest.env}
+    user: "${RS_UID:-10001}:${RS_GID:-10001}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: ["python", "/loadtest/fake_provider.py"]
+    environment:
+      FAKE_MIN_SECONDS: ${FAKE_MIN_SECONDS:-5}
+      FAKE_MAX_SECONDS: ${FAKE_MAX_SECONDS:-30}
+    volumes:
+      - ${LOADTEST_DIR:?set LOADTEST_DIR in loadtest.env}:/loadtest:ro
+    networks: [out]
+    mem_limit: 128m
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
