@@ -369,14 +369,20 @@ class Profile(LoadTestShape):
             if self.recovering_since is not None:
                 return (5, 10) if t - self.recovering_since < 300 else None
             step = int(t // 180)
-            users = min(10 + 10 * step, self.max_users)
+            start = int(os.environ.get("LOADTEST_START", "10"))  # a second run goes on where the first stopped
+            users = min(start + 10 * step, self.max_users)
             at_step_end = t % 180 > 170
-            if (at_step_end and step > 0 and self._breached()) or t >= 3600 or users >= self.max_users:
+            breached = at_step_end and step > 0 and self._breached()
+            if breached or t >= 3600 or users >= self.max_users:
                 self.broke_at = users
                 self.recovering_since = t
+                text = (
+                    f"criterion first missed at about {users} learners after {t:.0f} s\n"
+                    if breached
+                    else f"no criterion missed up to {users} learners (limit of the run after {t:.0f} s)\n"
+                )
                 Path(os.environ.get("LOADTEST_OUT", ".")).joinpath("stress-limit.txt").write_text(
-                    f"criterion first missed at about {users} learners after {t:.0f} s\n",
-                    encoding="utf-8",
+                    text, encoding="utf-8"
                 )
                 return (5, 10)
             return (users, 2)
