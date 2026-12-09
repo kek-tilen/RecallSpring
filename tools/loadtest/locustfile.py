@@ -302,7 +302,7 @@ class Uploader(WebUser):
                     context={},
                 )
                 return
-            time.sleep(5)
+            time.sleep(4)  # not 5: the server closes an idle connection after 5 s, and reusing it then fails
 
 
 WINDOW: deque[tuple[float, float, bool]] = deque()  # (when, response time ms, failed) of ordinary requests
@@ -338,8 +338,9 @@ class Profile(LoadTestShape):
             return False
         times = sorted(rt for _, rt, _ in WINDOW)
         p95 = times[int(0.95 * (len(times) - 1))]
-        failed = sum(1 for *_, f in WINDOW if f) / len(WINDOW)
-        return p95 > self.p95_limit or failed > self.fail_limit
+        failures = sum(1 for *_, f in WINDOW if f)
+        # At least 3 failures: with ~100 requests a minute, one stray failure alone would already be 1 %.
+        return p95 > self.p95_limit or (failures >= 3 and failures / len(WINDOW) > self.fail_limit)
 
     def tick(self) -> tuple[int, float] | None:
         t = self.get_run_time()
