@@ -14,8 +14,10 @@ services:
   api:
     environment:
       RS_LOADTEST: "1"
-      # Test 5 sends hours of audio from few accounts: no daily limit per learner here (the default is 60 minutes).
+      # Test 5 sends hours of audio from few accounts, more than once a day: no daily limit per learner (default 60
+      # minutes) or for the server (default 480) here.
       RS_TRANSCRIPTION_LEARNER_DAILY_MINUTES: "1440"
+      RS_TRANSCRIPTION_SERVER_DAILY_MINUTES: "100000"
       # A test day sends far more connector requests per synthetic learner than a real day (the default is 600 a
       # day): without this, later runs measure the daily limit's 429 answers instead of the server.
       RS_CONNECTOR_DAILY_REQUESTS_DEFAULT: "1000000"
@@ -25,6 +27,7 @@ services:
     environment:
       RS_LOADTEST: "1"
       RS_TRANSCRIPTION_LEARNER_DAILY_MINUTES: "1440"
+      RS_TRANSCRIPTION_SERVER_DAILY_MINUTES: "100000"
 
   fakeprovider:
     image: ${RS_IMAGE:?set RS_IMAGE in loadtest.env}

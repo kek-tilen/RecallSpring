@@ -44,6 +44,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--audio", required=True, type=Path)
     p.add_argument("--account", type=int, default=1, help="which synthetic learner (1 = the first)")
     p.add_argument("--out", type=Path, default=Path(os.environ.get("LOADTEST_OUT", ".")))
+    p.add_argument(
+        "--wait",
+        type=float,
+        default=0,
+        help="seconds to wait before uploading (several runs at once test the fair turns between learners)",
+    )
     args = p.parse_args(argv)
     api = os.environ.get("LOADTEST_API", "http://127.0.0.1:4418")
     if not api.startswith("http://127.0.0.1:"):
@@ -54,6 +60,7 @@ def main(argv: list[str] | None = None) -> int:
     if not files:
         sys.exit(f"no audio files in {args.audio}")
 
+    time.sleep(args.wait)
     s = requests.Session()
     if (
         s.post(

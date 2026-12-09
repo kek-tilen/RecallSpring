@@ -132,6 +132,12 @@ LOADTEST_ACCOUNTS="$LT/data/loadtest/accounts-lta.json" "$LT/venv/bin/python" to
 The test instance's transcriber downloads its own copy of the speech model the first time (about 3 GB). The result
 is the speed factor (hours of audio per hour) and how long the last file waited, in `transcription.csv`.
 
+Fair turns between learners: seed three learners into their own accounts file, then start three runs at once, each
+with its own folder, account and output folder: account 1 with several long recordings at once, accounts 2 and 3 with
+`--wait 60` and a short recording (a few minutes) or one long one. With fair turns the short one is done within
+seconds of its turn coming up and the long one of account 3 shares the transcriber with account 1, instead of
+waiting until account 1's queue is empty.
+
 ### 7. Read the results
 
 A test passes when, over its steady part:
