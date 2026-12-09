@@ -19,6 +19,7 @@ import secrets
 import sys
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -434,6 +435,7 @@ def main(argv: list[str] | None = None) -> int:
         help="empty: no in-app grading",
     )
     p.add_argument("--out", default="/data/loadtest/accounts.json")
+    p.add_argument("--parallel", type=int, default=8, help="learners seeded at the same time")
     p.add_argument(
         "--transcriber-token-out",
         default="",
@@ -445,13 +447,16 @@ def main(argv: list[str] | None = None) -> int:
         transcriber_token(Path(args.transcriber_token_out))
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    accounts, started = [], time.monotonic()
-    for n in range(1, args.learners + 1):
-        accounts.append(seed_learner(args.api, n, args.prefix, args.fake_provider or None))
-        print(
-            f"{accounts[-1]['username']}: {len(accounts[-1]['question_ids'])} questions",
-            flush=True,
-        )
+    started = time.monotonic()
+
+    def one(n: int) -> dict[str, Any]:
+        acc = seed_learner(args.api, n, args.prefix, args.fake_provider or None)
+        print(f"{acc['username']}: {len(acc['question_ids'])} questions", flush=True)
+        return acc
+
+    # Several at once: setting up grading waits 5-30 s for the (fake) model, like a real grading test.
+    with ThreadPoolExecutor(max_workers=args.parallel) as pool:
+        accounts = list(pool.map(one, range(1, args.learners + 1)))
     fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         json.dump(accounts, fh)

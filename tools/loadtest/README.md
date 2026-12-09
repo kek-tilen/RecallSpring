@@ -73,7 +73,7 @@ ltc exec -T api python /loadtest/seed.py --learners 200
 
 Each learner gets an account and a connector token, a course with a 5-part source, 5 concepts marked as studied, 10
 questions, one graded answer per concept 1-9 days old (so reviews are due, as for someone who has studied a while)
-and grading in the app through the fake provider. About 7 s per learner. It writes `data/loadtest/accounts.json` and
+and grading in the app through the fake provider (8 learners at a time, `--parallel`). It writes `data/loadtest/accounts.json` and
 `sample.pdf` (10 pages, for the uploader) in the test instance's data folder:
 
 ```sh
