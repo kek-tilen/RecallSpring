@@ -127,7 +127,10 @@ h1 { font-size: clamp(36px, 6vw, 58px); margin: 20px auto 16px; max-width: 16ch;
 .btn:hover { color: var(--ink); border-color: var(--muted); }
 .shot { margin: 48px auto 0; border: 1px solid var(--border); border-radius: 16px; overflow: hidden; background: var(--surface); }
 .shot img { display: block; width: 100%; height: auto; }
-.shot.video { margin-top: 0; }
+.shot.flush { margin-top: 0; }
+.hero .note { max-width: 46em; margin-left: auto; margin-right: auto; }
+.hero .transcript { text-align: left; max-width: 48em; margin: 12px auto 0; }
+.hero .transcript summary { text-align: center; }
 .shot video { display: block; width: 100%; height: auto; background: var(--surface); }
 .transcript { margin-top: 12px; color: var(--muted); font-size: 15px; }
 .transcript summary { cursor: pointer; }
@@ -250,38 +253,40 @@ footer a { color: var(--muted); }
       <a class="btn primary" href="#install">Install</a>
       <a class="btn" href="https://github.com/kek-tilen/RecallSpring">Source on GitHub</a>
     </div>
-    <div class="shot">
-      <img src="assets/screenshots/today.webp" width="1600" height="775" alt="Today: about how many minutes today and what they are made of, with the next step, this week and the coming midterm exams">
+    <div id="video" class="shot video">
+      <video controls playsinline preload="none" width="1600" height="900" poster="assets/screenshots/promo-poster.webp" aria-label="RecallSpring in under two minutes">
+        <source src="media/recallspring-promo.mp4" type="video/mp4">
+        <a href="media/recallspring-promo.mp4">Download the video (MP4, 28 MB)</a>
+      </video>
     </div>
+    <p class="note">RecallSpring in under two minutes: from a practice exam to your next step. Demo data, real screens,
+      music only; it starts without sound.</p>
+    <p class="note"><strong>The Cloud beta opens in January 2027, in time for your exams.</strong> Until then,
+      RecallSpring runs on your own computer: <a href="#install">Install</a>. Would you like an invitation? Write to
+      <a href="mailto:kektilen@proton.me?subject=RecallSpring%20Cloud%20beta%20invitation">kektilen@proton.me</a>.</p>
+    <details class="transcript">
+      <summary>Text in the video</summary>
+      <p>Music only, no voice. On screen: You studied it. Then you forget it, cram it again, mix it up, forget it
+        again, remember it. RecallSpring: connect once, then study in the chat you already use. Keep studying your
+        way: slide by slide, concept by concept, through questions. Bring what you already have. One sentence,
+        right in the chat you already use: a plan to your midterm. Answer right in the chat. Still your assistant:
+        ask it to draw it. Bring a lecture or a podcast; listen, read, jump to a chapter. Understanding, step by
+        step: Remember, Understand, Apply, Analyze, Evaluate, Create, graded at once with your own API key. Just a
+        fact to recall? You skip the bookkeeping, not the learning. Everything aims at your exam. Study where you
+        want, pick up where you left off. Make it yours. Now you know what's next. Nothing to install: try it in
+        the Cloud beta, recallspring.org. Free and open source. The Cloud beta opens in January 2027, in time for
+        your exams. Until then, RecallSpring runs on your own computer.</p>
+    </details>
   </div>
 
-  <section id="video">
+  <section id="today">
     <div class="wrap">
-      <h2>RecallSpring in under two minutes</h2>
-      <p class="sub">From a practice exam to your next step: plan, study in the chat, lectures, grades and facts,
-        everything aimed at your exam. Demo data, real screens.</p>
-      <div class="shot video">
-        <video controls playsinline preload="none" width="1600" height="900" poster="assets/screenshots/promo-poster.webp">
-          <source src="media/recallspring-promo.mp4" type="video/mp4">
-          <a href="media/recallspring-promo.mp4">Download the video (MP4, 28 MB)</a>
-        </video>
+      <h2>Your day at a glance</h2>
+      <p class="sub">Open RecallSpring and see about how long today takes and what it is made of, the next step, this
+        week and your coming exams. Demo data, real screen.</p>
+      <div class="shot flush">
+        <img src="assets/screenshots/today.webp" width="1600" height="775" loading="lazy" alt="Today: about how many minutes today and what they are made of, with the next step, this week and the coming midterm exams">
       </div>
-      <p class="note"><strong>The Cloud beta opens in January 2027, in time for your exams.</strong> Until then,
-        RecallSpring runs on your own computer: <a href="#install">Install</a>. Would you like an invitation? Write to
-        <a href="mailto:kektilen@proton.me?subject=RecallSpring%20Cloud%20beta%20invitation">kektilen@proton.me</a>.</p>
-      <details class="transcript">
-        <summary>Text in the video</summary>
-        <p>Music only, no voice. On screen: You studied it. Then you forget it, cram it again, mix it up, forget it
-          again, remember it. RecallSpring: connect once, then study in the chat you already use. Keep studying your
-          way: slide by slide, concept by concept, through questions. Bring what you already have. One sentence,
-          right in the chat you already use: a plan to your midterm. Answer right in the chat. Still your assistant:
-          ask it to draw it. Bring a lecture or a podcast; listen, read, jump to a chapter. Understanding, step by
-          step: Remember, Understand, Apply, Analyze, Evaluate, Create, graded at once with your own API key. Just a
-          fact to recall? You skip the bookkeeping, not the learning. Everything aims at your exam. Study where you
-          want, pick up where you left off. Make it yours. Now you know what's next. Nothing to install: try it in
-          the Cloud beta, recallspring.org. Free and open source. The Cloud beta opens in January 2027, in time for
-          your exams. Until then, RecallSpring runs on your own computer.</p>
-      </details>
     </div>
   </section>
 
@@ -514,6 +519,21 @@ document.querySelectorAll("button[data-copy]").forEach(function (button) {
     img.removeAttribute("src");
     if (opener) opener.focus();
   });
+})();
+</script>
+<script>
+// The video plays by itself without sound, unless the visitor asked for less motion or to save data; the player's own
+// controls pause it and turn the sound on.
+(function () {
+  var v = document.querySelector("#video video");
+  if (!v || !v.play) return;
+  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (navigator.connection && navigator.connection.saveData) return;
+  v.muted = true;
+  v.setAttribute("muted", "");
+  v.preload = "auto";
+  var p = v.play();
+  if (p && p.catch) p.catch(function () { /* blocked: the poster and the play button stay */ });
 })();
 </script>
 </body>
