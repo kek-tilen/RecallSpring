@@ -175,10 +175,11 @@ class Settings(BaseSettings):
     # keeps its own address, so sign-in limits count real clients and nobody can claim another address.
     trusted_proxies: str = "127.0.0.1"
 
-    @field_validator("remote_url", "secrets_key", mode="before")
+    @field_validator("remote_url", "secrets_key", "max_accounts", "learner_storage_bytes", mode="before")
     @classmethod
     def _empty_is_none(cls, v: Any) -> Any:
-        # Docker Compose passes an unset RS_REMOTE_URL as an empty string: the same as not set.
+        # Docker Compose passes an unset RS_REMOTE_URL (or RS_MAX_ACCOUNTS, ...) as an empty string: the same as not
+        # set.
         return None if isinstance(v, str) and not v.strip() else v
 
     @field_validator("operator_name", "operator_contact", mode="before")

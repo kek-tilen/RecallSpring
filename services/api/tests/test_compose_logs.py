@@ -53,3 +53,23 @@ def test_transcription_limits_reach_the_containers() -> None:
     ):
         assert f"    {name}: ${{{name}:-{fields[field].default}}}\n" in app, name
         assert f"`{name}`" in (COMPOSE.parents[2] / "docs" / "transcription.md").read_text(encoding="utf-8")
+
+
+def test_account_and_space_limits_reach_the_containers(monkeypatch) -> None:
+    """RS_MAX_ACCOUNTS and RS_LEARNER_STORAGE_BYTES (docs/08) are set in .env on a server for several learners
+    (2026-12-10: the Docker install did not pass them on). Unset, Compose passes an empty value: no limit."""
+    from recallspring_api.config import Settings
+
+    app = COMPOSE.read_text(encoding="utf-8").split("x-app: &app\n", 1)[1].split("\nservices:\n", 1)[0]
+    docs = (COMPOSE.parents[2] / "docs" / "08-SECURITY-OPERATIONS.md").read_text(encoding="utf-8")
+    for name in ("RS_MAX_ACCOUNTS", "RS_LEARNER_STORAGE_BYTES"):
+        assert f"    {name}: ${{{name}:-}}\n" in app, name
+        assert f"`{name}`" in docs, name
+    monkeypatch.setenv("RS_MAX_ACCOUNTS", "")
+    monkeypatch.setenv("RS_LEARNER_STORAGE_BYTES", "")
+    s = Settings(_env_file=None)
+    assert s.max_accounts is None and s.learner_storage_bytes is None
+    monkeypatch.setenv("RS_MAX_ACCOUNTS", "500")
+    monkeypatch.setenv("RS_LEARNER_STORAGE_BYTES", "524288000")
+    s = Settings(_env_file=None)
+    assert s.max_accounts == 500 and s.learner_storage_bytes == 500 * 1024**2
