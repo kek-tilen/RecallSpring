@@ -27,9 +27,9 @@
 <br/>
 
 <p align="center">
-  <a href="https://recallspring.org/#video"><img src="assets/screenshots/promo-video.webp" alt="Watch RecallSpring in a minute and a half (video on recallspring.org)" width="100%" /></a>
+  <a href="https://recallspring.org/#video"><img src="assets/screenshots/promo-video.webp" alt="Watch RecallSpring in under two minutes (video on recallspring.org)" width="100%" /></a>
   <br />
-  <sub>▶ <a href="https://recallspring.org/#video">RecallSpring in a minute and a half</a> (demo data, real screens). The Cloud beta opens in January 2027, in time for your exams. Until then, RecallSpring runs on your own computer. Would you like an invitation? Write to <a href="mailto:kektilen@proton.me">kektilen@proton.me</a>.</sub>
+  <sub>▶ <a href="https://recallspring.org/#video">RecallSpring in under two minutes</a> (demo data, real screens). The Cloud beta opens in January 2027, in time for your exams. Until then, RecallSpring runs on your own computer. Would you like an invitation? Write to <a href="mailto:kektilen@proton.me">kektilen@proton.me</a>.</sub>
 </p>
 
 <p align="center">
