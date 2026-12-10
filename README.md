@@ -27,6 +27,12 @@
 <br/>
 
 <p align="center">
+  <a href="https://recallspring.org/#video"><img src="assets/screenshots/promo-video.webp" alt="Watch RecallSpring in a minute and a half (video on recallspring.org)" width="100%" /></a>
+  <br />
+  <sub>▶ <a href="https://recallspring.org/#video">RecallSpring in a minute and a half</a> (demo data, real screens). The Cloud beta opens soon, by invitation; until then RecallSpring runs on your own computer.</sub>
+</p>
+
+<p align="center">
   <img src="assets/screenshots/today.webp" alt="Today: about how many minutes today and what they are made of, with the next step, this week and the coming midterm exams" width="100%" />
 </p>
 

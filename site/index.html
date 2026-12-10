@@ -127,6 +127,11 @@ h1 { font-size: clamp(36px, 6vw, 58px); margin: 20px auto 16px; max-width: 16ch;
 .btn:hover { color: var(--ink); border-color: var(--muted); }
 .shot { margin: 48px auto 0; border: 1px solid var(--border); border-radius: 16px; overflow: hidden; background: var(--surface); }
 .shot img { display: block; width: 100%; height: auto; }
+.shot.video { margin-top: 0; }
+.shot video { display: block; width: 100%; height: auto; background: var(--surface); }
+.transcript { margin-top: 12px; color: var(--muted); font-size: 15px; }
+.transcript summary { cursor: pointer; }
+.transcript p { margin: 8px 0 0; max-width: 48em; }
 
 section { padding: 64px 0; }
 section.alt { background: var(--surface); }
@@ -224,6 +229,7 @@ footer a { color: var(--muted); }
   <div class="wrap">
     <a class="brand" href="./"><img src="assets/brand/favicon.svg" alt="" width="32" height="32">RecallSpring</a>
     <nav class="links" aria-label="Main">
+      <a class="hide-sm" href="#video">Video</a>
       <a class="hide-sm" href="#why">Why</a>
       <a class="hide-sm" href="#how">How it works</a>
       <a class="hide-sm" href="#session">A session</a>
@@ -248,6 +254,34 @@ footer a { color: var(--muted); }
       <img src="assets/screenshots/today.webp" width="1600" height="775" alt="Today: about how many minutes today and what they are made of, with the next step, this week and the coming midterm exams">
     </div>
   </div>
+
+  <section id="video">
+    <div class="wrap">
+      <h2>RecallSpring in a minute and a half</h2>
+      <p class="sub">From a practice exam to your next step: plan, study in the chat, lectures, grades and facts,
+        everything aimed at your exam. Demo data, real screens.</p>
+      <div class="shot video">
+        <video controls playsinline preload="none" width="1600" height="900" poster="assets/screenshots/promo-poster.webp">
+          <source src="media/recallspring-promo.mp4" type="video/mp4">
+          <a href="media/recallspring-promo.mp4">Download the video (MP4, 27 MB)</a>
+        </video>
+      </div>
+      <p class="note"><strong>The Cloud beta opens soon, by invitation.</strong> Until then, RecallSpring runs on your
+        own computer: <a href="#install">Install</a>.</p>
+      <details class="transcript">
+        <summary>Text in the video</summary>
+        <p>Music only, no voice. On screen: You studied it. Then you forget it, cram it again, mix it up, forget it
+          again, remember it. RecallSpring: connect once, then study in the chat you already use. Keep studying your
+          way: slide by slide, concept by concept, through questions. Bring what you already have. One sentence,
+          right in the chat you already use: a plan to your midterm. Answer right in the chat. Still your assistant:
+          ask it to draw it. Bring a lecture or a podcast; listen, read, jump to a chapter. Understanding, step by
+          step: Remember, Understand, Apply, Analyze, Evaluate, Create, graded at once with your own API key. Just a
+          fact to recall? You skip the bookkeeping, not the learning. Everything aims at your exam. Study where you
+          want, pick up where you left off. Make it yours. Now you know what's next. Nothing to install: try it in
+          the Cloud beta, recallspring.org. Free and open source, or run it on your own computer.</p>
+      </details>
+    </div>
+  </section>
 
   <section id="why" class="alt">
     <div class="wrap">
