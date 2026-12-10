@@ -336,6 +336,7 @@ def _world(a: Api, a_conn: ConnectorApi, tmp_path: Any, frozen: FrozenClock) -> 
             transcription_id=str(transcription.id),
             piece_id=str(piece.id),
             grant_id=str(grant.id),
+            client_row_id=str(client.id),  # an app that signs in (OG6): only the operator sees or blocks it
             invitation_id=str(invitation.id),
             node_id=str(node.id),
         )
