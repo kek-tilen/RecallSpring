@@ -157,3 +157,50 @@ def test_web_app_is_served_with_strict_headers(web_dist: Path) -> None:
         assert missing_api.status_code == 404 and missing_api.json()["code"] == "not_found"
         live = c.get("/api/v1/health/live")
         assert live.status_code == 200 and "content-security-policy" not in live.headers
+
+
+def test_installed_app_icon_and_name_belong_to_the_server(web_dist: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """2026-12-10: self-hosted keeps the teal tile; Cloud and its closed beta show the teal symbol on white."""
+    (web_dist / "apple-touch-icon.png").write_bytes(b"teal")
+    (web_dist / "apple-touch-icon-light.png").write_bytes(b"light")
+
+    def fetch() -> tuple[dict, bytes]:
+        get_settings.cache_clear()
+        with TestClient(create_app()) as c:
+            m = c.get("/manifest.webmanifest")
+            assert m.status_code == 200 and m.headers["content-type"].startswith("application/manifest+json")
+            assert m.headers["cache-control"] == "no-cache"
+            return m.json(), c.get("/apple-touch-icon.png").content
+
+    m, touch = fetch()
+    assert m["name"] == m["short_name"] == "RecallSpring" and touch == b"teal"
+    assert [i["src"] for i in m["icons"]] == [
+        "/pwa-192x192.png",
+        "/pwa-512x512.png",
+        "/pwa-maskable-192x192.png",
+        "/pwa-maskable-512x512.png",
+    ]
+    assert [i["purpose"] for i in m["icons"]] == ["any", "any", "maskable", "maskable"]
+
+    monkeypatch.setenv("RS_DEPLOYMENT", "cloud")
+    m, touch = fetch()
+    assert m["icons"][0]["src"] == "/pwa-light-192x192.png"
+    assert m["icons"][3]["src"] == "/pwa-light-maskable-512x512.png"
+    assert touch == b"light"
+
+    monkeypatch.setenv("RS_DEPLOYMENT", "self_hosted")
+    monkeypatch.setenv("RS_APP_ICON", "light")
+    monkeypatch.setenv("RS_APP_NAME", "  RecallSpring Cloud ")
+    m, touch = fetch()
+    assert m["name"] == "RecallSpring Cloud" and m["icons"][1]["src"] == "/pwa-light-512x512.png" and touch == b"light"
+
+    monkeypatch.setenv("RS_APP_ICON", "")  # Docker Compose passes an unset value as empty: the default
+    monkeypatch.setenv("RS_APP_NAME", "")
+    m, touch = fetch()
+    assert m["name"] == "RecallSpring" and touch == b"teal"
+
+    monkeypatch.setenv("RS_APP_ICON", "purple")
+    get_settings.cache_clear()
+    with pytest.raises(ValueError):
+        get_settings()
+    get_settings.cache_clear()

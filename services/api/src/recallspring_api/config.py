@@ -84,6 +84,12 @@ class Settings(BaseSettings):
     # ADR-016: "cloud" when one server holds many unrelated learners. It switches on the stricter rules (no synced
     # folder of everyone's material; more follow); "self_hosted" is one owner's install, as before.
     deployment: Literal["self_hosted", "cloud"] = "self_hosted"
+    # The installed app's icon and name (2026-11-28, 2026-12-10). "teal": the white symbol on the teal tile; "light":
+    # the teal symbol on a white tile, for Cloud and its closed beta, so people with both installed tell them apart.
+    # Unset: "light" with RS_DEPLOYMENT=cloud, otherwise "teal". Browsers read them when the app is installed, before
+    # anyone signs in, so they belong to the server.
+    app_icon: Literal["teal", "light"] | None = None
+    app_name: str | None = Field(default=None, max_length=40)
     # Who runs this server (2026-12-08): the controller under the GDPR. Shown on the join and sign-in pages and in
     # Settings › Data & backups › Privacy, next to the Privacy Notice and the Data Retention & Deletion Policy on
     # recallspring.org, which describe every server. Kept in the server's settings, never in Git.
@@ -187,7 +193,7 @@ class Settings(BaseSettings):
         # set.
         return None if isinstance(v, str) and not v.strip() else v
 
-    @field_validator("operator_name", "operator_contact", mode="before")
+    @field_validator("operator_name", "operator_contact", "app_name", mode="before")
     @classmethod
     def _operator_text(cls, v: Any) -> Any:
         if not isinstance(v, str):
@@ -196,8 +202,17 @@ class Settings(BaseSettings):
         if not v:
             return None
         if any(ord(c) < 32 or ord(c) == 127 for c in v):
-            raise ValueError("RS_OPERATOR_NAME / RS_OPERATOR_CONTACT: no control characters")
+            raise ValueError("RS_OPERATOR_NAME / RS_OPERATOR_CONTACT / RS_APP_NAME: no control characters")
         return v
+
+    @field_validator("app_icon", mode="before")
+    @classmethod
+    def _app_icon(cls, v: Any) -> Any:
+        return None if isinstance(v, str) and not v.strip() else v
+
+    @property
+    def app_icon_style(self) -> Literal["teal", "light"]:
+        return self.app_icon or ("light" if self.deployment == "cloud" else "teal")
 
     @field_validator("operator_contact")
     @classmethod

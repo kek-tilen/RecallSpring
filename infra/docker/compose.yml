@@ -43,6 +43,9 @@ x-app: &app
     # Who runs this server (the controller under the GDPR): shown on the join and sign-in pages and in Settings.
     RS_OPERATOR_NAME: ${RS_OPERATOR_NAME:-}
     RS_OPERATOR_CONTACT: ${RS_OPERATOR_CONTACT:-}
+    # The installed app's icon (teal or light) and name (docs/06-UX-DESIGN.md); empty = the defaults.
+    RS_APP_ICON: ${RS_APP_ICON:-}
+    RS_APP_NAME: ${RS_APP_NAME:-}
     # Transcription limits (docs/transcription.md): audio minutes a day per learner and for the whole server.
     RS_TRANSCRIPTION: ${RS_TRANSCRIPTION:-auto}
     RS_TRANSCRIPTION_LEARNER_DAILY_MINUTES: ${RS_TRANSCRIPTION_LEARNER_DAILY_MINUTES:-60}

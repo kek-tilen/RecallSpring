@@ -12,6 +12,17 @@ manifest and next to the name in the menu, sign-in and welcome pages (`BrandMark
 the brand teal `#087465`; dark themes a lighter teal `#5fc4b4` for contrast (`--brand-mark`). Future Claude and
 Codex plugins/extensions take their icons from `assets/brand/`, not new artwork.
 
+**The installed app's icon (2026-11-28, 2026-12-10):** the browser reads it from `/manifest.webmanifest` when
+someone installs RecallSpring, before anyone signs in, so it belongs to the server. The API serves the manifest and
+`/apple-touch-icon.png` from two settings: `RS_APP_ICON=teal` (the white symbol on the teal tile; self-hosted, the
+default) or `light` (the teal symbol on a white tile; the default with `RS_DEPLOYMENT=cloud`, and for Cloud's
+closed beta), and `RS_APP_NAME` (default "RecallSpring"; e.g. "RecallSpring Cloud"), so people with both
+installed tell them apart. The symbol takes 58 % of the tile, leaving room around it; Android's maskable icons are
+full-bleed (teal, or white for `light`) with the symbol at 48 % inside the safe zone. The icons are made from `assets/brand/recallspring-symbol-1024.png` and live
+in `apps/web/public/` (`pwa-*`, `pwa-light-*`, `apple-touch-icon*.png`); the static `manifest.webmanifest` there is
+the teal one, for the development server. An installed app picks up a new icon only when the browser updates it
+(Chrome checks the manifest now and then; reinstalling is immediate).
+
 ## Design tokens (starting point; validate contrast)
 
 ```css
