@@ -231,6 +231,7 @@ describe("first steps (2026-12-10)", () => {
     const box = await screen.findByRole("region", { name: "Connect Claude" });
     expect(within(box).getByText("https://study.example.org/mcp")).toBeTruthy();
     expect(within(box).getByText(/Settings › Connectors › Add custom connector/)).toBeTruthy();
+    expect(within(box).getByRole("link", { name: "Add to Claude" }).getAttribute("href")).toContain("connectorUrl=https%3A%2F%2Fstudy.example.org%2Fmcp");
     expect(within(box).getByRole("status").textContent).toMatch(/Waiting for Claude… this page notices it by itself/);
     expect(within(box).queryByRole("button", { name: "Check again" })).toBeNull(); // only after 5 minutes
     expect(screen.queryByRole("region", { name: "Connector command" })).toBeNull();

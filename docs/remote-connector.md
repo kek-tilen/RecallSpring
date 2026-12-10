@@ -167,8 +167,14 @@ assistant's box turns green by itself once it signs in or first uses a token.
 
 **Claude** (claude.ai, Desktop and phone; needs `RS_REMOTE_FROM_INTERNET=true`):
 
-1. In Claude: Settings › Connectors › **Add custom connector**. Name it RecallSpring and paste `…/mcp`; leave the
-   advanced settings (client ID, secret) empty. Adding it once at claude.ai is enough for the Desktop and phone apps.
+1. Press **Add to Claude** in RecallSpring (the first steps or Settings › Assistants). It opens claude.ai's **Add custom
+   connector** window with the name RecallSpring and the address `…/mcp` filled in
+   (`https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=RecallSpring&connectorUrl=<the
+   address, percent-encoded>`); claude.ai shows that the values came from a link, and nothing is added until the
+   learner confirms. Check them, add it, then press **Connect**. By hand: Settings › Connectors › **Add custom
+   connector**, name it RecallSpring and paste `…/mcp`; leave the advanced settings (client ID, secret) empty. Adding
+   it once at claude.ai is enough for the Desktop and phone apps. On a Team or Enterprise plan an Owner adds custom
+   connectors for the organisation.
 2. Claude opens RecallSpring's sign-in: check that it says Claude and returns you to claude.ai, then **Allow**.
 3. **Check connection**.
 

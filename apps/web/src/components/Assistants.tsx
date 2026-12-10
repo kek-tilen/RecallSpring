@@ -162,6 +162,15 @@ export function ConnectionCheck({
 }
 
 /**
+ * claude.ai's link to its "Add custom connector" window with the name and address filled in. The learner still checks
+ * and confirms there; nothing is added by the link (claude.com/docs/connectors/building/directory-vs-custom, read
+ * 2026-12-10).
+ */
+export function claudeInstallLink(url: string): string {
+  return `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=RecallSpring&connectorUrl=${encodeURIComponent(url)}`;
+}
+
+/**
  * Steps for an assistant on another computer. Claude (claude.ai, Desktop, phone), ChatGPT (its connectors) and Codex
  * sign in to RecallSpring at its address (OAuth, ADR-016 §9): no token to copy. Antigravity, and Codex if preferred,
  * use a token. ``auto``: the first steps' check that starts by itself.
@@ -217,10 +226,19 @@ export function RemoteSteps({ client, c, auto = false }: { client: AssistantClie
     }
     return (
       <ol className="stack small remote-steps" style={{ gap: 8, paddingLeft: 20, margin: 0 }}>
-        <li className="stack" style={{ gap: 4 }}>
+        <li className="stack" style={{ gap: 6 }}>
           <span>
-            In Claude: <strong>Settings › Connectors › Add custom connector</strong>. Name it RecallSpring and paste this address; leave the
-            advanced settings (client ID, secret) empty.
+            Press <strong>Add to Claude</strong>: claude.ai opens its <strong>Add custom connector</strong> window with the name and this
+            address filled in. Check them, add it, then press <strong>Connect</strong>.
+          </span>
+          <div>
+            <a className="btn primary small" href={claudeInstallLink(url)} target="_blank" rel="noopener noreferrer">
+              Add to Claude
+            </a>
+          </div>
+          <span className="tiny muted">
+            Or by hand: <strong>Settings › Connectors › Add custom connector</strong>, name it RecallSpring and paste this address; leave
+            the advanced settings (client ID, secret) empty.
           </span>
           <code className="welcome-command">{url}</code>
           <div>
@@ -233,7 +251,8 @@ export function RemoteSteps({ client, c, auto = false }: { client: AssistantClie
         </li>
         {check}
         <li className="tiny muted" style={{ listStyle: "none" }}>
-          Add it once at claude.ai: the Desktop and phone apps use the same connector. No token to copy.
+          Add it once at claude.ai: the Desktop and phone apps use the same connector. No token to copy. On a Team or Enterprise
+          plan an Owner adds custom connectors for the organisation.
         </li>
       </ol>
     );

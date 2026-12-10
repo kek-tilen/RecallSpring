@@ -137,10 +137,33 @@ describe("Settings › Assistants", () => {
   it("sets up Claude with the address only, no token", () => {
     serve({});
     wrap(<RemoteSteps client="claude" c={SETTINGS} />);
-    expect(screen.getByText(/Add custom connector/)).toBeTruthy();
+    expect(screen.getByText(/Settings › Connectors › Add custom connector/)).toBeTruthy();
     expect(screen.getByText("https://study.example.org/mcp")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Make a token/ })).toBeNull();
     expect(screen.getByText(/No token to copy/)).toBeTruthy();
+  });
+
+  it("offers claude.ai's add window with the name and the address filled in", () => {
+    serve({});
+    wrap(<RemoteSteps client="claude" c={SETTINGS} />);
+    const link = screen.getByRole("link", { name: "Add to Claude" });
+    expect(link.getAttribute("href")).toBe(
+      "https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=RecallSpring&connectorUrl=https%3A%2F%2Fstudy.example.org%2Fmcp",
+    );
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(screen.getByRole("button", { name: "Copy address" })).toBeTruthy(); // by hand still works
+  });
+
+  it("offers no add link for ChatGPT, Codex or a server Claude cannot reach", () => {
+    serve({});
+    for (const client of ["chatgpt", "codex"] as const) {
+      const { unmount } = wrap(<RemoteSteps client={client} c={SETTINGS} />);
+      expect(screen.queryByRole("link", { name: "Add to Claude" })).toBeNull();
+      unmount();
+    }
+    wrap(<RemoteSteps client="claude" c={{ ...SETTINGS, remote_from_internet: false }} />);
+    expect(screen.queryByRole("link", { name: "Add to Claude" })).toBeNull();
   });
 
   it("says Claude cannot reach a server that is not on the internet", () => {

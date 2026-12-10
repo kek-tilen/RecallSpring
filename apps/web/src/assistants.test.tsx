@@ -155,7 +155,7 @@ describe("Settings → Assistants", () => {
       );
       fireEvent.click(screen.getByRole("button", { name: "Set up Claude Desktop" }));
       fireEvent.click(screen.getByRole("button", { name: "From another computer" }));
-      if (remote_from_internet) expect(screen.getByText(/Add custom connector/)).toBeTruthy();
+      if (remote_from_internet) expect(screen.getByText(/Settings › Connectors › Add custom connector/)).toBeTruthy();
       else expect(screen.getByText(/not reachable from the internet/)).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Make a token for Claude Desktop" })).toBeNull();
       unmount();
