@@ -117,7 +117,9 @@ export function ConnectionCheck({
   const now = poll.data ?? c;
   const uses = [
     ...now.tokens.filter((t) => t.client === assistant && !t.revoked_at).map((t) => t.last_used_at),
-    ...(now.sign_ins ?? []).filter((g) => g.assistant === assistant).map((g) => (auto ? (g.last_used_at ?? g.created_at) : g.last_used_at)),
+    ...(now.sign_ins ?? [])
+      .filter((g) => g.assistant === assistant || (assistant === "chatgpt" && g.openai_app)) // the ChatGPT app signs in as Codex
+      .map((g) => (auto ? (g.last_used_at ?? g.created_at) : g.last_used_at)),
   ].filter((at): at is string => Boolean(at));
   const reachedAt = since !== null ? uses.filter((at) => at > since).sort().at(-1) : undefined;
   useEffect(() => {
@@ -184,28 +186,40 @@ export function RemoteSteps({ client, c, auto = false }: { client: AssistantClie
   const check = <ConnectionCheck assistant={client} c={c} signIn={signIn} auto={auto} name={name} />;
 
   if (client === "chatgpt") {
-    if (!c.remote_from_internet || !c.sign_in_offered) {
+    if (!c.sign_in_offered) {
       return (
         <div className="notice small">
-          ChatGPT reaches RecallSpring from OpenAI&apos;s cloud and signs in, and this server&apos;s address is not reachable from the internet
-          with sign-in (a server setting, docs/remote-connector.md).
+          ChatGPT signs in to RecallSpring, and this server does not offer sign-in at this address (a server setting,
+          docs/remote-connector.md).
         </div>
       );
     }
+    // 2026-12-10: the ChatGPT app on a computer includes Codex and signs in as Codex; chatgpt.com adds custom MCP
+    // servers under Plugins on Business, Enterprise and Edu plans (help.openai.com 12584461, read 2026-12-10).
     return (
       <ol className="stack small remote-steps" style={{ gap: 8, paddingLeft: 20, margin: 0 }}>
         <li className="stack" style={{ gap: 4 }}>
-          <span>
-            In ChatGPT, add a connector with this address (<strong>Settings › Apps &amp; Connectors</strong>; a custom connector may need
-            developer mode under Advanced settings). Name it RecallSpring and choose <strong>OAuth</strong> as the authentication.
-          </span>
+          <span>Copy RecallSpring&apos;s address.</span>
           <code className="welcome-command">{url}</code>
           <div>
             <CopyButton text={url} label="Copy address" />
           </div>
         </li>
-        <li>
-          ChatGPT opens RecallSpring&apos;s sign-in. Check that it returns you to <strong>chatgpt.com</strong>, then press <strong>Allow</strong>.
+        <li className="stack" style={{ gap: 4 }}>
+          <span>
+            In the <strong>ChatGPT app on your computer</strong>: <strong>Settings › Plugins › MCPs › Add server</strong>, name it RecallSpring,
+            type Streamable HTTP, paste the address and leave the header empty. The app includes Codex, so RecallSpring&apos;s sign-in names{" "}
+            <strong>Codex</strong> and says it runs on this computer. Press <strong>Allow</strong> if you started it.
+          </span>
+          {c.remote_from_internet ? (
+            <span>
+              Or on <strong>chatgpt.com</strong> (Business, Enterprise and Edu plans): <strong>Plugins › + › Add custom MCP server</strong>,
+              paste the address and choose <strong>OAuth</strong>. Check that the sign-in returns you to <strong>chatgpt.com</strong>, then
+              press <strong>Allow</strong>.
+            </span>
+          ) : (
+            <span className="tiny muted">chatgpt.com reaches RecallSpring from OpenAI&apos;s cloud, and this address is not reachable from the internet.</span>
+          )}
         </li>
         {check}
       </ol>

@@ -380,6 +380,36 @@ def test_an_app_known_by_its_metadata_address(
     assert documents.fetched == [META_URL, META_URL]
 
 
+def test_the_chatgpt_app_signs_in_as_codex_and_counts_for_chatgpt(
+    owner_api: Api, app_side: TestClient, remote: Any, documents: Documents
+) -> None:
+    """2026-12-10: the ChatGPT app on a computer includes Codex and signs in with OpenAI's Codex document."""
+    loopback = "http://127.0.0.1:44445/callback"
+    documents.docs[oauth.OPENAI_CODEX_CLIENT] = {
+        "client_id": oauth.OPENAI_CODEX_CLIENT,
+        "client_name": "Codex",
+        "redirect_uris": ["http://127.0.0.1/callback", "http://localhost/callback"],
+    }
+    verifier, challenge = pkce()
+    back = allow(owner_api, request_id(authorize(app_side, oauth.OPENAI_CODEX_CLIENT, challenge, loopback)))
+    assert exchange(app_side, oauth.OPENAI_CODEX_CLIENT, back["code"], verifier, loopback).status_code == 200
+    [g] = owner_api.get("/settings/connector").json()["sign_ins"]
+    assert g["assistant"] == "codex" and g["openai_app"] is True and g["verified"] is False
+    status = {i["key"]: i for i in owner_api.get("/settings/assistants").json()["items"]}
+    assert status["codex"]["connected"] is True and status["chatgpt"]["connected"] is True
+    assert status["chatgpt"]["sign_ins"] == 1
+
+
+def test_another_app_calling_itself_codex_does_not_count_for_chatgpt(
+    owner_api: Api, app_side: TestClient, remote: Any
+) -> None:
+    sign_in(owner_api, app_side, "http://127.0.0.1:5000/callback", "Codex")
+    [g] = owner_api.get("/settings/connector").json()["sign_ins"]
+    assert g["assistant"] == "codex" and g["openai_app"] is False
+    status = {i["key"]: i for i in owner_api.get("/settings/assistants").json()["items"]}
+    assert status["codex"]["connected"] is True and status["chatgpt"]["connected"] is False
+
+
 @pytest.mark.parametrize(
     ("client_id", "doc", "problem"),
     [

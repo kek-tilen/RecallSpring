@@ -100,6 +100,7 @@ def _settings_view(db: Session, user: User) -> dict[str, Any]:
                 name=g.client_name,
                 return_host=g.return_host,
                 verified=oauth.verified(g, ids.get(g.client_row_id)),
+                openai_app=ids.get(g.client_row_id) == oauth.OPENAI_CODEX_CLIENT,
                 created_at=g.created_at,
                 last_used_at=g.last_used_at,
             )
@@ -636,7 +637,11 @@ def assistants_status(ctx: Ctx = Depends(current_ctx), db: Session = Depends(get
             AiConversation.deleted_at.is_(None),
         )
     )
-    chatgpt_sign_ins = [g for g in grants if g.assistant == "chatgpt"]  # ChatGPT's connectors (OAuth)
+    # ChatGPT's connectors (OAuth), and the ChatGPT app on a computer, which signs in as Codex (2026-12-10)
+    ids = oauth.client_ids(db, grants)
+    chatgpt_sign_ins = [
+        g for g in grants if g.assistant == "chatgpt" or ids.get(g.client_row_id) == oauth.OPENAI_CODEX_CLIENT
+    ]
     items.append(
         {
             "key": "chatgpt",

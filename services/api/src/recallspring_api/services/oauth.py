@@ -91,6 +91,10 @@ KNOWN_CALLBACKS: dict[str, str] = {
 _CHATGPT_CALLBACK = re.compile(r"https://chatgpt\.com/connector/oauth/[A-Za-z0-9_-]{1,100}")  # per-connector form
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 CLAUDE_CODE_CLIENT = "https://claude.ai/oauth/claude-code-client-metadata"
+# OpenAI's published metadata address for Codex, which the ChatGPT app on a computer also signs in with (it includes
+# Codex since 2026; seen 2026-12-10). On the learner's computer only (loopback), so it is never "verified": any app
+# there could name it. It only lets RecallSpring count such a sign-in for ChatGPT as well as for Codex.
+OPENAI_CODEX_CLIENT = "https://chatgpt.com/oauth/codex/client.json"
 # An app on the learner's computer names itself; the name only picks the label for its grades, never "known".
 _NAME_HINTS = (("codex", "codex"), ("claude", "claude"), ("antigravity", "antigravity"), ("gemini", "antigravity"))
 _VERIFIER = re.compile(r"[A-Za-z0-9._~-]{43,128}")

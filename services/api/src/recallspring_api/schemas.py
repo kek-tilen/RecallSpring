@@ -1023,6 +1023,8 @@ class ConnectorSignInOut(BaseModel):
     # RecallSpring knows the app (Claude's or ChatGPT's documented callback, Claude Code's published address); an
     # app that is not verified only named itself, and Settings says "calls itself" (2026-12-08)
     verified: bool
+    # OpenAI's app on the learner's computer (Codex, or the ChatGPT app, which signs in as Codex; 2026-12-10)
+    openai_app: bool = False
     created_at: datetime
     last_used_at: datetime | None
 

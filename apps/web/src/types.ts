@@ -1504,6 +1504,8 @@ export interface ConnectorSignIn {
   return_host: string;
   /** RecallSpring knows the app; otherwise it only named itself, and the row says "calls itself". */
   verified: boolean;
+  /** OpenAI's app on the learner's computer: Codex, or the ChatGPT app, which signs in as Codex. */
+  openai_app?: boolean;
   created_at: string;
   last_used_at: string | null;
 }

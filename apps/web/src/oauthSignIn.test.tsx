@@ -166,6 +166,56 @@ describe("Settings › Assistants", () => {
     expect(screen.queryByRole("link", { name: "Add to Claude" })).toBeNull();
   });
 
+  it("leads ChatGPT with the app on the computer, and chatgpt.com when the address is on the internet", () => {
+    serve({});
+    const { unmount } = wrap(<RemoteSteps client="chatgpt" c={SETTINGS} />);
+    expect(screen.getByText("Settings › Plugins › MCPs › Add server")).toBeTruthy();
+    expect(screen.getByText("Plugins › + › Add custom MCP server")).toBeTruthy();
+    expect(screen.queryByText(/Apps & Connectors/)).toBeNull();
+    unmount();
+    const off = wrap(<RemoteSteps client="chatgpt" c={{ ...SETTINGS, remote_from_internet: false }} />);
+    expect(screen.getByText("Settings › Plugins › MCPs › Add server")).toBeTruthy();
+    expect(screen.queryByText("Plugins › + › Add custom MCP server")).toBeNull();
+    expect(screen.getByText(/chatgpt.com reaches RecallSpring from OpenAI's cloud/)).toBeTruthy();
+    off.unmount();
+    wrap(<RemoteSteps client="chatgpt" c={{ ...SETTINGS, sign_in_offered: false }} />);
+    expect(screen.getByText(/does not offer sign-in at this address/)).toBeTruthy();
+  });
+
+  it("counts the ChatGPT app's sign-in as Codex for ChatGPT", async () => {
+    const app: ConnectorSignIn = {
+      id: "g2",
+      assistant: "codex",
+      name: "Codex",
+      return_host: "",
+      verified: false,
+      openai_app: true,
+      created_at: "2026-12-10T17:30:59Z",
+      last_used_at: null,
+    };
+    serve({ "GET /settings/connector": { ...SETTINGS, sign_ins: [app] } });
+    wrap(<RemoteSteps client="chatgpt" c={SETTINGS} auto />);
+    expect(await screen.findByText(/Connected: ChatGPT reached RecallSpring/, undefined, { timeout: 5000 })).toBeTruthy();
+  });
+
+  it("does not count another app on the computer for ChatGPT", async () => {
+    const other: ConnectorSignIn = {
+      id: "g3",
+      assistant: "codex",
+      name: "Codex",
+      return_host: "",
+      verified: false,
+      openai_app: false,
+      created_at: "2026-12-10T17:30:59Z",
+      last_used_at: null,
+    };
+    serve({ "GET /settings/connector": { ...SETTINGS, sign_ins: [other] } });
+    wrap(<RemoteSteps client="chatgpt" c={{ ...SETTINGS, sign_ins: [other] }} auto />);
+    expect(screen.getByRole("status").textContent).toMatch(/Waiting for ChatGPT/);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByText(/Connected: ChatGPT/)).toBeNull();
+  });
+
   it("says Claude cannot reach a server that is not on the internet", () => {
     serve({});
     wrap(<RemoteSteps client="claude" c={{ ...SETTINGS, remote_from_internet: false }} />);
