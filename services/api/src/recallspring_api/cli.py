@@ -87,28 +87,30 @@ def rename_user(old: str, new: str) -> int:
     in capitals; the new name is stored in small letters. Sessions, passkeys and connector tokens keep working."""
     import re
 
-    from sqlalchemy import func
+    from sqlalchemy import func, update
 
     name = fold_username(new)
     if not re.fullmatch(r"[a-z0-9._@-]{3,64}", name):
         print("The new name needs 3 to 64 letters, digits or . _ @ -", file=sys.stderr)
         return 2
+    # Only the id and the name: this runs on a database that stopped before migration 0069, which lacks the users
+    # columns of later migrations (onboarded_at, 0074).
     with new_session() as db:
-        user = db.scalar(select(User).where(User.username == old.strip()))  # the exact spelling first
-        if user is None:
-            found = list(db.scalars(select(User).where(func.lower(User.username) == old.strip().lower())))
+        user_id = db.scalar(select(User.id).where(User.username == old.strip()))  # the exact spelling first
+        if user_id is None:
+            found = list(db.scalars(select(User.id).where(func.lower(User.username) == old.strip().lower())))
             if len(found) > 1:
                 print(f"Several accounts match {old!r} in other capitals; give the exact spelling.", file=sys.stderr)
                 return 1
-            user = found[0] if found else None
-        if user is None:
+            user_id = found[0] if found else None
+        if user_id is None:
             print(f"User {old!r} not found.", file=sys.stderr)
             return 1
-        if db.scalar(select(User.id).where(func.lower(User.username) == name, User.id != user.id)):
+        if db.scalar(select(User.id).where(func.lower(User.username) == name, User.id != user_id)):
             print(f"The name {name!r} is taken.", file=sys.stderr)
             return 1
-        user.username = name
-        audit(db, actor_id=None, action="user.renamed", target_type="user", target_id=user.id, details={"by": "cli"})
+        db.execute(update(User).where(User.id == user_id).values(username=name))
+        audit(db, actor_id=None, action="user.renamed", target_type="user", target_id=user_id, details={"by": "cli"})
         db.commit()
     print(f"Renamed: the account now signs in as {name!r}.")
     return 0
