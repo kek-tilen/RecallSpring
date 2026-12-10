@@ -174,8 +174,13 @@ class Settings(BaseSettings):
     # separated) whose X-Forwarded-For and X-Forwarded-Proto are believed. Only those; a request from anywhere else
     # keeps its own address, so sign-in limits count real clients and nobody can claim another address.
     trusted_proxies: str = "127.0.0.1"
+    # OG3 (2026-12-10, services/assistant_ranges.py): a newer copy of OpenAI's chatgpt-connectors.json, as OpenAI serves
+    # it, so that ChatGPT's new addresses count as ChatGPT. Unset: the list built into this version.
+    oauth_openai_ranges_file: Path | None = None
 
-    @field_validator("remote_url", "secrets_key", "max_accounts", "learner_storage_bytes", mode="before")
+    @field_validator(
+        "remote_url", "secrets_key", "max_accounts", "learner_storage_bytes", "oauth_openai_ranges_file", mode="before"
+    )
     @classmethod
     def _empty_is_none(cls, v: Any) -> Any:
         # Docker Compose passes an unset RS_REMOTE_URL (or RS_MAX_ACCOUNTS, ...) as an empty string: the same as not

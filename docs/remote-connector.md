@@ -96,6 +96,21 @@ Claude (claude.ai, Desktop, phone) and Codex sign in to RecallSpring at its addr
   made a day (refused ones never count). Over a limit the answer is `429` with `Retry-After` (the page says "busy"
   for `/oauth/authorize`). A body over 64 KB on these paths is `413`, whatever its framing.
   The limits see the caller's address only when the proxy is in `RS_TRUSTED_PROXIES`.
+- **Claude's and ChatGPT's own addresses (2026-12-10).** Their servers register, read metadata and exchange tokens
+  for every learner who connects them, from a few addresses. An address inside a range the provider publishes counts
+  as that provider, one caller with larger shares: `/oauth/token` and `/oauth/revoke` 1200 a minute,
+  `/oauth/register` 200 attempts an hour and 1000 registrations made a day (only registrations whose every return
+  address is that provider's own callback; anything else from its range has the ordinary share), and six metadata
+  reads at once. A refresh token used again from another of the provider's addresses is therefore the same caller
+  (refused, not ended). Being in a range never makes an app known: only its return address does. Anthropic's
+  outbound ranges are built in (they "will not change without notice"); OpenAI's list (`chatgpt-connectors.json`)
+  is built in as a dated copy and "can change": an operator may keep a newer copy, as OpenAI serves it, and name it
+  in `RS_OAUTH_OPENAI_RANGES_FILE` (in the Docker install, for example, save it in the data folder with
+  `curl -fsSL -o data/openai-ranges.json https://openai.com/chatgpt-connectors.json`, set
+  `RS_OAUTH_OPENAI_RANGES_FILE=/data/openai-ranges.json` in `.env`, then `recallspring start`; a newer file is read
+  without a restart). RecallSpring never fetches the list itself. A broken file, or one with a range wider than /8,
+  is not used and the built-in copy serves. A list that is out of date only gives ChatGPT's new addresses the
+  ordinary shares.
 - **Housekeeping.** An app that never started a sign-in is forgotten after a day; one that did keeps its
   registration a year after its last use (the app keeps its `client_id` and cannot learn it was forgotten).
 - No proxy change is needed on a server whose proxy already sends everything except `/mcp` to the app.

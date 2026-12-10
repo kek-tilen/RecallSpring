@@ -72,6 +72,7 @@ METADATA_SECONDS = 5.0  # the whole read of a metadata document: connecting, hea
 METADATA_READ_SECONDS = 2.0  # each step of it (the watchdog's cut takes effect within this much)
 METADATA_AT_ONCE = 8  # metadata documents read at the same time, server-wide
 METADATA_PER_CALLER = 2  # of which one caller (address or IPv6 /64) may hold this many
+METADATA_PER_PROVIDER = 6  # Claude's or ChatGPT's servers, which read for every learner (OG3, api/oauth.py caller)
 METADATA_STALE_DAYS = 7  # a stored document this old still serves when reading it again fails or is busy
 FAILED_SECONDS = 60.0  # a metadata address that could not be read is not read again for this long
 FAILED_MAX = 1000
@@ -427,9 +428,11 @@ def _read_metadata(url: str) -> bytes:
 
 
 def _take_place(caller: str) -> None:
-    """One of METADATA_AT_ONCE reads, and at most METADATA_PER_CALLER of them for one caller; never waits."""
+    """One of METADATA_AT_ONCE reads, and at most METADATA_PER_CALLER of them for one caller (a provider:
+    METADATA_PER_PROVIDER); never waits."""
     with _memory_lock:
-        if _reading.get(caller, 0) >= METADATA_PER_CALLER or not _fetching.acquire(blocking=False):
+        share = METADATA_PER_PROVIDER if caller.startswith("provider:") else METADATA_PER_CALLER
+        if _reading.get(caller, 0) >= share or not _fetching.acquire(blocking=False):
             raise PageError("busy")
         _reading[caller] = _reading.get(caller, 0) + 1
 

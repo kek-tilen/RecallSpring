@@ -73,3 +73,11 @@ def test_account_and_space_limits_reach_the_containers(monkeypatch) -> None:
     monkeypatch.setenv("RS_LEARNER_STORAGE_BYTES", "524288000")
     s = Settings(_env_file=None)
     assert s.max_accounts == 500 and s.learner_storage_bytes == 500 * 1024**2
+
+
+def test_chatgpts_address_list_reaches_the_containers() -> None:
+    """OG3 (2026-12-10): RS_OAUTH_OPENAI_RANGES_FILE names a newer copy of OpenAI's list (docs/remote-connector.md)."""
+    app = COMPOSE.read_text(encoding="utf-8").split("x-app: &app\n", 1)[1].split("\nservices:\n", 1)[0]
+    assert "    RS_OAUTH_OPENAI_RANGES_FILE: ${RS_OAUTH_OPENAI_RANGES_FILE:-}\n" in app
+    docs = (COMPOSE.parents[2] / "docs" / "remote-connector.md").read_text(encoding="utf-8")
+    assert "`RS_OAUTH_OPENAI_RANGES_FILE`" in docs

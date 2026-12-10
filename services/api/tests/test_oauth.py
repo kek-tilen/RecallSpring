@@ -24,7 +24,7 @@ from recallspring_api.api import oauth as oauth_api
 from recallspring_api.db import get_engine, new_session
 from recallspring_api.main import create_app
 from recallspring_api.models import OAuthClient, OAuthGrant
-from recallspring_api.services import oauth
+from recallspring_api.services import assistant_ranges, oauth
 
 from .conftest import PASSWORD, Api, FrozenClock, alembic_config, make_user
 
@@ -920,3 +920,93 @@ def test_settings_and_history_say_when_an_app_only_named_itself(
     ]
     history = json.dumps(owner_api.get("/history").json())
     assert "An app calling itself Claude on your computer" in history and "Claude from claude.ai" in history
+
+
+# ---------------------------------------------------------------- OG3: the assistants' own address ranges (2026-12-10)
+
+
+def test_a_providers_published_range_counts_as_that_provider(remote: Any) -> None:
+    """Claude's and ChatGPT's servers call from many addresses: inside a published range they are one caller."""
+    from starlette.requests import Request
+
+    def req(host: str) -> Request:
+        return Request({"type": "http", "client": (host, 1), "headers": []})
+
+    anthropic = assistant_ranges.ANTHROPIC[0].split("/")[0]
+    assert oauth_api.caller(req(anthropic)) == "provider:anthropic"
+    assert oauth_api.caller(req(f"::ffff:{anthropic}")) == "provider:anthropic"
+    openai = assistant_ranges.OPENAI_SNAPSHOT[0].split("/")[0]
+    assert oauth_api.caller(req(openai)) == "provider:openai"
+    assert oauth_api.caller(req("203.0.113.7")) == "203.0.113.7"
+    assert oauth_api.is_provider("provider:openai") and not oauth_api.is_provider("provider:openai:other")
+
+
+def test_a_provider_registers_for_many_learners_but_only_with_its_own_callback(
+    app_side: TestClient, remote: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The ordinary share of registrations a day would stop the 21st learner who connects Claude."""
+    monkeypatch.setitem(oauth_api._LIMITS, "register_made", (1, 86_400))
+    oauth_api.reset_limits()
+    at(monkeypatch, "203.0.113.5")
+    assert register(app_side).status_code == 201
+    assert register(app_side).status_code == 429
+    at(monkeypatch, "provider:anthropic")
+    for _ in range(3):
+        assert register(app_side).status_code == 201
+    other = "https://elsewhere.example.org/callback"  # from Claude's range, but not Claude's callback
+    assert register(app_side, other).status_code == 201
+    assert register(app_side, other).status_code == 429
+    chatgpt = "https://chatgpt.com/connector_platform_oauth_redirect"
+    assert register(app_side, chatgpt).status_code == 429  # ChatGPT's callback is not Anthropic's own
+    at(monkeypatch, "provider:openai")
+    assert register(app_side, chatgpt).status_code == 201
+
+
+def test_a_provider_has_a_larger_share_of_token_calls(
+    app_side: TestClient, remote: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(oauth_api._LIMITS, "token", (2, 60))
+    oauth_api.reset_limits()
+    form = {"grant_type": "refresh_token", "refresh_token": "rsr_nothing", "client_id": "x"}
+    at(monkeypatch, "203.0.113.5")
+    assert [app_side.post("/oauth/token", data=form).status_code for _ in range(3)] == [400, 400, 429]
+    at(monkeypatch, "provider:openai")
+    assert {app_side.post("/oauth/token", data=form).status_code for _ in range(5)} == {400}
+
+
+def test_a_provider_may_read_more_metadata_documents_at_once(remote: Any) -> None:
+    for _ in range(oauth.METADATA_PER_CALLER):
+        oauth._take_place("203.0.113.5")
+    with pytest.raises(oauth.PageError):
+        oauth._take_place("203.0.113.5")
+    for _ in range(oauth.METADATA_PER_CALLER):
+        oauth._give_place("203.0.113.5")
+    for _ in range(oauth.METADATA_PER_PROVIDER):
+        oauth._take_place("provider:anthropic")
+    with pytest.raises(oauth.PageError):
+        oauth._take_place("provider:anthropic")
+    for _ in range(oauth.METADATA_PER_PROVIDER):
+        oauth._give_place("provider:anthropic")
+
+
+def test_an_operator_can_give_a_newer_list_of_chatgpts_addresses(
+    settings: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """RS_OAUTH_OPENAI_RANGES_FILE: the file as OpenAI serves it; a broken or too wide one is not used."""
+    import ipaddress
+
+    snapshot = ipaddress.ip_address(assistant_ranges.OPENAI_SNAPSHOT[0].split("/")[0])
+    newer = ipaddress.ip_address("198.51.100.7")
+    path = tmp_path / "openai-ranges.json"
+    monkeypatch.setattr(settings, "oauth_openai_ranges_file", path)
+    path.write_text(json.dumps({"creationTime": "2027-01-01", "prefixes": [{"ipv4Prefix": "198.51.100.0/24"}]}))
+    assistant_ranges.forget()
+    assert assistant_ranges.provider_of(newer) == "openai" and assistant_ranges.provider_of(snapshot) is None
+    for broken in ("not json", json.dumps({"prefixes": [{"ipv4Prefix": "0.0.0.0/0"}]}), json.dumps({"prefixes": []})):
+        path.write_text(broken)
+        assistant_ranges.forget()
+        assert assistant_ranges.provider_of(snapshot) == "openai" and assistant_ranges.provider_of(newer) is None
+    monkeypatch.setattr(settings, "oauth_openai_ranges_file", tmp_path / "missing.json")
+    assistant_ranges.forget()
+    assert assistant_ranges.provider_of(snapshot) == "openai"
+    assistant_ranges.forget()

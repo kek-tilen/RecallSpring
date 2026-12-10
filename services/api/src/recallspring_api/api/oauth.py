@@ -28,7 +28,7 @@ from ..deps import Ctx, WriteCtx, commit_with_response, csrf_ctx, current_ctx, r
 from ..errors import ApiError
 from ..models import OAuthGrant
 from ..security import LoginRateLimiter
-from ..services import oauth
+from ..services import assistant_ranges, oauth
 
 root_router = APIRouter(include_in_schema=False)
 router = APIRouter(tags=["oauth"])
@@ -48,6 +48,15 @@ _LIMITS: dict[str, tuple[int, int]] = {
     "register_made": (20, 86_400),  # registrations made, per caller
     "register_all": (5000, 86_400),  # registrations made, server-wide
 }
+# OG3 (2026-12-10): Claude's and ChatGPT's servers call from a few addresses for every learner who connects them, so
+# a provider counts as one caller (``caller``) with these larger shares. Registrations count here only when every
+# return address is that provider's own callback; anything else from its range has the ordinary share.
+_PROVIDER_LIMITS: dict[str, tuple[int, int]] = {
+    "token": (1200, 60),
+    "register": (200, 3600),
+    "register_made": (1000, 86_400),
+}
+_PROVIDER_ASSISTANT = {"anthropic": "claude", "openai": "chatgpt"}
 SWEEP_KEYS = 10_000  # past this many remembered callers, keys without recent requests are forgotten
 _limiters: dict[str, LoginRateLimiter] = {}
 
@@ -56,37 +65,51 @@ def reset_limits() -> None:
     """Tests: start with nothing counted."""
     _limiters.clear()
     oauth.reset_memory()
+    assistant_ranges.forget()
 
 
 def caller(request: Request) -> str:
-    """The caller's address as the limits count it: IPv4 as is, IPv6 by its /64."""
+    """The caller as the limits count it: a provider's published range as that provider (``provider:anthropic``,
+    ``provider:openai``), otherwise IPv4 as is and IPv6 by its /64."""
     host = request.client.host if request.client else "unknown"
     try:
         address = ipaddress.ip_address(host)
     except ValueError:
         return host
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    if provider := assistant_ranges.provider_of(address):
+        return f"provider:{provider}"
     if isinstance(address, ipaddress.IPv6Address):
-        if address.ipv4_mapped is not None:
-            return str(address.ipv4_mapped)
         return str(ipaddress.ip_network(f"{address}/64", strict=False))
     return str(address)
 
 
-def _limiter(name: str) -> LoginRateLimiter:
+def is_provider(key: str) -> bool:
+    return key.startswith("provider:") and key.removeprefix("provider:") in _PROVIDER_ASSISTANT
+
+
+def _limiter(name: str, key: str = "") -> LoginRateLimiter:
+    if is_provider(key) and name in _PROVIDER_LIMITS:
+        limits, name = _PROVIDER_LIMITS[name], f"{name}@provider"
+    else:
+        limits = _LIMITS[name]
     limiter = _limiters.get(name)
     if limiter is None:
-        limiter = _limiters[name] = LoginRateLimiter(*_LIMITS[name])
+        limiter = _limiters[name] = LoginRateLimiter(*limits)
     if len(limiter) > SWEEP_KEYS:
         limiter.sweep()
     return limiter
 
 
 def _blocked(request: Request, name: str, key: str | None = None) -> bool:
-    return _limiter(name).blocked(key or caller(request))
+    key = key or caller(request)
+    return _limiter(name, key).blocked(key)
 
 
 def _count(request: Request, name: str, key: str | None = None) -> None:
-    _limiter(name).record_failure(key or caller(request))  # counts what happened, not only failures
+    key = key or caller(request)
+    _limiter(name, key).record_failure(key)  # counts what happened, not only failures
 
 
 def _over(request: Request, name: str, key: str | None = None) -> bool:
@@ -214,22 +237,37 @@ async def revoke(request: Request, db: Session = Depends(get_db)) -> Response:
 async def register(request: Request, db: Session = Depends(get_db)) -> Response:
     if not oauth.enabled():
         return _not_offered()
-    if _over(request, "register") or _blocked(request, "register_made"):
+    who = caller(request)
+    if _over(request, "register", who):
         return _too_many("Too many registrations from this address; try again later.", 3600)
-    if _blocked(request, "register_all", "all"):
-        return _too_many("This server takes no more registrations today; try again tomorrow.", 3600)
     try:
         body: Any = json.loads(await request.body())
     except (ValueError, RecursionError):
         return _oauth_error(400, "invalid_client_metadata", "The registration must be JSON.")
+    share = who if not is_provider(who) or _own_callbacks(who, body) else f"{who}:other"
+    if _blocked(request, "register_made", share):
+        return _too_many("Too many registrations from this address; try again later.", 3600)
+    if _blocked(request, "register_all", "all"):
+        return _too_many("This server takes no more registrations today; try again tomorrow.", 3600)
     try:
         answer = oauth.register(db, body)
     except oauth.OAuthError as exc:
         return _oauth_error(exc.status, exc.error, exc.description)
     db.commit()
-    _count(request, "register_made")  # only registrations that were made fill the shares
+    _count(request, "register_made", share)  # only registrations that were made fill the shares
     _count(request, "register_all", "all")
     return JSONResponse(answer, status_code=201, headers=NO_STORE)
+
+
+def _own_callbacks(who: str, body: Any) -> bool:
+    """Every return address of the registration is the calling provider's own documented callback."""
+    uris = body.get("redirect_uris") if isinstance(body, dict) else None
+    assistant = _PROVIDER_ASSISTANT[who.removeprefix("provider:")]
+    return (
+        isinstance(uris, list)
+        and bool(uris)
+        and all(isinstance(u, str) and oauth.known_callback(u) == assistant for u in uris)
+    )
 
 
 # ---------------------------------------------------------------- the sign-in page
