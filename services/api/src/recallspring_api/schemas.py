@@ -43,6 +43,8 @@ class UserOut(_Out):
     explanation_pace: ExplanationPace = "auto"
     # ADR-016 §1: the operator manages the whole server (backups, transcribers, invitations, accounts).
     operator: bool = False
+    # The first steps were finished or skipped (2026-12-10); null = the web app opens /welcome after sign-in.
+    onboarded_at: datetime | None = None
 
 
 class FirstRunIn(BaseModel):
@@ -66,6 +68,8 @@ class ProfileIn(BaseModel):
     greeting_name: str | None = Field(default=None, max_length=40)
     # The default explanation pace for every course (a course may choose its own).
     explanation_pace: ExplanationPace | None = None
+    # true: the first steps are done (or skipped). Only marks them once; they cannot be marked undone.
+    onboarded: Literal[True] | None = None
 
 
 class SessionOut(BaseModel):

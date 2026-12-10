@@ -39,7 +39,7 @@ function lastUsed(at: string | null, connected: boolean): string {
 }
 
 /** The connector settings, polled while Check connection waits for the assistant's first request. */
-function useConnectorPoll(polling: boolean) {
+export function useConnectorPoll(polling: boolean) {
   return useQuery({
     queryKey: keys.connector,
     queryFn: () => get<ConnectorSettings>("/settings/connector"),
@@ -90,47 +90,59 @@ function useNewToken(client: AssistantClient) {
 }
 
 /**
- * Steps for an assistant on another computer. Claude (claude.ai, Desktop, phone) and Codex sign in to RecallSpring at
- * its address (OAuth, ADR-016 §9): no token to copy. Antigravity, and Codex if preferred, use a token.
+ * Whether an assistant has reached RecallSpring: compares the last use of its connector tokens and sign-ins (server
+ * times, not this device's clock) with the moment the check started. Settings: the learner presses Check connection
+ * and waits 2 minutes. The first steps (``auto``, 2026-12-10): any use or sign-in counts, the check starts by itself and
+ * waits 5 minutes, then offers Check again. No model call either way.
  */
-export function RemoteSteps({ client, c }: { client: AssistantClient; c: ConnectorSettings }) {
-  const name = TILE[client].name;
-  const make = useNewToken(client);
-  const [token, setToken] = useState<string | null>(null);
-  const [since, setSince] = useState<string | null>(null);
+export function ConnectionCheck({
+  assistant,
+  c,
+  signIn,
+  auto = false,
+  as: Tag = "li",
+  name = TILE[assistant].name,
+}: {
+  assistant: AssistantKey;
+  c: ConnectorSettings;
+  signIn: boolean;
+  auto?: boolean;
+  as?: "li" | "div";
+  /** "Claude" when it connects from claude.ai rather than as Claude Desktop. */
+  name?: string;
+}) {
+  const [since, setSince] = useState<string | null>(auto ? "" : null);
   const [timedOut, setTimedOut] = useState(false);
   const poll = useConnectorPoll(since !== null && !timedOut);
-  const url = c.remote_url ?? "";
-  // Check connection compares with the last use of its tokens and sign-ins when it was pressed (server times, not
-  // this device's clock).
   const now = poll.data ?? c;
   const uses = [
-    ...now.tokens.filter((t) => t.client === client && !t.revoked_at).map((t) => t.last_used_at),
-    ...(now.sign_ins ?? []).filter((g) => g.assistant === client).map((g) => g.last_used_at),
+    ...now.tokens.filter((t) => t.client === assistant && !t.revoked_at).map((t) => t.last_used_at),
+    ...(now.sign_ins ?? []).filter((g) => g.assistant === assistant).map((g) => (auto ? (g.last_used_at ?? g.created_at) : g.last_used_at)),
   ].filter((at): at is string => Boolean(at));
-  const reachedAt = since !== null ? uses.find((at) => at > since) : undefined;
+  const reachedAt = since !== null ? uses.filter((at) => at > since).sort().at(-1) : undefined;
   useEffect(() => {
     if (since === null || reachedAt) return;
-    const timer = window.setTimeout(() => setTimedOut(true), 120_000);
+    const timer = window.setTimeout(() => setTimedOut(true), auto ? 300_000 : 120_000);
     return () => window.clearTimeout(timer);
-  }, [since, reachedAt]);
-  const signIn = Boolean(c.sign_in_offered) && client !== "antigravity";
-
-  const check = (
-    <li className="stack" style={{ gap: 4 }}>
+  }, [since, reachedAt, auto]);
+  const waiting = since !== null && !reachedAt && !timedOut;
+  return (
+    <Tag className="stack connection-check" style={{ gap: 4 }}>
       <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-        <button
-          type="button"
-          className="btn small"
-          disabled={since !== null && !reachedAt && !timedOut}
-          onClick={() => {
-            setTimedOut(false);
-            setSince(uses.reduce((m, at) => (at > m ? at : m), ""));
-          }}
-        >
-          Check connection
-        </button>
-        <span className="small" role="status">
+        {(!auto || timedOut) && (
+          <button
+            type="button"
+            className="btn small"
+            disabled={waiting}
+            onClick={() => {
+              setTimedOut(false);
+              setSince(auto ? "" : uses.reduce((m, at) => (at > m ? at : m), ""));
+            }}
+          >
+            {auto ? "Check again" : "Check connection"}
+          </button>
+        )}
+        <span className={reachedAt && auto ? "small connection-ok" : "small"} role="status">
           {reachedAt
             ? `Connected: ${name} reached RecallSpring at ${dateTime(reachedAt)}.`
             : timedOut
@@ -138,13 +150,58 @@ export function RemoteSteps({ client, c }: { client: AssistantClient; c: Connect
                 ? `No request from ${name} yet. Check the address, and that you pressed Allow on RecallSpring's sign-in page.`
                 : `No request from ${name} yet. Check the address and the token, and that ${name} was restarted.`
               : since !== null
-                ? `Waiting for ${name}… Start it or open a new session.`
+                ? auto
+                  ? `Waiting for ${name}… this page notices it by itself.`
+                  : `Waiting for ${name}… Start it or open a new session.`
                 : ""}
         </span>
       </div>
       {since === null && <span className="tiny muted">Check connection waits for {name}&apos;s first request and then says Connected.</span>}
-    </li>
+    </Tag>
   );
+}
+
+/**
+ * Steps for an assistant on another computer. Claude (claude.ai, Desktop, phone), ChatGPT (its connectors) and Codex
+ * sign in to RecallSpring at its address (OAuth, ADR-016 §9): no token to copy. Antigravity, and Codex if preferred,
+ * use a token. ``auto``: the first steps' check that starts by itself.
+ */
+export function RemoteSteps({ client, c, auto = false }: { client: AssistantClient | "chatgpt"; c: ConnectorSettings; auto?: boolean }) {
+  const name = client === "claude" ? "Claude" : TILE[client].name; // from another computer: claude.ai, Desktop or phone
+  const make = useNewToken(client === "chatgpt" ? "codex" : client);
+  const [token, setToken] = useState<string | null>(null);
+  const url = c.remote_url ?? "";
+  const signIn = Boolean(c.sign_in_offered) && client !== "antigravity";
+  const check = <ConnectionCheck assistant={client} c={c} signIn={signIn} auto={auto} name={name} />;
+
+  if (client === "chatgpt") {
+    if (!c.remote_from_internet || !c.sign_in_offered) {
+      return (
+        <div className="notice small">
+          ChatGPT reaches RecallSpring from OpenAI&apos;s cloud and signs in, and this server&apos;s address is not reachable from the internet
+          with sign-in (a server setting, docs/remote-connector.md).
+        </div>
+      );
+    }
+    return (
+      <ol className="stack small remote-steps" style={{ gap: 8, paddingLeft: 20, margin: 0 }}>
+        <li className="stack" style={{ gap: 4 }}>
+          <span>
+            In ChatGPT, add a connector with this address (<strong>Settings › Apps &amp; Connectors</strong>; a custom connector may need
+            developer mode under Advanced settings). Name it RecallSpring and choose <strong>OAuth</strong> as the authentication.
+          </span>
+          <code className="welcome-command">{url}</code>
+          <div>
+            <CopyButton text={url} label="Copy address" />
+          </div>
+        </li>
+        <li>
+          ChatGPT opens RecallSpring&apos;s sign-in. Check that it returns you to <strong>chatgpt.com</strong>, then press <strong>Allow</strong>.
+        </li>
+        {check}
+      </ol>
+    );
+  }
 
   if (client === "claude") {
     if (!c.remote_from_internet) {

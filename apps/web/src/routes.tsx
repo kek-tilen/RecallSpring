@@ -47,6 +47,8 @@ function RequireSession() {
     return <Navigate to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`} replace />;
   }
   setTimezone(session.data.user.timezone);
+  // A new account starts with the first steps (2026-12-10); links to any other page still open it.
+  if (session.data.user.onboarded_at === null && location.pathname === "/") return <Navigate to="/welcome" replace />;
   return <Outlet />;
 }
 

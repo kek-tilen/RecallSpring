@@ -596,6 +596,9 @@ def update_profile(
             user.greeting_name = name
     if payload.explanation_pace is not None:
         explanation_pace.set_default(db, user, payload.explanation_pace, ctx.request_id, origin="web")
+    if payload.onboarded and user.onboarded_at is None:
+        user.onboarded_at = clock.now()
+        changes["onboarded"] = True
     if changes:
         audit(db, actor_id=user.id, action="profile.changed", details=changes, request_id=ctx.request_id)
     db.flush()

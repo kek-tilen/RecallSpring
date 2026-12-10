@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import { CopyButton } from "../components/Copy";
+import { HowItWorks } from "../components/HowItWorks";
 import { Card, PageHead } from "../components/ui";
 import { useAssistant, type AssistantWords } from "../assistant";
 import { fill, GOOD_TO_KNOW, SEMESTER_TEMPLATE, STEPS, type GuidePrompt, type PromptLang } from "../guide";
@@ -183,6 +184,15 @@ export function GuidePage() {
       </PageHead>
 
       <SetupCard a={a} />
+
+      <Card title="Getting started" id="getting-started" level={2}>
+        <div className="stack" style={{ gap: 10 }}>
+          <HowItWorks />
+          <p className="small" style={{ margin: 0 }}>
+            <Link to="/welcome">Open the first steps again</Link>: connect an assistant, and tell RecallSpring how you study.
+          </p>
+        </div>
+      </Card>
 
       <ol className="steps guide-steps">
         {STEPS.map((step, i) => (

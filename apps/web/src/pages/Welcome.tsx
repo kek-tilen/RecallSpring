@@ -6,8 +6,10 @@ import { request } from "../api";
 import { ASSISTANTS } from "../assistant";
 import { ChatGptSignIn, OUTCOME, useChatGptStatus } from "../components/ChatGpt";
 import { CopyButton } from "../components/Copy";
+import { ConnectionCheck, RemoteSteps, useConnectorPoll } from "../components/Assistants";
+import { HowItWorks } from "../components/HowItWorks";
 import { ErrorNote } from "../components/ui";
-import { keys, useSession } from "../queries";
+import { keys, usePreferences, useSession, useStudySettings } from "../queries";
 import { leaveTyping } from "../typing";
 import type { AssistantChoice, AssistantKey, ExplanationPace, SessionInfo, User } from "../types";
 
@@ -351,83 +353,280 @@ function ChatGptRow({ save }: { save: () => Promise<unknown> }) {
   );
 }
 
+/** On a server, learners connect over the internet: the tiles name where each assistant runs. */
+const SERVER_TILE: Record<AssistantKey, string> = {
+  claude: "claude.ai, Desktop, phone",
+  chatgpt: "chatgpt.com, app",
+  codex: "OpenAI's coding app",
+  antigravity: "with a token",
+};
+
+const STEPS = ["Your assistant", "How it works", "How you study"] as const;
+
+function StepBar({ step }: { step: 1 | 2 | 3 }) {
+  return (
+    <ol className="welcome-steps" aria-label="First steps">
+      {STEPS.map((label, i) => (
+        <li key={label} className={i + 1 === step ? "on" : i + 1 < step ? "done" : ""} aria-current={i + 1 === step ? "step" : undefined}>
+          {i + 1 < step ? "✓ " : `${i + 1} `}
+          {label}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** Step 1: which assistants, and connecting each (on a server: its address; here: the one command). */
+function AssistantStep({ user, next }: { user: User; next: () => void }) {
+  const [picked, setPicked] = useState<AssistantKey[] | null>(null);
+  const connector = useConnectorPoll(false);
+  const c = connector.data;
+  const remote = Boolean(c?.remote_url);
+  const saved: AssistantKey[] = user.assistant === "mix" ? (user.assistant_mix ?? []) : user.assistant ? [user.assistant] : [];
+  const chosen = ASSISTANTS.map((a) => a.key).filter((k) => (picked ?? saved).includes(k));
+  const save = useSaveProfile();
+  const command = remote ? null : connectorCommand(chosen, user.username);
+  const apps = chosen.filter((k) => k !== "chatgpt");
+  const toggle = (key: AssistantKey, on: boolean) => setPicked(ASSISTANTS.map((a) => a.key).filter((k) => (k === key ? on : chosen.includes(k))));
+  const shown = (k: AssistantKey) => (remote && k === "claude" ? "Claude" : TILE[k].name);
+  return (
+    <>
+      <h1 className="welcome-title">Welcome to RecallSpring</h1>
+      <p className="welcome-lede">
+        You learn with an assistant; RecallSpring keeps your material, answers and review dates. Choose who helps you. You can use more than one.
+      </p>
+      <fieldset className="welcome-pick">
+        <legend className="small">Choose your assistant</legend>
+        <div className="welcome-tiles">
+          {ASSISTANTS.map((a) => (
+            <label key={a.key} className="welcome-tile">
+              <input type="checkbox" checked={chosen.includes(a.key)} onChange={(e) => toggle(a.key, e.target.checked)} />
+              <span className="stack" style={{ gap: 2 }}>
+                <span>{shown(a.key)}</span>
+                <span className="tiny muted">{remote ? SERVER_TILE[a.key] : TILE[a.key].note}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      {remote &&
+        c &&
+        chosen.map((k) => (
+          <section key={k} className="welcome-box stack" style={{ gap: 8 }} aria-label={`Connect ${shown(k)}`}>
+            <strong className="small">Connect {shown(k)}</strong>
+            <RemoteSteps client={k} c={c} auto />
+          </section>
+        ))}
+      {remote && apps.length > 0 && (
+        <details className="settings-details small">
+          <summary>RecallSpring runs on this computer?</summary>
+          <p className="tiny muted">Then the one command below sets up {names(apps)} here instead.</p>
+          <code className="welcome-command">{connectorCommand(chosen, user.username)}</code>
+        </details>
+      )}
+      {command && (
+        <section className="welcome-box stack" style={{ gap: 6 }} aria-label="Connector command">
+          <span className="row" style={{ justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+            <span>Command for {names(apps)}</span>
+            <CopyButton text={command} label="Copy command" />
+          </span>
+          <code className="welcome-command">{command}</code>
+          <span className="tiny muted">
+            Install {apps.length > 1 ? "the apps" : "the app"} and sign in first. Run it in PowerShell in the RecallSpring folder: it makes the
+            connector&apos;s sign-in on this computer (never shown) and adds RecallSpring to {apps.length > 1 ? "each" : "it"}
+            {apps.some((k) => k !== "claude") ? ", with one study folder per course in Documents\\RecallSpring Study" : ""}.
+            {apps.includes("claude") ? " For Claude Desktop it waits until you quit Claude Desktop (tray icon → Quit), then starts it again." : ""}
+          </span>
+          {c && (
+            <ul className="stack" style={{ gap: 4, listStyle: "none", padding: 0, margin: 0 }}>
+              {apps.map((k) => (
+                <ConnectionCheck key={k} assistant={k} c={c} signIn={false} auto />
+              ))}
+            </ul>
+          )}
+          <details className="settings-details">
+            <summary>Steps for each</summary>
+            <div className="stack" style={{ gap: 10 }}>
+              {apps.map((k) => (
+                <section key={k} className="stack" style={{ gap: 4 }} aria-label={`Set up ${TILE[k].name}`}>
+                  <strong className="small">{TILE[k].name}</strong>
+                  <AssistantNextSteps assistant={k} username={user.username} />
+                </section>
+              ))}
+            </div>
+          </details>
+        </section>
+      )}
+      {!remote && chosen.includes("chatgpt") && <ChatGptRow save={() => save.mutateAsync(choiceBody(chosen))} />}
+      {chosen.length === 0 && (
+        <p className="tiny muted">
+          None yet is fine: RecallSpring keeps your material, notes, reviews and plans without one. Choose later in Settings › Assistants.
+        </p>
+      )}
+      {save.error && <ErrorNote error={save.error} />}
+      <div className="welcome-foot">
+        <button type="button" className="link-button" onClick={next}>
+          Skip for now
+        </button>
+        <button type="button" className="btn primary" disabled={save.isPending} onClick={() => save.mutate(choiceBody(chosen), { onSuccess: next })}>
+          {save.isPending ? "Saving…" : "Next"}
+        </button>
+      </div>
+    </>
+  );
+}
+
+const DRAFT_KEY = "rs-first-steps-preferences";
+
+function readDraft(): string | null {
+  try {
+    return window.localStorage.getItem(DRAFT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeDraft(text: string | null) {
+  try {
+    if (text === null) window.localStorage.removeItem(DRAFT_KEY);
+    else window.localStorage.setItem(DRAFT_KEY, text);
+  } catch {
+    // Private windows may refuse storage: the draft is only a convenience.
+  }
+}
+
+/** Step 3: the learner's own words (the study preferences assistants read) and learn first or check first. */
+function HabitsStep({ back, finish, finishing }: { back: () => void; finish: (body: { text: string | null; learnFirst: boolean | null }) => void; finishing: boolean }) {
+  const prefs = usePreferences();
+  const study = useStudySettings();
+  const [text, setText] = useState<string | null>(readDraft);
+  const [learnFirst, setLearnFirst] = useState<boolean | null>(null);
+  const shown = text ?? prefs.data?.text ?? "";
+  const max = prefs.data?.max_chars ?? 4000;
+  const first = learnFirst ?? study.data?.learn_first ?? true;
+  return (
+    <>
+      <h1 className="welcome-title">How do you study now?</h1>
+      <p className="welcome-lede">In your own words, in any language. Your assistant reads it and keeps close to how you like to work.</p>
+      <label className="field">
+        <span className="sr-only">How you study now</span>
+        <textarea
+          rows={5}
+          value={shown}
+          maxLength={max}
+          placeholder="e.g. I read the slides once, then make my own summary. I like short questions on the bus and one long session before the exam."
+          onChange={(e) => {
+            setText(e.target.value);
+            writeDraft(e.target.value);
+          }}
+        />
+        <span className="hint" style={{ textAlign: "right" }}>
+          {shown.length} / {max}
+        </span>
+      </label>
+      <fieldset className="welcome-pick">
+        <legend className="small">Start a new topic by</legend>
+        <label className="row small" style={{ gap: 8 }}>
+          <input type="radio" name="learn-first" checked={first} onChange={() => setLearnFirst(true)} />
+          <span>
+            learning it first <span className="muted">(recommended: the assistant explains, then asks)</span>
+          </span>
+        </label>
+        <label className="row small" style={{ gap: 8 }}>
+          <input type="radio" name="learn-first" checked={!first} onChange={() => setLearnFirst(false)} />
+          <span>
+            checking what I already know <span className="muted">(questions first, then fills the gaps)</span>
+          </span>
+        </label>
+      </fieldset>
+      <p className="tiny muted">Reviews, grading and citing your sources work the same either way. Change this any time in Settings › Study.</p>
+      <div className="welcome-foot">
+        <button type="button" className="link-button" disabled={finishing} onClick={() => finish({ text: null, learnFirst: null })}>
+          Skip
+        </button>
+        <span className="row" style={{ gap: 8 }}>
+          <button type="button" className="btn" onClick={back}>
+            Back
+          </button>
+          <button
+            type="button"
+            className="btn primary"
+            disabled={finishing}
+            onClick={() =>
+              finish({
+                text: text !== null && text !== (prefs.data?.text ?? "") ? text : null,
+                learnFirst: learnFirst !== null && learnFirst !== study.data?.learn_first ? learnFirst : null,
+              })
+            }
+          >
+            {finishing ? "Saving…" : "Add your first course"}
+          </button>
+        </span>
+      </div>
+    </>
+  );
+}
+
+/**
+ * The first steps (2026-12-10): 1 connect an assistant (it turns green by itself when the assistant first reaches
+ * RecallSpring), 2 how RecallSpring works, 3 how the learner studies now; each skippable, then Courses with a new course.
+ * Shown once to every new account (Home sends there while ``onboarded_at`` is empty); Guide › Getting started opens it
+ * again without changing anything.
+ */
 export function WelcomePage() {
   const session = useSession();
   const user = session.data?.user;
   const navigate = useNavigate();
-  const [picked, setPicked] = useState<AssistantKey[] | null>(null);
-  const saved: AssistantKey[] = user?.assistant === "mix" ? (user.assistant_mix ?? []) : user?.assistant ? [user.assistant] : [];
-  const chosen = ASSISTANTS.map((a) => a.key).filter((k) => (picked ?? saved).includes(k));
-  const save = useSaveProfile();
-  const command = user ? connectorCommand(chosen, user.username) : null;
-  const apps = chosen.filter((k) => k !== "chatgpt");
-  const toggle = (key: AssistantKey, on: boolean) => setPicked(ASSISTANTS.map((a) => a.key).filter((k) => (k === key ? on : chosen.includes(k))));
+  const qc = useQueryClient();
+  const [params, setParams] = useSearchParams();
+  const step: 1 | 2 | 3 = params.get("step") === "3" ? 3 : params.get("step") === "2" ? 2 : 1;
+  const go = (n: 1 | 2 | 3) => {
+    setParams(n === 1 ? {} : { step: String(n) });
+    window.scrollTo?.(0, 0);
+  };
+  const done = useMutation({
+    mutationFn: async ({ text, learnFirst }: { text: string | null; learnFirst: boolean | null }) => {
+      if (text !== null) await request("/settings/preferences", { method: "PUT", json: { text } });
+      if (learnFirst !== null) await request("/settings/study", { method: "PUT", json: { learn_first: learnFirst } });
+      return request<User>("/settings/profile", { method: "PUT", json: { onboarded: true } });
+    },
+    onSuccess: (u) => {
+      writeDraft(null);
+      qc.setQueryData<SessionInfo>(keys.session, (s) => (s ? { ...s, user: u } : s));
+      void qc.invalidateQueries({ queryKey: keys.preferences });
+      void qc.invalidateQueries({ queryKey: keys.studySettings });
+      navigate("/courses", { state: { newCourse: true } });
+    },
+  });
+  if (!user) return null;
   return (
     <main className="welcome-page">
       <div className="welcome">
         <BrandMark size={34} />
-        <h1 className="welcome-title">Welcome to RecallSpring</h1>
-        <p className="welcome-lede">
-          You learn with an assistant; RecallSpring keeps your material, answers and review dates. Choose who helps you. You can use more than one.
-        </p>
-        <fieldset className="welcome-pick">
-          <legend className="small">Choose your assistant</legend>
-          <div className="welcome-tiles">
-            {ASSISTANTS.map((a) => (
-              <label key={a.key} className="welcome-tile">
-                <input type="checkbox" checked={chosen.includes(a.key)} onChange={(e) => toggle(a.key, e.target.checked)} />
-                <span className="stack" style={{ gap: 2 }}>
-                  <span>{TILE[a.key].name}</span>
-                  <span className="tiny muted">{TILE[a.key].note}</span>
-                </span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
-        {command && user && (
-          <section className="welcome-box stack" style={{ gap: 6 }} aria-label="Connector command">
-            <span className="row" style={{ justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-              <span>Command for {names(apps)}</span>
-              <CopyButton text={command} label="Copy command" />
-            </span>
-            <code className="welcome-command">{command}</code>
-            <span className="tiny muted">
-              Install {apps.length > 1 ? "the apps" : "the app"} and sign in first. Run it in PowerShell in the RecallSpring folder: it makes the
-              connector&apos;s sign-in on this computer (never shown) and adds RecallSpring to {apps.length > 1 ? "each" : "it"}
-              {apps.some((k) => k !== "claude") ? ", with one study folder per course in Documents\\RecallSpring Study" : ""}.
-              {apps.includes("claude") ? " For Claude Desktop it waits until you quit Claude Desktop (tray icon → Quit), then starts it again." : ""}
-            </span>
-            <details className="settings-details">
-              <summary>Steps for each</summary>
-              <div className="stack" style={{ gap: 10 }}>
-                {apps.map((k) => (
-                  <section key={k} className="stack" style={{ gap: 4 }} aria-label={`Set up ${TILE[k].name}`}>
-                    <strong className="small">{TILE[k].name}</strong>
-                    <AssistantNextSteps assistant={k} username={user.username} />
-                  </section>
-                ))}
-              </div>
-            </details>
-          </section>
+        <StepBar step={step} />
+        {step === 1 && <AssistantStep user={user} next={() => go(2)} />}
+        {step === 2 && (
+          <>
+            <h1 className="welcome-title">How you learn here</h1>
+            <p className="welcome-lede">Your assistant teaches; RecallSpring remembers. Four steps, the same for every course.</p>
+            <HowItWorks />
+            <div className="welcome-foot">
+              <button type="button" className="link-button" onClick={() => go(3)}>
+                Skip
+              </button>
+              <span className="row" style={{ gap: 8 }}>
+                <button type="button" className="btn" onClick={() => go(1)}>
+                  Back
+                </button>
+                <button type="button" className="btn primary" onClick={() => go(3)}>
+                  Next
+                </button>
+              </span>
+            </div>
+          </>
         )}
-        {chosen.includes("chatgpt") && <ChatGptRow save={() => save.mutateAsync(choiceBody(chosen))} />}
-        {chosen.length === 0 && (
-          <p className="tiny muted">
-            None yet is fine: RecallSpring keeps your material, notes, reviews and plans without one. Choose later in Settings › Assistants.
-          </p>
-        )}
-        {save.error && <ErrorNote error={save.error} />}
-        <div className="welcome-foot">
-          <span className="small muted">Next: add a course and its material</span>
-          <button
-            type="button"
-            className="btn primary"
-            disabled={save.isPending}
-            onClick={() => save.mutate(choiceBody(chosen), { onSuccess: () => navigate("/courses", { state: { newCourse: true } }) })}
-          >
-            {save.isPending ? "Saving…" : "Continue"}
-          </button>
-        </div>
+        {step === 3 && <HabitsStep back={() => go(2)} finish={(body) => done.mutate(body)} finishing={done.isPending} />}
+        {done.error && <ErrorNote error={done.error} />}
       </div>
     </main>
   );

@@ -162,7 +162,8 @@ addresses and would slow one another.
 ## Set up an assistant
 
 Settings › Assistants › the assistant › Set up (or Manage › Set up again or on another computer) ›
-**From another computer**:
+**From another computer**. A new account sees the same steps in its first steps (/welcome, 2026-12-10), where each
+assistant's box turns green by itself once it signs in or first uses a token.
 
 **Claude** (claude.ai, Desktop and phone; needs `RS_REMOTE_FROM_INTERNET=true`):
 
@@ -170,6 +171,12 @@ Settings › Assistants › the assistant › Set up (or Manage › Set up again
    advanced settings (client ID, secret) empty. Adding it once at claude.ai is enough for the Desktop and phone apps.
 2. Claude opens RecallSpring's sign-in: check that it says Claude and returns you to claude.ai, then **Allow**.
 3. **Check connection**.
+
+**ChatGPT** (its connectors at chatgpt.com; needs `RS_REMOTE_FROM_INTERNET=true`): in ChatGPT add a connector with the
+address `…/mcp` (Settings › Apps & Connectors; a custom connector may need developer mode under Advanced settings),
+name it RecallSpring, choose OAuth, then **Allow** on RecallSpring's sign-in (it returns to chatgpt.com). ChatGPT's
+menus change often; the address and the sign-in are what matter. Sign in with ChatGPT (chat inside RecallSpring) is
+only for RecallSpring on one's own computer.
 
 **Codex** (sign-in): add `[mcp_servers.recallspring]` with `url = "https://study.example.org/mcp"` to
 `~/.codex/config.toml`, run `codex mcp login recallspring`, press **Allow** in the browser, then **Check connection**.

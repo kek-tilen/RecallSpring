@@ -8196,6 +8196,99 @@ input.switch:focus-visible {
   overflow-wrap: anywhere;
 }
 
+/* Numbered connector steps: a step laid out as a stack stays a list item, so every step keeps its number. */
+.remote-steps > li {
+  display: list-item;
+}
+
+.remote-steps > li > * + * {
+  margin-top: 4px;
+}
+
+/* The first steps (2026-12-10): a step bar, the four "how it works" cards, the connection check's green line. */
+.welcome-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  padding: 0;
+  margin: 10px 0 2px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.welcome-steps li {
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+}
+
+.welcome-steps li.on {
+  background: var(--surface);
+  border-color: var(--primary);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.welcome-steps li.done {
+  color: var(--primary);
+}
+
+.welcome textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+}
+
+.how-it-works {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.how-card {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+
+.how-n {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--primary);
+  font-weight: 700;
+  font-size: 0.8rem;
+}
+
+.how-title {
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: 1.05rem;
+}
+
+.connection-ok {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+@media (max-width: 560px) {
+  .how-it-works {
+    grid-template-columns: 1fr;
+  }
+}
+
 .welcome-foot {
   display: flex;
   justify-content: space-between;

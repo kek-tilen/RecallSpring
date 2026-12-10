@@ -128,6 +128,9 @@ class User(Base):
     last_active_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # The account was deleted (migration 0067): it cannot sign in, and the worker removes everything of it soon.
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The first steps (/welcome) were finished or skipped (migration 0074, 2026-12-10); None = the web app opens them
+    # after sign-in. Accounts that existed before 0074 count as done.
+    onboarded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _updated()
 

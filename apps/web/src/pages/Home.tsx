@@ -10,7 +10,7 @@ import { WaitingForGrade } from "../components/WaitingForGrade";
 import { WaitingForOk } from "../components/WaitingForOk";
 import { Async, Card, Empty, ErrorNote, StudyChip } from "../components/ui";
 import { longToday, nextDays, plural, shortDay } from "../format";
-import { useCourses, useDashboard, useDueCount, useFocusSummary, useSession } from "../queries";
+import { useAssistants, useCourses, useDashboard, useDueCount, useFocusSummary, useSession } from "../queries";
 import { CourseDot, cc } from "../components/organise";
 import { usePomodoro } from "../components/Pomodoro";
 import type { AttentionItem, Dashboard, FocusSummary, PlanItem, TargetCapacity } from "../types";
@@ -723,6 +723,41 @@ function Holds({ counts }: { counts: Dashboard["counts"] }) {
   );
 }
 
+const CONNECT_LATER_KEY = "rs-connect-later";
+
+/** After the first steps were skipped (2026-12-10): one quiet line until a chosen assistant first connects. */
+function ConnectAssistantNote({ userId }: { userId: string }) {
+  const assistants = useAssistants();
+  const [hidden, setHidden] = useState(() => {
+    try {
+      return window.localStorage.getItem(CONNECT_LATER_KEY) === userId;
+    } catch {
+      return false;
+    }
+  });
+  if (hidden || !assistants.data || assistants.data.items.some((i) => i.connected)) return null;
+  return (
+    <p className="home-quiet small" role="note">
+      Connect your assistant: RecallSpring works best with one. <Link to="/welcome">Connect</Link>
+      {" · "}
+      <button
+        type="button"
+        className="link-button"
+        onClick={() => {
+          setHidden(true);
+          try {
+            window.localStorage.setItem(CONNECT_LATER_KEY, userId);
+          } catch {
+            // Private windows may refuse storage: hidden for this visit only.
+          }
+        }}
+      >
+        Not now
+      </button>
+    </p>
+  );
+}
+
 export function HomePage() {
   const q = useDashboard();
   const a = useAssistant();
@@ -758,6 +793,7 @@ export function HomePage() {
                       Which assistant do you study with? <Link to="/welcome">Choose it</Link>
                     </p>
                   )}
+                  {chosen && session && <ConnectAssistantNote userId={session.id} />}
                   {started && next && (
                     <TodayHero d={d} focused={focus.data?.today.minutes ?? 0}>
                       <NextStep item={next} a={a} secondary={warmUpOffered(d)} />

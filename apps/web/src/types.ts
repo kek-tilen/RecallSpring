@@ -29,6 +29,8 @@ export interface User {
   explanation_pace?: ExplanationPace;
   /** The operator manages the whole server: backups, transcribers, invitations, accounts (ADR-016). */
   operator?: boolean;
+  /** The first steps (/welcome) were finished or skipped (2026-12-10); null = Home opens them after sign-in. */
+  onboarded_at?: string | null;
 }
 
 export type ExplanationPace = "step" | "balanced" | "chunks" | "auto";

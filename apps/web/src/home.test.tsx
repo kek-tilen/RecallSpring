@@ -70,7 +70,7 @@ function dashboard(over: Partial<Dashboard["plan"]> = {}, courses = 1): Dashboar
   };
 }
 
-function renderHome(d: Dashboard, assistant: string | null = "chatgpt") {
+function renderHome(d: Dashboard, assistant: string | null = "chatgpt", items: object[] = []) {
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
     const url = String(input instanceof Request ? input.url : input);
     if (url.includes("/dashboard")) return json(d);
@@ -80,7 +80,7 @@ function renderHome(d: Dashboard, assistant: string | null = "chatgpt") {
     if (url.includes("/focus/summary"))
       return json({ today: { date: "2026-11-23", minutes: 0, sessions: 0 }, days: [], week_minutes: 50, by_course: [], recent: [], removed: [], restore_days: 30 });
     if (url.includes("/auth/session")) return json({ user: { id: "u", username: "u", timezone: "UTC", assistant, greeting_name: "Tina" }, expires_at: "x" });
-    if (url.includes("/settings/assistants")) return json({ items: [], in_use: null, chosen: assistant, mix: [] });
+    if (url.includes("/settings/assistants")) return json({ items, in_use: null, chosen: assistant, mix: [] });
     if (/\/(courses|sources|course-groups)(\?|$)/.test(url)) return json([]);
     if (url.includes("/overview/week")) return json({ summary: ["2 answers this week."] });
     return json({});
@@ -208,6 +208,25 @@ describe("Today (UI direction, 2026-11-27)", () => {
     vi.restoreAllMocks();
     renderHome(dashboard(), null);
     expect(await screen.findByText(/Which assistant do you study with/)).toBeTruthy();
+  });
+});
+
+describe("connect your assistant (first steps, 2026-12-10)", () => {
+  it("asks to connect a chosen assistant until one has connected, and Not now hides it in this browser", async () => {
+    window.localStorage.removeItem("rs-connect-later");
+    renderHome(dashboard(), "claude", [{ key: "claude", connected: false, tokens: 0, last_used_at: null }]);
+    const note = await screen.findByRole("note");
+    expect(note.textContent).toContain("Connect your assistant");
+    expect(within(note).getByRole("link", { name: "Connect" }).getAttribute("href")).toBe("/welcome");
+    fireEvent.click(within(note).getByRole("button", { name: "Not now" }));
+    expect(screen.queryByRole("note")).toBeNull();
+    expect(window.localStorage.getItem("rs-connect-later")).toBe("u");
+    cleanup();
+    vi.restoreAllMocks();
+    window.localStorage.removeItem("rs-connect-later");
+    renderHome(dashboard(), "claude", [{ key: "claude", connected: true, tokens: 0, sign_ins: 1, last_used_at: null }]);
+    await screen.findByRole("region", { name: "Today's plan" });
+    await waitFor(() => expect(screen.queryByRole("note")).toBeNull());
   });
 });
 
