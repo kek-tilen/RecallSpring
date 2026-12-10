@@ -40,6 +40,7 @@ from .api import (
 )
 from .body_limit import BodyLimit, spool_uploads_to
 from .config import get_settings
+from .proxy_check import ProxyCheck
 from .security import LoginRateLimiter
 
 API_PREFIX = "/api/v1"
@@ -60,6 +61,7 @@ def create_app() -> FastAPI:
     # Per account across addresses (ADR-016 §10): password sign-in only.
     app.state.account_limiter = LoginRateLimiter(config.login_account_max_failures, config.login_failure_window_seconds)
     errors.install(app)
+    app.add_middleware(ProxyCheck)  # warns the operator about an untrusted proxy (proxy_check.py, 2026-12-10)
     app.add_middleware(BodyLimit)  # bodies bounded, and big ones only from signed-in callers (2026-12-06)
     spool_uploads_to(config.storage_dir / "tmp")  # not /tmp: in Docker a small memory-backed tmpfs
     logging.getLogger("uvicorn.access").addFilter(RedactCallbackQuery())

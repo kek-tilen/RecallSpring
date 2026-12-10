@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { get, request } from "../api";
 import { ASSISTANTS } from "../assistant";
-import { dateTime } from "../format";
+import { dateLabel, dateTime } from "../format";
 import { useTouch } from "../media";
 import { AssistantNextSteps, choiceBody, TILE, useSaveProfile } from "../pages/Welcome";
 import { keys, useSession } from "../queries";
@@ -675,6 +675,28 @@ export function AssistantsPanel({ s, c }: { s: AssistantsStatus; c?: ConnectorSe
         <div className="stack" style={{ gap: 6 }}>
           <h3 className="settings-row-title">Other apps signed in</h3>
           <SignIns items={others} label="Other apps signed in" />
+        </div>
+      )}
+      {(c?.ended_by_operator ?? []).length > 0 && (
+        <div className="stack" style={{ gap: 6 }}>
+          <h3 className="settings-row-title">Ended by the operator</h3>
+          <ul className="token-list" aria-label="Sign-ins the operator of this server ended">
+            {(c?.ended_by_operator ?? []).map((g) => (
+              <li key={g.id} className="settings-row">
+                <span>
+                  <span className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                    <b>{g.name}</b>
+                    {g.reason === "app_blocked" ? <span className="chip bad">Blocked</span> : <span className="chip">Signed out</span>}
+                  </span>
+                  <span className="small muted">
+                    {g.reason === "app_blocked"
+                      ? "Blocked by the operator of this server. It can no longer read or change your RecallSpring."
+                      : `The operator of this server ended this sign-in on ${dateLabel(g.ended_at)}. To use it again, choose Connect in ${g.name}.`}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
       {c && <LimitRow c={c} />}

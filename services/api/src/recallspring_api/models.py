@@ -1080,8 +1080,21 @@ class OAuthClient(Base):
     created_at: Mapped[datetime] = _created()
     fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # metadata: last read
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # last sign-in it started
+    blocked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # by the operator (OG6, 0073)
 
     __table_args__ = (CheckConstraint("kind IN ('metadata','registered')", name="kind"),)
+
+
+class OAuthBlockedHost(Base):
+    """A return address (host name, and its subdomains) no app may register or sign in with (OG6, migration 0073)."""
+
+    __tablename__ = "oauth_blocked_hosts"
+
+    host: Mapped[str] = mapped_column(String(255), primary_key=True)
+    created_at: Mapped[datetime] = _created()
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
 
 
 class OAuthRequest(Base):

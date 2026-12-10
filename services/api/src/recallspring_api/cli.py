@@ -495,6 +495,73 @@ def _read_identity(value: str | None) -> str | None:
     return Path(value).read_text(encoding="utf-8", errors="replace")[:65536]
 
 
+def oauth_apps_cli(action: str, target: str | None, also_host: bool) -> int:
+    """The apps that sign in (OG6), for a server whose web page cannot be reached. Audited like the web's."""
+    from .errors import ApiError
+    from .services import oauth, oauth_apps
+
+    usage = {
+        "end": "recallspring oauth-apps end <group|client_id>  (claude, chatgpt, claude_code, local, host:<host>)",
+        "block": "recallspring oauth-apps block <client_id> [--also-host]",
+        "unblock": "recallspring oauth-apps unblock <client_id>",
+        "block-host": "recallspring oauth-apps block-host <host>",
+        "unblock-host": "recallspring oauth-apps unblock-host <host>",
+    }
+    with new_session() as db:
+        if action != "list":
+            if not target:
+                print(f"Usage: {usage[action]}", file=sys.stderr)
+                return 2
+            try:
+                if action in ("block-host", "unblock-host"):
+                    if action == "block-host":
+                        ended = oauth_apps.block_host(db, None, target, None)
+                        print(f"Blocked {oauth_apps.clean_host(target)}; {ended} sign-in(s) ended.")
+                    else:
+                        oauth_apps.unblock_host(db, None, target, None)
+                        print(f"Unblocked {target}.")
+                else:
+                    client = oauth_apps.find_client_row(db, target)
+                    if action == "end" and client is None:
+                        print(f"Ended {oauth_apps.end_group(db, None, target, None)} sign-in(s) of {target}.")
+                    elif client is None:
+                        print("No app with that client_id (the list shows them).", file=sys.stderr)
+                        return 1
+                    elif action == "end":
+                        print(f"Ended {oauth_apps.end_client(db, None, client.id, None)} sign-in(s).")
+                    elif action == "block":
+                        ended = oauth_apps.block_client(db, None, client.id, None)
+                        host = next((h for u in client.redirect_uris if (h := oauth.return_host(str(u)))), "")
+                        if also_host and host:
+                            ended += oauth_apps.block_host(db, None, host, None)
+                        print(f"Blocked {client.client_name}; {ended} sign-in(s) ended.")
+                    else:
+                        oauth_apps.unblock_client(db, None, client.id, None)
+                        print(f"Unblocked {client.client_name}.")
+            except ApiError as exc:
+                print(exc.message, file=sys.stderr)
+                return 1
+            db.commit()
+            return 0
+        view = oauth_apps.view(db, limit=None)
+    if not view["offered"]:
+        print("Sign-in for assistants is not offered on this server (no RS_REMOTE_URL over https).")
+    if not view["groups"]:
+        print("No app has signed in here.")
+    for g in view["groups"]:
+        state = " [blocked]" if g["blocked"] else ""
+        where = g["host"] or ("learners' computers" if g["on_learners_computers"] else "")
+        print(f"{g['key']:<24} {g['title']}{state} · {where} · {g['learners']} learner(s) · {g['registrations']} reg.")
+        for c in g["clients"]:
+            mark = " [blocked]" if c["blocked"] else ""
+            print(f"    {c['client_id']:<22} {c['name']}{mark} · {c['learners']} learner(s) · {c['kind']}")
+        if g["more"]:
+            print(f"    … {g['more']} more")
+    for h in view["blocked_hosts"]:
+        print(f"blocked host: {h['host']} (since {h['created_at'][:10]})")
+    return 0
+
+
 def restore_requests_cli(action: str, request: str | None, why: str | None) -> int:
     from .errors import ApiError
     from .services import restore_requests
@@ -748,6 +815,12 @@ def main(argv: list[str] | None = None) -> int:
     rl.add_argument("--apply", action="store_true", help="restore (without it: a dry run that changes nothing)")
     rl.add_argument("--identity", help="'-' reads the recovery key from stdin; or a key file")
     rl.add_argument("--backups", type=Path, help="another backups folder, e.g. a weekly copy downloaded from Azure")
+    oa = sub.add_parser("oauth-apps", help="apps that sign in: list, end sign-ins, block or unblock (OG6)")
+    oa.add_argument(
+        "action", nargs="?", choices=["list", "end", "block", "unblock", "block-host", "unblock-host"], default="list"
+    )
+    oa.add_argument("target", nargs="?", help="a group, a client_id (as the list shows it) or a host")
+    oa.add_argument("--also-host", action="store_true", help="with block: block the app's return host too")
     off = sub.add_parser("offsite", help="the weekly off-site copy to Azure Blob (status, set, copy, stop)")
     off.add_argument("action", nargs="?", choices=["status", "set", "copy", "stop"], default="status")
     off.add_argument("--sas", help="'-' reads the container SAS address from stdin (never on the command line)")

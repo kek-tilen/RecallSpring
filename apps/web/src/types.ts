@@ -49,6 +49,44 @@ export interface ServerStatus {
     limited_today: { times: number; learners: number };
     requests_per_minute: number;
   };
+  /** Requests with X-Forwarded-For came in the last hour from a private address not in RS_TRUSTED_PROXIES. */
+  proxy_warning?: { address: string } | null;
+}
+
+/** Settings › Server › Apps that sign in (OG6): numbers only, never which learners. */
+export interface OAuthAppClient {
+  id: string;
+  client_id: string;
+  name: string;
+  kind: "metadata" | "registered";
+  created_at: string | null;
+  last_sign_in_at: string | null;
+  learners: number;
+  blocked: boolean;
+}
+
+export interface OAuthAppGroup {
+  key: string;
+  title: string;
+  known: boolean;
+  host: string;
+  on_learners_computers: boolean;
+  registrations: number;
+  learners: number;
+  assistants: Record<string, number>;
+  last_sign_in_at: string | null;
+  host_blocked: boolean;
+  blocked: boolean;
+  clients: OAuthAppClient[];
+  more: number;
+}
+
+export interface OAuthApps {
+  offered: boolean;
+  groups: OAuthAppGroup[];
+  blocked_hosts: { host: string; created_at: string | null; by: "operator" | "command line" }[];
+  protected_hosts: string[];
+  ended?: number;
 }
 
 export interface ServerInvitation {
@@ -1442,6 +1480,17 @@ export interface ConnectorSettings {
   /** Assistants can sign in at that address (OAuth, ADR-016 §9), and the ones that did and still can. */
   sign_in_offered?: boolean;
   sign_ins?: ConnectorSignIn[];
+  /** Sign-ins the operator of this server ended or blocked (OG6), until the learner connects again. */
+  ended_by_operator?: ConnectorSignInEnded[];
+}
+
+export interface ConnectorSignInEnded {
+  id: string;
+  assistant: AssistantClient | "chatgpt" | "other";
+  name: string;
+  return_host: string;
+  reason: "operator_ended" | "app_blocked";
+  ended_at: string;
 }
 
 /** An assistant that signed in to RecallSpring (OAuth): listed in Settings with Disconnect. */

@@ -5,11 +5,12 @@ import { bytes, dateLabel, dateTime, plural, relativeDay, timeOnly } from "../fo
 import type { ServerAccount, ServerInvitation, ServerStatus } from "../types";
 import { CopyButton } from "./Copy";
 import { DeleteAccountDialog } from "./DeleteForGood";
+import { OAuthApps } from "./OAuthApps";
 import { Async, Card, Confirm, ErrorNote, Modal } from "./ui";
 
 /**
  * Settings › Server (ADR-016 §1 and §3a, 2026-12-06): only the operator sees it. How full the learners' disk is,
- * invitation links, and the accounts (never their material). Links are shown once: the server keeps only a hash.
+ * invitation links, the accounts (never their material) and the apps that sign in (OG6). Links are shown once: the server keeps only a hash.
  */
 
 const KEY = ["server"] as const;
@@ -34,6 +35,9 @@ export function ServerSettings() {
       </Card>
       <Card title="Accounts" id="accounts" level={3}>
         <Async q={accounts}>{(d) => <Accounts items={d.items} />}</Async>
+      </Card>
+      <Card title="Apps that sign in" id="oauth-apps" level={3}>
+        <OAuthApps />
       </Card>
       {status.data?.background && (
         <Card title="Background work" id="background-work" level={3}>
@@ -116,6 +120,13 @@ function Space({ s }: { s: ServerStatus }) {
         Accounts: <b>{s.accounts.count}</b>
         {s.accounts.max !== null && <> of {s.accounts.max}</>} · average {bytes(s.accounts.average_bytes)} of {bytes(s.accounts.allowance_bytes)} each
       </p>
+      {s.proxy_warning && (
+        <div className="notice warn small" role="status">
+          <b>The limits cannot see your learners&apos; addresses.</b> Requests reach RecallSpring from <span className="mono">{s.proxy_warning.address}</span>, a private address that is not in{" "}
+          <span className="mono">RS_TRUSTED_PROXIES</span>, so every learner counts as that one address: one busy learner can slow sign-ins for all. Add the proxy&apos;s address to{" "}
+          <span className="mono">RS_TRUSTED_PROXIES</span> in <span className="mono">.env</span>, then <span className="mono">recallspring start</span>.
+        </div>
+      )}
       {s.invitations.stopped === "accounts_full" && (
         <div className="notice warn small">This server has as many accounts and open invitations as RS_MAX_ACCOUNTS allows. Withdraw an open invitation or raise the limit.</div>
       )}

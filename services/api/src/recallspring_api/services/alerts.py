@@ -9,7 +9,9 @@ most once an hour (``run_dir/alerts-state.json``). Sending never raises: a faile
 Kinds: a learner asks for a restore; a backup failed or none was made for ``alert_backup_days``; less than
 ``alert_disk_gb`` free where the files are kept; the off-site copy fails, none was made for 9 days, or its key ends
 in 60, 30 or 7 days (each once, offsite.py); no transcriber seen for ``alert_transcriber_minutes`` (off by default: a
-home computer that transcribes is often off at night).
+home computer that transcribes is often off at night); an app RecallSpring does not know signs a learner in (OG6,
+2026-12-10: once per return host, so a look-alike of a known assistant is seen at once; block it in Settings ›
+Server › Apps that sign in).
 """
 
 from __future__ import annotations
@@ -41,6 +43,12 @@ KINDS: dict[str, tuple[bool, str, str]] = {  # kind: (on by default, label in Se
     "backup": (True, "A backup fails, or none was made for {backup_days} days", "{backup}"),
     "disk": (True, "Disk space is low (below {disk_gb} GB)", "Disk space is low: {free} free."),
     "offsite": (True, "The off-site copy fails, or its key ends soon", "{offsite}"),
+    "unknown_app": (
+        True,
+        "An app RecallSpring does not know signs a learner in (once per return address)",
+        "A learner signed in with an app RecallSpring does not know: “{name}”, returning to {host}. "
+        "If you do not trust it, block it in Settings › Server › Apps that sign in.",
+    ),
     "transcriber": (
         False,
         "The transcriber cannot be reached for {transcriber_minutes} minutes",
@@ -168,13 +176,21 @@ def _post(url: str, message: str) -> bool:
         return False
 
 
-def send(kind: str, **values: Any) -> bool:
-    """Send one alert if its kind is on and it was not sent within the hour. Never raises."""
+SEEN_KEPT = 500  # once_for keys remembered per kind
+
+
+def send(kind: str, *, once_for: str | None = None, **values: Any) -> bool:
+    """Send one alert if its kind is on and it was not sent within the hour. ``once_for``: send it only once for that
+    key (e.g. a return host), ever; a key whose alert was held back by the hour is tried again next time. Never
+    raises."""
     try:
         cfg = _config()
         if cfg["url"] is None or not cfg["on"].get(kind):
             return False
         state = _read(_state_path())
+        seen = [k for k in state.get(f"{kind}:seen", []) if isinstance(k, str)]
+        if once_for is not None and once_for in seen:
+            return False
         last = state.get(kind)
         now = clock.now()
         if last and now - datetime.fromisoformat(last) < EVERY:
@@ -183,6 +199,8 @@ def send(kind: str, **values: Any) -> bool:
         if not _post(cfg["url"], message):
             return False
         state[kind] = state["last_any"] = now.isoformat()
+        if once_for is not None:
+            state[f"{kind}:seen"] = [*seen, once_for][-SEEN_KEPT:]
         _write_private(_state_path(), state)
         return True
     except Exception:  # noqa: BLE001 - an alert must never break the work that sends it

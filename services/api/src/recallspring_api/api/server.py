@@ -1,4 +1,5 @@
-"""Settings › Server: how full the server is, invitations and accounts (ADR-016 §1 and §3a). Operator only.
+"""Settings › Server: how full the server is, invitations and accounts (ADR-016 §1 and §3a), and the apps that sign
+in (OG6). Operator only.
 
 Links (invitations, sign-in links) are returned once, as a code the web page puts after ``#`` in a link; a replay of
 the same request returns ``code: null``, so the code is never stored with the idempotency record.
@@ -16,9 +17,10 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..deps import Ctx, WriteCtx, commit_with_response, csrf_ctx, current_ctx, replay_if_seen, write_ctx
-from ..models import User
+from ..models import OAuthClient, User
 from ..schemas import AccountDeleteIn
-from ..services import accounts, passkeys
+from ..services import accounts, oauth, passkeys
+from ..services import oauth_apps as oauth_apps_service
 from ..services.operators import require_operator
 
 router = APIRouter(prefix="/server", tags=["server"])
@@ -116,3 +118,111 @@ def sign_in_link(user_id: uuid.UUID, ctx: WriteCtx = Depends(write_ctx), db: Ses
     row, code = accounts.create_sign_in_link(db, ctx.user, user_id, ctx.request_id)
     view = {"user_id": str(row.user_id), "expires_at": row.expires_at.isoformat()}
     return commit_with_response(db, ctx, None, 201, {**view, "code": code}, stored_body={**view, "code": None})
+
+
+# ---------------------------------------------------------------- apps that sign in (OG6, 2026-12-10)
+
+APPS = "apps that sign in"
+
+
+class AppGroupIn(BaseModel):
+    group: str = Field(min_length=1, max_length=300)
+
+
+class BlockAppIn(BaseModel):
+    also_host: bool = False
+
+
+class HostIn(BaseModel):
+    host: str = Field(min_length=1, max_length=300)
+
+
+@router.get("/oauth-apps")
+def oauth_apps(ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
+    require_operator(ctx.user, APPS)
+    return oauth_apps_service.view(db)
+
+
+@router.post("/oauth-apps/end")
+def end_app_group(payload: AppGroupIn, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """End every sign-in of one group (an assistant, the learners' computers or one return host)."""
+    require_operator(ctx.user, APPS)
+    ended = oauth_apps_service.end_group(db, ctx.user.id, payload.group, ctx.request_id)
+    db.commit()
+    return {**oauth_apps_service.view(db), "ended": ended}
+
+
+class BlockGroupIn(AppGroupIn):
+    also_host: bool = False
+
+
+@router.post("/oauth-apps/block")
+def block_app_group(
+    payload: BlockGroupIn, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """Block every app of an app's group that is not a known assistant (``host:<host>``)."""
+    require_operator(ctx.user, APPS)
+    ended = oauth_apps_service.block_group(db, ctx.user.id, payload.group, payload.also_host, ctx.request_id)
+    db.commit()
+    return {**oauth_apps_service.view(db), "ended": ended}
+
+
+@router.post("/oauth-apps/unblock")
+def unblock_app_group(
+    payload: AppGroupIn, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    require_operator(ctx.user, APPS)
+    oauth_apps_service.unblock_group(db, ctx.user.id, payload.group, ctx.request_id)
+    db.commit()
+    return oauth_apps_service.view(db)
+
+
+@router.post("/oauth-apps/clients/{client_row_id}/end")
+def end_app(client_row_id: uuid.UUID, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
+    require_operator(ctx.user, APPS)
+    ended = oauth_apps_service.end_client(db, ctx.user.id, client_row_id, ctx.request_id)
+    db.commit()
+    return {**oauth_apps_service.view(db), "ended": ended}
+
+
+@router.post("/oauth-apps/clients/{client_row_id}/block")
+def block_app(
+    client_row_id: uuid.UUID, payload: BlockAppIn, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """Block one app: no new sign-ins, its sign-ins end now. ``also_host`` blocks its return host too (not for
+    Claude's and ChatGPT's)."""
+    require_operator(ctx.user, APPS)
+    ended = oauth_apps_service.block_client(db, ctx.user.id, client_row_id, ctx.request_id)
+    if payload.also_host:
+        client = db.get(OAuthClient, client_row_id)
+        host = next((h for u in (client.redirect_uris if client else []) if (h := oauth.return_host(str(u)))), "")
+        if host:
+            ended += oauth_apps_service.block_host(db, ctx.user.id, host, ctx.request_id)
+    db.commit()
+    return {**oauth_apps_service.view(db), "ended": ended}
+
+
+@router.post("/oauth-apps/clients/{client_row_id}/unblock")
+def unblock_app(
+    client_row_id: uuid.UUID, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    require_operator(ctx.user, APPS)
+    oauth_apps_service.unblock_client(db, ctx.user.id, client_row_id, ctx.request_id)
+    db.commit()
+    return oauth_apps_service.view(db)
+
+
+@router.post("/oauth-apps/blocked-hosts")
+def block_host(payload: HostIn, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
+    require_operator(ctx.user, APPS)
+    ended = oauth_apps_service.block_host(db, ctx.user.id, payload.host, ctx.request_id)
+    db.commit()
+    return {**oauth_apps_service.view(db), "ended": ended}
+
+
+@router.post("/oauth-apps/blocked-hosts/unblock")
+def unblock_host(payload: HostIn, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
+    require_operator(ctx.user, APPS)
+    oauth_apps_service.unblock_host(db, ctx.user.id, payload.host, ctx.request_id)
+    db.commit()
+    return oauth_apps_service.view(db)

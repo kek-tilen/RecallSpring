@@ -23,6 +23,7 @@ from ..schemas import (
     AccountDeleteIn,
     ConnectorSettingsIn,
     ConnectorSettingsOut,
+    ConnectorSignInEndedOut,
     ConnectorSignInOut,
     ConnectorTokenCreatedOut,
     ConnectorTokenIn,
@@ -103,6 +104,18 @@ def _settings_view(db: Session, user: User) -> dict[str, Any]:
                 last_used_at=g.last_used_at,
             )
             for g in grants
+        ],
+        ended_by_operator=[
+            ConnectorSignInEndedOut(
+                id=g.id,
+                assistant=g.assistant,
+                name=g.client_name,
+                return_host=g.return_host,
+                reason=g.end_reason or "",
+                ended_at=g.ended_at,
+            )
+            for g in oauth.ended_by_operator(db, user.id)
+            if g.ended_at is not None
         ],
     ).model_dump(mode="json")
 

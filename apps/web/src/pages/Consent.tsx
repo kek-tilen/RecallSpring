@@ -20,6 +20,7 @@ import { Frame } from "./Join";
 const PROBLEMS: Record<string, string> = {
   redirect_uri: "The app asked to send you back to an address it did not register.",
   unknown_app: "RecallSpring does not know the app that sent you here.",
+  blocked: "The operator of this server has blocked this app.",
   metadata_address: "The app's description is not at an address RecallSpring may read.",
   metadata_unavailable: "RecallSpring could not read the app's description.",
   metadata_too_large: "The app's description is too large.",

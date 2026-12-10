@@ -51,7 +51,29 @@ const accounts = {
   ],
 };
 
-function settings(operator: boolean) {
+const now = new Date().toISOString();
+const app = (id: string, name: string, learners: number, blocked = false) => ({
+  id,
+  client_id: `rsoc_${id}…kP2`,
+  name,
+  kind: "registered",
+  created_at: "2026-12-09T10:00:00Z",
+  last_sign_in_at: now,
+  learners,
+  blocked,
+});
+const oauthApps = {
+  offered: true,
+  groups: [
+    { key: "claude", title: "Claude", known: true, host: "claude.ai", on_learners_computers: false, registrations: 2, learners: 2, assistants: { claude: 2 }, last_sign_in_at: now, host_blocked: false, blocked: false, clients: [app("c1", "Claude", 1), app("c2", "Claude", 1)], more: 0 },
+    { key: "local", title: "Apps on learners' computers", known: false, host: "", on_learners_computers: true, registrations: 2, learners: 2, assistants: { codex: 1, other: 1 }, last_sign_in_at: now, host_blocked: false, blocked: false, clients: [app("l1", "Codex", 1)], more: 0 },
+    { key: "host:studyhelper.example", title: "An app calling itself Study Helper", known: false, host: "studyhelper.example", on_learners_computers: false, registrations: 1, learners: 1, assistants: { other: 1 }, last_sign_in_at: now, host_blocked: false, blocked: false, clients: [app("s1", "Study Helper", 1)], more: 0 },
+  ],
+  blocked_hosts: [{ host: "c1aude-login.example", created_at: "2026-12-09T10:00:00Z", by: "operator" }],
+  protected_hosts: ["claude.ai", "claude.com", "chatgpt.com"],
+};
+
+function settings(operator: boolean, extra: Record<string, unknown> = {}) {
   const calls: { method: string; url: string; body?: string }[] = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = String(input);
@@ -67,7 +89,9 @@ function settings(operator: boolean) {
     if (url.endsWith("/delete")) return new Response(null, { status: 204 });
     if (url.endsWith("/server/invitations")) return json(invitations);
     if (url.endsWith("/server/accounts")) return json(accounts);
-    if (url.endsWith("/server")) return json(status);
+    if (url.endsWith("/server/oauth-apps/block")) return json({ ...oauthApps, ended: 1 });
+    if (url.endsWith("/server/oauth-apps")) return json(oauthApps);
+    if (url.endsWith("/server")) return json({ ...status, ...extra });
     return json({ code: "not_found", message: "Not found." }, 404);
   });
   render(
@@ -206,5 +230,32 @@ describe("Invitation and sign-in link pages", () => {
     fireEvent.change(screen.getByLabelText("Repeat password"), { target: { value: "a new passphrase" } });
     fireEvent.click(screen.getByRole("button", { name: "Save and sign in" }));
     expect(await screen.findByText("Elsewhere")).toBeTruthy();
+  });
+});
+
+describe("Settings › Server › Apps that sign in (OG6)", () => {
+  it("lists the apps that sign in and asks before blocking one (OG6)", async () => {
+    const calls = settings(true);
+    const claude = await screen.findByRole("button", { name: "Claude" });
+    expect(claude.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByText("2 · Codex 1, other 1")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Block Claude" })).toBeNull(); // a known assistant: never blocked as a whole
+    expect(screen.getByRole("button", { name: "End all sign-ins of Claude" })).toBeTruthy();
+    fireEvent.click(claude);
+    expect(screen.getByRole("button", { name: "Block rsoc_c1…kP2" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Block An app calling itself Study Helper" }));
+    const dialog = screen.getByRole("dialog", { name: "Block “Study Helper”?" });
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /Also block its return address/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Block" }));
+    expect(await screen.findByText("1 sign-in ended.")).toBeTruthy();
+    const post = calls.find((c) => c.method === "POST" && c.url.endsWith("/server/oauth-apps/block"));
+    expect(JSON.parse(post!.body!)).toEqual({ group: "host:studyhelper.example", also_host: true });
+    expect(screen.getByText("c1aude-login.example")).toBeTruthy();
+  });
+
+  it("warns about a proxy that is not trusted", async () => {
+    settings(true, { proxy_warning: { address: "172.18.0.1" } });
+    expect(await screen.findByText(/The limits cannot see your learners' addresses/)).toBeTruthy();
+    expect(screen.getByText("172.18.0.1")).toBeTruthy();
   });
 });

@@ -49,7 +49,7 @@ from sqlalchemy.orm import Session
 from .. import clock
 from ..ai import openai_compat
 from ..config import get_settings
-from ..models import OAuthClient, OAuthGrant, OAuthRequest, OAuthToken, User
+from ..models import OAuthBlockedHost, OAuthClient, OAuthGrant, OAuthRequest, OAuthToken, User
 from ..security import sha256_hex
 from . import assistants
 from .events import audit
@@ -249,6 +249,36 @@ def redirect_refusal(uri: Any) -> str | None:
     return None
 
 
+# OG6 (2026-12-10): return addresses the operator cannot block (block their single registrations instead).
+PROTECTED_HOSTS = ("claude.ai", "claude.com", "chatgpt.com")
+
+
+def return_host(uri: str) -> str:
+    """The host of a return address in small letters; "" for an app on the learner's computer."""
+    try:
+        parts = urlsplit(uri)
+    except ValueError:
+        return ""
+    host = (parts.hostname or "").lower()
+    return "" if host in LOOPBACK else host
+
+
+def blocked_host(db: Session, uri: str) -> str | None:
+    """The blocked host (OG6) that covers this return address (the host itself or a parent domain), or None."""
+    host = return_host(uri)
+    if not host:
+        return None
+    for blocked in db.scalars(select(OAuthBlockedHost.host)):
+        if host == blocked or host.endswith("." + blocked):
+            return blocked
+    return None
+
+
+def client_blocked(db: Session, client: OAuthClient) -> bool:
+    """Blocked by the operator: the app itself, or any of its return addresses."""
+    return client.blocked_at is not None or any(blocked_host(db, str(u)) for u in client.redirect_uris)
+
+
 def _trusted_return(uri: str) -> bool:
     """Errors may go back to the app on their own only at a known callback or on the learner's computer; any other
     app gets RecallSpring's page, so a link on this server cannot send a browser to an address anyone registered."""
@@ -334,6 +364,8 @@ def register(db: Session, body: Any) -> dict[str, Any]:
     if not isinstance(body, dict):
         raise OAuthError(400, "invalid_client_metadata", "The registration must be a JSON object.")
     uris = _check_redirects(body.get("redirect_uris"))
+    if any(blocked_host(db, u) for u in uris):
+        raise OAuthError(400, "invalid_redirect_uri", "This return address is blocked on this server.")
     method = body.get("token_endpoint_auth_method", "none")
     if method not in ("none", "client_secret_post", "client_secret_basic"):
         raise OAuthError(400, "invalid_client_metadata", "Only public clients (no secret) can register here.")
@@ -565,6 +597,8 @@ def start(db: Session, params: dict[str, str], *, repeated: frozenset[str] = fro
         redirect_uri = next((given for r in client.redirect_uris if _same_redirect(str(r), given)), "")
         if not redirect_uri or redirect_refusal(redirect_uri):
             raise PageError("redirect_uri")
+    if client.blocked_at is not None or blocked_host(db, redirect_uri):
+        raise PageError("blocked")
     state = params.get("state")
     if state is not None and (len(state) > 1024 or bad_text(state)):
         state = None  # not sent back; the request is refused below
@@ -634,6 +668,8 @@ def _open_request(db: Session, raw: str, *, lock: bool = False) -> tuple[OAuthRe
     client = db.get(OAuthClient, row.client_row_id)
     if client is None:
         raise gone
+    if client.blocked_at is not None or blocked_host(db, row.redirect_uri):  # blocked while the page was open (OG6)
+        raise ApiError(403, "app_blocked", "The operator of this server has blocked this app.")
     return row, client
 
 
@@ -747,9 +783,11 @@ def _from_code(db: Session, form: dict[str, str]) -> dict[str, Any]:
     client = db.get(OAuthClient, row.client_row_id)
     redirect = form.get("redirect_uri")
     if (
-        row.code_expires_at is None
+        client is None
+        or client.blocked_at is not None  # blocked while the learner was on the page (OG6)
+        or blocked_host(db, row.redirect_uri) is not None
+        or row.code_expires_at is None
         or row.code_expires_at <= now
-        or client is None
         or form.get("client_id") != client.client_id
         or (redirect is not None and redirect != row.redirect_uri)
         or not _same_resource(form, row.resource)
@@ -851,6 +889,10 @@ def _from_refresh(db: Session, form: dict[str, str], caller: str = "") -> dict[s
         raise OAuthError(400, "invalid_grant", INVALID_GRANT)
     grant = db.get(OAuthGrant, token.grant_id, with_for_update=True)
     if grant is None or grant.ended_at is not None:
+        raise OAuthError(400, "invalid_grant", INVALID_GRANT)
+    holder = db.get(OAuthClient, grant.client_row_id)
+    if holder is None or client_blocked(db, holder):  # a block ends sign-ins; this is the second lock (OG6)
+        end_grant(db, grant.id, "app_blocked", None)
         raise OAuthError(400, "invalid_grant", INVALID_GRANT)
     now = clock.now()
     if token.used_at is not None:  # used twice: one of the two copies may have been stolen (OAuth 2.1 §4.3.1)
@@ -992,6 +1034,34 @@ def running_grants(db: Session, user_id: uuid.UUID) -> list[OAuthGrant]:
     )
 
 
+def ended_by_operator(db: Session, user_id: uuid.UUID) -> list[OAuthGrant]:
+    """Sign-ins of this learner that the operator ended or blocked (OG6), while it still matters: a blocked app
+    stays listed while it is blocked; an ended one until the learner signs in with that assistant again."""
+    if not enabled():
+        return []
+    ended = db.scalars(
+        select(OAuthGrant)
+        .where(
+            OAuthGrant.user_id == user_id,
+            OAuthGrant.end_reason.in_(("operator_ended", "app_blocked")),
+            OAuthGrant.ended_at > clock.now() - timedelta(days=REFRESH_DAYS),
+        )
+        .order_by(OAuthGrant.ended_at.desc())
+    ).all()
+    running = running_grants(db, user_id)
+    out: list[OAuthGrant] = []
+    for g in ended:
+        if any(r.assistant == g.assistant and r.created_at > g.ended_at for r in running):
+            continue
+        client = db.get(OAuthClient, g.client_row_id)
+        if g.end_reason == "app_blocked" and (client is None or not client_blocked(db, client)):
+            continue
+        if any(o.client_row_id == g.client_row_id for o in out):
+            continue
+        out.append(g)
+    return out
+
+
 def tidy(db: Session) -> dict[str, int]:
     """Worker, with the purge: old requests and tokens go; sign-ins without a usable refresh token end ("unused",
     30 days) and sign-ins for an earlier server address end ("address_changed"); ended ones are kept 30 days for
@@ -1023,7 +1093,10 @@ def tidy(db: Session) -> dict[str, int]:
         func.coalesce(OAuthClient.fetched_at, OAuthClient.created_at) < now - timedelta(hours=UNSTARTED_HOURS)
     )
     long_unused = OAuthClient.last_used_at < now - timedelta(days=KEEP_CLIENT_DAYS)
-    done["clients"] = db.execute(delete(OAuthClient).where(~used, ~asked, never_started | long_unused)).rowcount or 0
+    kept = OAuthClient.blocked_at.is_not(None)  # a blocked app stays, or its block would be forgotten (OG6)
+    done["clients"] = (
+        db.execute(delete(OAuthClient).where(~used, ~asked, ~kept, never_started | long_unused)).rowcount or 0
+    )
     return done
 
 

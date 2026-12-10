@@ -68,7 +68,7 @@ def test_the_address_is_kept_secret_and_checked(owner_api: Api, phone: Phone, se
     stored = Path(settings.secrets_dir) / "alerts.json"
     assert json.loads(stored.read_text(encoding="utf-8"))["url"] == TOPIC
     on = {k["kind"]: k["on"] for k in view["kinds"]}
-    assert on == {"restore_request": True, "backup": True, "disk": True, "transcriber": False, "offsite": True}
+    assert on == {"restore_request": True, "backup": True, "disk": True, "transcriber": False, "offsite": True, "unknown_app": True}
 
     assert _set(owner_api, on={"disk": False}).json()["kinds"][2]["on"] is False
     assert _set(owner_api, on={"nope": True}).status_code == 422

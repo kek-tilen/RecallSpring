@@ -22,13 +22,14 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
+from starlette.background import BackgroundTask
 
 from ..db import get_db
 from ..deps import Ctx, WriteCtx, commit_with_response, csrf_ctx, current_ctx, replay_if_seen, write_ctx
 from ..errors import ApiError
 from ..models import OAuthGrant
 from ..security import LoginRateLimiter
-from ..services import assistant_ranges, oauth
+from ..services import assistant_ranges, oauth, oauth_apps
 
 root_router = APIRouter(include_in_schema=False)
 router = APIRouter(tags=["oauth"])
@@ -204,7 +205,10 @@ async def token(request: Request, db: Session = Depends(get_db)) -> Response:
         db.commit()  # a reused code or refresh token ends its sign-in even though this request fails
         return _oauth_error(exc.status, exc.error, exc.description)
     db.commit()
-    return JSONResponse(body, headers=NO_STORE)
+    alert = None
+    if form.get("grant_type") == "authorization_code":  # a new sign-in: the operator hears of unknown apps (OG6)
+        alert = BackgroundTask(oauth_apps.alert_if_unknown, form.get("client_id", ""))
+    return JSONResponse(body, headers=NO_STORE, background=alert)
 
 
 async def _form(request: Request) -> dict[str, str] | Response:

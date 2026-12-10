@@ -11793,3 +11793,44 @@ input.switch:checked {
 .restore-progress li[aria-current="step"] {
   font-weight: 700;
 }
+
+/* Settings › Server › Apps that sign in (OG6): group rows open and close; registrations sit indented below. */
+.oauth-apps td {
+  vertical-align: top;
+}
+.oauth-apps .oauth-toggle {
+  display: inline-flex;
+  gap: 6px;
+  align-items: baseline;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.oauth-apps .oauth-toggle:hover b {
+  text-decoration: underline;
+}
+.oauth-apps .oauth-host {
+  white-space: nowrap;
+}
+.oauth-apps .oauth-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.oauth-apps .oauth-client td:first-child {
+  padding-left: 28px;
+}
+.oauth-apps .oauth-client .mono {
+  white-space: nowrap;
+}
+.oauth-apps .oauth-client td {
+  background: var(--surface-2, transparent);
+}
+.oauth-apps .oauth-actions .btn {
+  white-space: nowrap;
+}

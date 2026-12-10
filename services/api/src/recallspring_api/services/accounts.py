@@ -34,7 +34,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
-from .. import clock
+from .. import clock, proxy_check
 from ..config import get_settings
 from ..db import new_session
 from ..errors import ApiError
@@ -146,6 +146,7 @@ def server_view(db: Session) -> dict[str, Any]:
         "invitations": {"open": _open_invitations(db), "stopped": stopped, "days": INVITATION_DAYS},
         "deployment": get_settings().deployment,
         "background": _background(db),
+        "proxy_warning": proxy_check.warning(),
     }
 
 

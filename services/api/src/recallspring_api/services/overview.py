@@ -496,6 +496,8 @@ SIGN_IN_ENDED = {
     "replaced": "it signed in again",
     "app_signed_out": "the assistant signed out",
     "address_changed": "the server's address changed",
+    "operator_ended": "ended by the operator of this server",
+    "app_blocked": "the operator of this server blocked the app",
 }
 
 

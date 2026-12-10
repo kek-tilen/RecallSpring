@@ -111,6 +111,12 @@ Claude (claude.ai, Desktop, phone) and Codex sign in to RecallSpring at its addr
   without a restart). RecallSpring never fetches the list itself. A broken file, or one with a range wider than /8,
   is not used and the built-in copy serves. A list that is out of date only gives ChatGPT's new addresses the
   ordinary shares.
+- **Apps that sign in (2026-12-10).** *Settings › Server › Apps that sign in* shows which apps signed learners in
+  (how many learners each, never who). End an app's sign-ins, block one registration, block an app RecallSpring does
+  not know, or block a return host; known assistants are never blocked as a whole. On a server whose page cannot be
+  reached: `recallspring oauth-apps` (list), `recallspring oauth-apps block <client_id> --also-host`,
+  `recallspring oauth-apps block-host <host>`. With alerts set up (*Settings › Server › Alerts*), your phone hears
+  of an unknown app the first time it signs a learner in from a return host.
 - **Housekeeping.** An app that never started a sign-in is forgotten after a day; one that did keeps its
   registration a year after its last use (the app keeps its `client_id` and cannot learn it was forgotten).
 - No proxy change is needed on a server whose proxy already sends everything except `/mcp` to the app.

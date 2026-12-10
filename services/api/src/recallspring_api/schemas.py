@@ -1023,6 +1023,17 @@ class ConnectorSignInOut(BaseModel):
     last_used_at: datetime | None
 
 
+class ConnectorSignInEndedOut(BaseModel):
+    """A sign-in the operator ended or blocked (OG6, 2026-12-10), shown until the learner connects again."""
+
+    id: uuid.UUID
+    assistant: str
+    name: str
+    return_host: str
+    reason: str  # operator_ended | app_blocked
+    ended_at: datetime
+
+
 class ConnectorSettingsOut(BaseModel):
     limit_percent: int
     daily_default: int
@@ -1039,6 +1050,7 @@ class ConnectorSettingsOut(BaseModel):
     # Assistants can sign in (OAuth) at remote_url, and the ones that did.
     sign_in_offered: bool = False
     sign_ins: list[ConnectorSignInOut] = []
+    ended_by_operator: list[ConnectorSignInEndedOut] = []
 
 
 # ---------------------------------------------------------------- connector (Mode A) requests
