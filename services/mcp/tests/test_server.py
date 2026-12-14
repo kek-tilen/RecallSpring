@@ -79,6 +79,25 @@ async def test_tool_surface_is_read_and_append_only() -> None:
     assert all(tools[n].meta["ui"]["visibility"] == ["app"] for n in destructive)
 
 
+async def test_every_tool_meets_the_connector_directory_rules() -> None:
+    """Claude's connector directory (2026-12-14): every tool has a title, a name of at most 64 characters and its
+    read-only and destructive hints; the text never sends the assistant to the web on its own."""
+    async with Client(mcp) as client:
+        tools = (await client.list_tools()).tools
+    assert len(tools) > 70
+    assert [t.name for t in tools if not (t.title or "").strip()] == []
+    assert len({t.title for t in tools if t.meta is None or "visibility" not in t.meta.get("ui", {})}) == len(
+        [t for t in tools if t.meta is None or "visibility" not in t.meta.get("ui", {})]
+    )  # the model never sees two tools with one title
+    assert all(len(t.name) <= 64 for t in tools)
+    for t in tools:
+        assert t.annotations is not None, t.name
+        assert t.annotations.read_only_hint is not None and t.annotations.destructive_hint is not None, t.name
+        assert not (t.annotations.read_only_hint and t.annotations.destructive_hint), t.name
+    assert "you may look it up on the web" not in INSTRUCTIONS
+    assert "search only on the learner's yes" in INSTRUCTIONS
+
+
 async def test_answer_form_resource_is_self_contained_and_safe() -> None:
     async with Client(mcp) as client:
         caps = client.server_capabilities

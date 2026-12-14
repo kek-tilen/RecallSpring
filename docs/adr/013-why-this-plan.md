@@ -116,8 +116,8 @@ Added 2026-11-25 (owner in chat). Example: the material shows `nmap` but never e
 reliable sources show it matters for the kind of questions on the paper.
 
 - When a topic on a paper, or a detail of what the material covers (a command's flag, an option, a standard), is
-  not in the material, the assistant may look it up on the web, only in an app that gives it web search. It
-  prefers primary sources (official documentation, the standard, the tool's manual) and says plainly that this is
+  not in the material, the assistant says so and may offer to look it up on the web, only in an app that gives it
+  web search, and searches only on the learner's yes (2026-12-14). It prefers primary sources (official documentation, the standard, the tool's manual) and says plainly that this is
   **not from the course material**, with the links it used.
 - It explains why it seems important for this exam (where such questions appear on the paper, what the sources
   say), then **asks** whether to add it. Nothing is added on its own.
