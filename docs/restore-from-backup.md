@@ -12,12 +12,13 @@ Use the [Docker recovery procedure](install-docker.md#7-going-back-restore-a-bac
 migrations, removes permanently deleted accounts and material, and copies only the files still referenced. Keep the
 source instance stopped while preparing the final restore and switching.
 
-Keep the current deletion journal (`RS_REMOVED_LIST_FILE`) on a separate persistent disk and include a current copy
-in your disaster recovery materials. The journal contains IDs and timestamps. The database and file snapshots do not
-carry the later deletions needed for recovery. In Docker, a mounted backup disk can hold it at
-`/backups/recovery/removed-for-good.jsonl`. When moving an existing journal, stop RecallSpring, move its complete
-file, then set the new path. Supply a recovered copy with `--removed-list <file>` and make it available as
-`RS_REMOVED_LIST_FILE` on the recovered instance before starting it.
+The deletion journal (`RS_REMOVED_LIST_FILE`) contains IDs, timestamps and reasons. The database and file
+snapshots do not carry the later deletions needed for recovery. Every backup also writes a copy of the journal next
+to the snapshots, `recovery/removed-for-good.jsonl` in the backup folder (2026-12-17), so a lost data disk can
+still be recovered with what was removed until the last backup. Deletions made after that backup are not in the
+copy. To keep the journal itself on another disk, stop RecallSpring, move its complete file, then set the new path.
+Supply a recovered copy with `--removed-list <file>` and make it available as `RS_REMOVED_LIST_FILE` on the
+recovered instance before starting it.
 
 Recovery refuses a missing or invalid journal and snapshots older than its coverage. If an older installation has
 no journal and you can verify no permanent deletions occurred after the backup, you can supply a journal with a

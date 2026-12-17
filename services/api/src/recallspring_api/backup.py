@@ -62,6 +62,7 @@ KEY_RE = re.compile(r"^[0-9a-f-]{36}/[0-9a-f]{2}/[0-9a-f]{64}$")
 SEALED_RE = re.compile(r"^[0-9a-f]{64}\.age$")
 IDENTITY_RE = re.compile(r"AGE-SECRET-KEY-1[0-9A-Z]{40,80}")
 DUMP_SEALED = "db.dump.age"
+JOURNAL_COPY = Path("recovery") / "removed-for-good.jsonl"  # the deletion journal's copy (2026-12-17)
 SECRET_MANIFEST = "secret.json.age"
 CHECK_SUFFIX = "_restore_check"
 STAMP = "%Y%m%d-%H%M%S"
@@ -477,6 +478,11 @@ def _run_locked(engine: Engine, reason: str, actor_id: uuid.UUID | None, request
         _write_json(partial / "manifest.json", manifest)
         os.replace(partial, root / "snapshots" / name)
         partial = None
+        try:  # the journal's copy with the backups (services/removed.py copy_to); never fails the backup
+            journal_copied = deletion_journal.copy_to(root / JOURNAL_COPY)
+        except OSError:
+            log.warning("backup: could not copy the deletion journal next to the backups")
+            journal_copied = False
         removed_plain = 0
         if enc and read_config().get("remove_unencrypted"):
             removed_plain = _remove_unencrypted(actor_id, request_id)
@@ -495,6 +501,7 @@ def _run_locked(engine: Engine, reason: str, actor_id: uuid.UUID | None, request
             "dump_bytes": manifest["dump_bytes"],
             "check": manifest["check"]["method"],
             "removed_snapshots": removed + removed_plain,
+            "journal_copied": journal_copied,
             "seconds": round((clock.now() - started).total_seconds(), 1),
         }
         status = read_status()

@@ -128,7 +128,7 @@ def test_cloud_invitation_inbox_and_alert_retry(
     url = "/server/invitation-requests"
     inbox = owner_api.get(url)
     assert inbox.headers["Cache-Control"] == "no-store"
-    first, = inbox.json()["items"]
+    (first,) = inbox.json()["items"]
     assert first["email"] == address
     assert public.get(f"/api/v1{url}").status_code == 401
     make_user("marko")

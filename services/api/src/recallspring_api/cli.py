@@ -283,7 +283,11 @@ def backup_status() -> int:
 
 
 def backup_restore(
-    snapshot: str, database: str, storage: Path | None, key: Path | None = None, root: Path | None = None,
+    snapshot: str,
+    database: str,
+    storage: Path | None,
+    key: Path | None = None,
+    root: Path | None = None,
     removed_list: Path | None = None,
 ) -> int:
     from . import backup

@@ -47,11 +47,7 @@ def submit(db: Session, email: str) -> None:
     expire(db, now)
     if db.scalar(select(func.count()).select_from(InvitationRequest)) >= MAX_PENDING:
         raise ApiError(503, "invitation_inbox_full", "The invitation list is full. Please try again later.")
-    db.execute(
-        insert(InvitationRequest)
-        .values(id=uuid.uuid4(), email=email, created_at=now)
-        .on_conflict_do_nothing()
-    )
+    db.execute(insert(InvitationRequest).values(id=uuid.uuid4(), email=email, created_at=now).on_conflict_do_nothing())
 
 
 def expire(db: Session, now: datetime) -> None:

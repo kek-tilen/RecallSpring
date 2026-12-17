@@ -265,16 +265,20 @@ def check_all() -> dict[str, bool]:
             break  # one an hour at most; the next round sends the next
     if s.deployment == "cloud" and cfg["on"]["invitation_request"]:
         with new_session() as db:
-            waiting = list(db.scalars(
-                select(InvitationRequest.id).where(
-                    InvitationRequest.notified_at.is_(None), InvitationRequest.created_at > invitation_cutoff(now)
+            waiting = list(
+                db.scalars(
+                    select(InvitationRequest.id).where(
+                        InvitationRequest.notified_at.is_(None), InvitationRequest.created_at > invitation_cutoff(now)
+                    )
                 )
-            ))
+            )
         if waiting:
             sent["invitation_request"] = send("invitation_request")
             if sent["invitation_request"]:
                 with new_session() as db:
-                    db.execute(update(InvitationRequest).where(InvitationRequest.id.in_(waiting)).values(notified_at=now))
+                    db.execute(
+                        update(InvitationRequest).where(InvitationRequest.id.in_(waiting)).values(notified_at=now)
+                    )
                     db.commit()
     if cfg["on"]["transcriber"]:
         with new_session() as db:

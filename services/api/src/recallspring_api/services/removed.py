@@ -134,6 +134,27 @@ def start_backup_coverage(started: datetime) -> None:
         _replace(target, [json.dumps({"history_after": floor.isoformat()})])
 
 
+def copy_to(dest: Path) -> bool:
+    """Keep a copy of the journal with the backups (2026-12-17): when the disk with the data and the journal is
+    lost, the whole server can still be recovered with what was removed until the last backup. IDs only."""
+    target = path()
+    if dest.resolve() == target.resolve():  # the journal itself is kept in the backup folder
+        return target.exists()
+    with _locked(target):
+        if not target.exists():
+            return False
+        raw = target.read_bytes()
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_name(f".{dest.name}.tmp")
+    with tmp.open("wb") as f:
+        f.write(raw)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, dest)
+    _sync_parent(dest)
+    return True
+
+
 def record(reason: str, table: str, ids: Iterable[tuple[uuid.UUID, uuid.UUID | None]]) -> int:
     """Flush the confirmed deletion to the journal before the database transaction commits."""
     if reason not in REASONS:
@@ -205,7 +226,8 @@ def for_recovery(snapshot: datetime, source: Path | None = None) -> tuple[dict[t
     except OSError as exc:
         raise backup.BackupError(
             "removal_history_unavailable",
-            "The original instance's deletion journal is required. Recover it or provide its complete copy.",
+            "The original instance's deletion journal is required. Recover it, or use the copy kept with the backups "
+            "(recovery/removed-for-good.jsonl in the backup folder) with --removed-list.",
         ) from exc
     if raw and not raw.endswith(b"\n"):
         raise backup.BackupError("removal_history_invalid", "The deletion journal has an incomplete final record.")

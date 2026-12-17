@@ -20,8 +20,14 @@ PENDING = f"{PREFIX}pending"
 
 # A snapshot cannot tell which of these credentials were revoked after it was taken.
 RESET_TABLES = (
-    "auth_sessions", "connector_tokens", "oauth_requests", "oauth_tokens", "oauth_grants",
-    "sign_in_links", "passkeys", "idempotency_records",
+    "auth_sessions",
+    "connector_tokens",
+    "oauth_requests",
+    "oauth_tokens",
+    "oauth_grants",
+    "sign_in_links",
+    "passkeys",
+    "idempotency_records",
 )
 
 
@@ -59,8 +65,11 @@ def prepare(engine: Engine, entries: dict[tuple[str, uuid.UUID], removed.Entry])
         for name in RESET_TABLES:
             db.execute(delete(Base.metadata.tables[name]))
         now = clock.now()
-        db.execute(update(Invitation).where(Invitation.used_at.is_(None), Invitation.withdrawn_at.is_(None))
-                   .values(withdrawn_at=now))
+        db.execute(
+            update(Invitation)
+            .where(Invitation.used_at.is_(None), Invitation.withdrawn_at.is_(None))
+            .values(withdrawn_at=now)
+        )
         db.execute(update(TranscriberNode).where(TranscriberNode.revoked_at.is_(None)).values(revoked_at=now))
         keys = set(db.scalars(select(Source.storage_key)))
     return keys, purged
@@ -74,9 +83,12 @@ def activate(engine: Engine) -> None:
     """Fail closed if a restore is incomplete or deletions changed before the first start."""
     with engine.begin() as conn:
         conn.execute(text("SELECT pg_advisory_xact_lock(727170002)"))
-        row = conn.execute(text(
-            "SELECT datname, shobj_description(oid, 'pg_database') FROM pg_database WHERE datname=current_database()"
-        )).one()
+        row = conn.execute(
+            text(
+                "SELECT datname, shobj_description(oid, 'pg_database') "
+                "FROM pg_database WHERE datname=current_database()"
+            )
+        ).one()
         database, marker = row
         if not marker or not marker.startswith(PREFIX):
             return

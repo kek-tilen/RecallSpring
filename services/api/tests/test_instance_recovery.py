@@ -55,16 +55,25 @@ def test_recovery_keeps_confirmed_deletions_and_revocations(
         db.add(app)
         db.flush()
         grant = OAuthGrant(
-            user_id=owner_id, client_row_id=app.id, assistant="claude", client_name="Preview",
-            return_host="claude.ai", resource="https://study.example.org/mcp", scope="connector",
+            user_id=owner_id,
+            client_row_id=app.id,
+            assistant="claude",
+            client_name="Preview",
+            return_host="claude.ai",
+            resource="https://study.example.org/mcp",
+            scope="connector",
         )
         db.add(grant)
         db.flush()
         for kind in ("access", "refresh"):
-            db.add(OAuthToken(
-                grant_id=grant.id, kind=kind, token_hash=sha256_hex(f"rso_sample_{kind}"),
-                expires_at=clock.now() + timedelta(days=1),
-            ))
+            db.add(
+                OAuthToken(
+                    grant_id=grant.id,
+                    kind=kind,
+                    token_hash=sha256_hex(f"rso_sample_{kind}"),
+                    expires_at=clock.now() + timedelta(days=1),
+                )
+            )
         grant_id = grant.id
         blob_keys = dict(db.execute(select(Source.filename, Source.storage_key)).all())
         db.commit()
@@ -81,9 +90,16 @@ def test_recovery_keeps_confirmed_deletions_and_revocations(
     frozen.advance(hours=1)
 
     _delete_course(owner_api, doomed, "Permanently removed")
-    assert owner_api.post("/deleted/purge", {
-        "confirm": "delete", "items": [{"type": "course", "id": doomed}],
-    }).status_code == 200
+    assert (
+        owner_api.post(
+            "/deleted/purge",
+            {
+                "confirm": "delete",
+                "items": [{"type": "course", "id": doomed}],
+            },
+        ).status_code
+        == 200
+    )
     _confirm(learner)
     assert learner.post("/settings/account/delete", {"username": learner_user.username}).status_code == 204
     # Recovery must work even when the worker never got to physically purge this account.
@@ -178,3 +194,44 @@ def test_recovery_refuses_missing_corrupt_or_incomplete_deletion_history(
         backup.restore("latest", DESTINATION)
     assert exc.value.code == "removal_history_too_recent"
     assert DESTINATION not in _databases()
+
+
+@needs_pg_dump
+@pytest.mark.usefixtures("backups")
+def test_each_backup_keeps_a_copy_of_the_deletion_journal_for_a_lost_disk(
+    owner_api: Api, frozen: FrozenClock, settings: Any, tmp_path: Path
+) -> None:
+    """2026-12-17: the journal sits with the data; a copy next to the backups lets a lost data disk be recovered."""
+    _course(owner_api, "Keep this")
+    doomed = _course(owner_api, "Removed before the backup")
+    _delete_course(owner_api, doomed, "Removed before the backup")
+    assert (
+        owner_api.post(
+            "/deleted/purge",
+            {
+                "confirm": "delete",
+                "items": [{"type": "course", "id": doomed}],
+            },
+        ).status_code
+        == 200
+    )
+    frozen.advance(seconds=1)
+    status = backup.run("cli")
+    copy = settings.backup_dir / backup.JOURNAL_COPY
+    assert copy.read_bytes() == settings.removed_list_file.read_bytes()
+    assert status["last"]["journal_copied"] is True
+
+    settings.removed_list_file.unlink()  # the data disk, and the journal on it, are gone
+    with pytest.raises(backup.BackupError, match="copy kept with the backups"):
+        backup.restore("latest", DESTINATION)
+    try:
+        result = backup.restore("latest", DESTINATION, tmp_path / "files", removed_list=copy)
+        assert result["database"] == DESTINATION
+        engine = create_engine(make_url(settings.database_url).set(database=DESTINATION))
+        try:
+            with Session(engine) as db:
+                assert db.scalars(select(Course.title)).all() == ["Keep this"]
+        finally:
+            engine.dispose()
+    finally:
+        _drop(DESTINATION)

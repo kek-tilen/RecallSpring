@@ -24,7 +24,8 @@ def _lines() -> list[dict[str, Any]]:
     if not path.exists():
         return []
     return [
-        row for line in path.read_text(encoding="utf-8").splitlines()
+        row
+        for line in path.read_text(encoding="utf-8").splitlines()
         if line.strip() and "id" in (row := json.loads(line))
     ]
 
