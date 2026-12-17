@@ -95,3 +95,11 @@ def test_openapi_contract_is_published(client: TestClient) -> None:
         "/api/v1/assessments/{assessment_id}/challenge",
     ):
         assert path in spec["paths"]
+
+
+def test_a_new_course_may_take_a_palette_colour(owner_api: Api) -> None:
+    """2026-12-17: a course can be coloured when it is made (the assistant's create_course), palette only."""
+    made = owner_api.post("/courses", {"title": "Networks", "color": "green"})
+    assert made.status_code == 201 and made.json()["color"] == "green"
+    assert owner_api.post("/courses", {"title": "Plain"}).json()["color"] is None
+    assert owner_api.post("/courses", {"title": "Odd", "color": "#123456"}).status_code == 422

@@ -83,6 +83,9 @@ class SessionOut(BaseModel):
 CourseKind = Literal["course", "interest"]
 
 
+CourseColor = Literal["blue", "orange", "aqua", "yellow", "magenta", "green", "violet", "red"]
+
+
 class CourseIn(BaseModel):
     """``kind`` 'interest' is personal learning without a deadline (planned after university work); its
     ``description`` is the learner's goal."""
@@ -91,6 +94,7 @@ class CourseIn(BaseModel):
     description: str | None = Field(default=None, max_length=5000)
     long_term_retention: bool = True
     kind: CourseKind = "course"
+    color: CourseColor | None = None  # one of the app's palette (2026-12-17: an assistant may set it at once)
 
 
 class CourseOut(_Out):
@@ -112,7 +116,6 @@ class CourseOut(_Out):
     updated_at: datetime
 
 
-CourseColor = Literal["blue", "orange", "aqua", "yellow", "magenta", "green", "violet", "red"]
 MaterialCategory = Literal["material", "notes", "exercises", "past_paper", "chat", "other"]
 
 

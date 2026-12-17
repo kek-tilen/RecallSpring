@@ -1462,13 +1462,16 @@ async def _wait_for_extraction(source_id: str, timeout_s: float = 20.0) -> dict[
 
 @mcp.tool(annotations=APPEND, title="Create a course")
 async def create_course(
-    title: str, description: str | None = None, kind: Literal["course", "interest"] = "course"
+    title: str,
+    description: str | None = None,
+    kind: Literal["course", "interest"] = "course",
+    color: Literal["blue", "orange", "aqua", "yellow", "magenta", "green", "violet", "red"] | None = None,
 ) -> str:
     """Create a course in the learner's library (only when they ask for it). kind="interest" for personal
     learning outside university without a deadline (e.g. "Data analysis"); then description is the learner's goal
-    in their own words. Check list_courses first: if RecallSpring answers course_exists, use the existing course_id
-    it names instead."""
-    payload = {"title": title, "description": description, "kind": kind}
+    in their own words. color only when the learner names one. Check list_courses first: if RecallSpring answers
+    course_exists, use the existing course_id it names instead."""
+    payload = _sent(title=title, description=description, kind=kind, color=color)
     return as_json(await get_client().post("/courses", payload))
 
 

@@ -672,6 +672,18 @@ async def test_retake_quiz_reuses_the_questions(api: FakeApi) -> None:
     assert sent == [("/quizzes/q1/retake", {"scope": "not_full"})]
 
 
+async def test_create_course_takes_a_palette_colour(api: FakeApi) -> None:
+    """2026-12-17: the assistant can colour a new course at once, only from the app's palette."""
+    api.route("POST", "/courses", 201, {"id": "c1", "kind": "course", "color": "green"})
+    async with Client(mcp) as client:
+        await client.call_tool("create_course", {"title": "Networks", "color": "green"})
+        await client.call_tool("create_course", {"title": "Plain"})
+        refused = await client.call_tool("create_course", {"title": "Odd", "color": "#123456"})
+    sent = [json.loads(r.content) for r in api.requests]
+    assert sent == [{"title": "Networks", "kind": "course", "color": "green"}, {"title": "Plain", "kind": "course"}]
+    assert refused.is_error
+
+
 async def test_interest_tools_call_their_routes(api: FakeApi) -> None:
     api.route("POST", "/courses", 201, {"id": "c1", "kind": "interest"})
     api.route("POST", "/courses/c1/goal", 200, {"goal": "pandas"})
