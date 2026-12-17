@@ -225,6 +225,28 @@ async def test_api_errors_reach_claude_as_clear_tool_errors(api: FakeApi) -> Non
     assert result.is_error and "daily connector limit" in text_of(result) and "rsc_test" not in text_of(result)
 
 
+async def test_errors_say_what_to_fix_and_a_proxy_failure_is_explained(api: FakeApi) -> None:
+    """Directory review (2026-12-17): no bare "Bad Request" or "Internal Server Error"."""
+    api.route(
+        "GET",
+        "/plan",
+        422,
+        {
+            "code": "invalid_request",
+            "message": "The request is invalid.",
+            "details": {"problems": [{"loc": ["query", "days"], "type": "less_than_equal"}]},
+        },
+    )
+    async with Client(mcp) as client:
+        result = await client.call_tool("get_study_plan", {})
+    assert result.is_error and "The request is invalid: query.days (less_than_equal)." in text_of(result)
+
+    api.route("GET", "/plan", 502, "<html>Bad Gateway</html>")
+    async with Client(mcp) as client:
+        result = await client.call_tool("get_study_plan", {})
+    assert result.is_error and "[502 unavailable] RecallSpring did not answer just now" in text_of(result)
+
+
 async def test_unreachable_api_is_explained() -> None:
     def refuse(_: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("refused")

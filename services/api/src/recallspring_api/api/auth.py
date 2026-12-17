@@ -411,9 +411,14 @@ def operator_info() -> dict[str, Any]:
 
 @router.get("/setup")
 def setup_status(request: Request, db: Session = Depends(get_db)) -> dict[str, object]:
-    """Whether this install still needs its first account, and whether this browser may create it."""
+    """Whether this install still needs its first account, whether this browser may create it, and whether a
+    visitor without an account may ask for an invitation (Cloud only, 2026-12-17)."""
     needs = not _has_users(db)
-    return {"needs_setup": needs, "refusal": _first_run_refusal(request) if needs else None}
+    return {
+        "needs_setup": needs,
+        "refusal": _first_run_refusal(request) if needs else None,
+        "invitation_requests": get_settings().deployment == "cloud",
+    }
 
 
 @router.post("/setup", status_code=201, response_model=SessionOut)

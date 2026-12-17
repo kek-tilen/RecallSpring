@@ -143,6 +143,23 @@ describe("Login with a passkey", () => {
   });
 });
 
+describe("Login without an account (2026-12-17)", () => {
+  it("offers an invitation on a Cloud server, and says to connect the assistant again", async () => {
+    serve({ "/auth/setup": () => ({ needs_setup: false, refusal: null, invitation_requests: true }) });
+    renderWith(<LoginPage />, `/login?next=${encodeURIComponent("/oauth/consent?request=r1")}`);
+    const link = await screen.findByRole("link", { name: "Request an invitation" });
+    expect(link.getAttribute("href")).toBe("/request-invitation");
+    expect(screen.getByText(/connect your assistant again/)).toBeTruthy();
+  });
+
+  it("offers nothing where invitations are not requested", async () => {
+    serve({ "/auth/setup": () => ({ needs_setup: false, refusal: null, invitation_requests: false }) });
+    renderWith(<LoginPage />, "/login");
+    await screen.findByRole("button", { name: "Sign in" });
+    expect(screen.queryByRole("link", { name: "Request an invitation" })).toBeNull();
+  });
+});
+
 describe("Settings › Sign-in", () => {
   it("shows the three rows", async () => {
     serve({ "/auth/passkeys": () => view([laptop]) });

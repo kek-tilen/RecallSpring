@@ -183,10 +183,22 @@ class RecallSpringClient:
             await self._http.aclose()
 
 
+def _problem(item: dict[str, Any]) -> str:
+    where = ".".join(str(part) for part in item.get("loc", []) if part != "body") or "request"
+    return f"{where} ({item.get('type', 'invalid')})"
+
+
 def _error_message(response: httpx.Response) -> str:
     try:
         body = response.json()
     except ValueError:
+        body = None
+    if not isinstance(body, dict):  # not RecallSpring's own answer: a proxy in front of it, or a restart (2026-12-17)
+        if response.status_code >= 500:
+            return (
+                f"[{response.status_code} unavailable] RecallSpring did not answer just now; the server may be "
+                f"restarting. Try again in a minute. Before repeating a change, check whether it was saved."
+            )
         body = {}
     code = body.get("code", "error")
     message = body.get("message", "RecallSpring could not complete the request.")
@@ -200,4 +212,9 @@ def _error_message(response: httpx.Response) -> str:
         )
     reason = details.get("reason") if isinstance(details, dict) else None
     suffix = f" ({reason})" if reason else ""
+    problems = details.get("problems") if isinstance(details, dict) else None
+    if isinstance(problems, list) and problems:  # which fields were wrong (never the values sent): fix and call again
+        named = [_problem(item) for item in problems[:5] if isinstance(item, dict)]
+        if named:
+            message = f"{message.rstrip('.')}: {', '.join(named)}."
     return f"[{response.status_code} {code}] {message}{suffix}"

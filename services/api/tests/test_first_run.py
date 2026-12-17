@@ -21,6 +21,9 @@ from .conftest import Api, FrozenClock, make_user
 
 FIRST = {"username": "ana.k", "password": "a long local password", "timezone": "America/New_York"}
 
+SETUP_NEEDED = {"needs_setup": True, "refusal": None, "invitation_requests": False}
+SET_UP = {"needs_setup": False, "refusal": None, "invitation_requests": False}
+
 
 @pytest.fixture
 def local(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -33,7 +36,7 @@ def setup(client: TestClient, body: dict[str, Any] = FIRST, **headers: str) -> A
 
 
 def test_first_run_creates_one_account_signs_it_in_and_then_closes(client: TestClient, local: None) -> None:
-    assert client.get("/api/v1/auth/setup").json() == {"needs_setup": True, "refusal": None}
+    assert client.get("/api/v1/auth/setup").json() == SETUP_NEEDED
     r = setup(client)
     assert r.status_code == 201, r.text
     assert r.json()["user"]["username"] == "ana.k" and r.json()["user"]["timezone"] == "America/New_York"
@@ -41,7 +44,7 @@ def test_first_run_creates_one_account_signs_it_in_and_then_closes(client: TestC
     session = client.get("/api/v1/auth/session")
     assert session.status_code == 200 and session.json()["user"]["username"] == "ana.k"
 
-    assert client.get("/api/v1/auth/setup").json() == {"needs_setup": False, "refusal": None}
+    assert client.get("/api/v1/auth/setup").json() == SET_UP
     again = setup(client, {**FIRST, "username": "intruder"})
     assert again.status_code == 409 and again.json()["code"] == "already_set_up"
     with new_session() as db:
@@ -67,7 +70,11 @@ def test_another_site_cannot_create_the_account(
 
 
 def test_only_on_this_computer_and_never_in_production(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    assert client.get("/api/v1/auth/setup").json() == {"needs_setup": True, "refusal": "not_local"}
+    assert client.get("/api/v1/auth/setup").json() == {
+        "needs_setup": True,
+        "refusal": "not_local",
+        "invitation_requests": False,
+    }
     r = setup(client)
     assert r.status_code == 403 and r.json()["code"] == "first_run_not_local"
 
@@ -97,7 +104,11 @@ def test_a_setup_link_creates_the_first_account_from_docker(
     code = link.split("#setup=")[1]
     assert len(code) == 14 and code.count("-") == 2
     assert code not in (secrets / "setup-link.json").read_text()  # only its hash is kept
-    assert client.get("/api/v1/auth/setup").json() == {"needs_setup": True, "refusal": "needs_code"}
+    assert client.get("/api/v1/auth/setup").json() == {
+        "needs_setup": True,
+        "refusal": "needs_code",
+        "invitation_requests": False,
+    }
 
     r = setup(client)
     assert r.status_code == 403 and r.json()["code"] == "setup_link_needed"
@@ -143,7 +154,7 @@ def test_a_setup_link_expires_and_wrong_codes_are_limited(
     assert setup(client, {**FIRST, "setup_code": code}).status_code == 429  # blocked, even the right one
     make_user("someone")
     assert setup_link.pending()  # not spent, but no use: an account exists
-    assert client.get("/api/v1/auth/setup").json() == {"needs_setup": False, "refusal": None}
+    assert client.get("/api/v1/auth/setup").json() == SET_UP
 
 
 def test_first_run_checks_the_input(client: TestClient, local: None) -> None:
@@ -172,3 +183,17 @@ def test_the_learner_sets_time_zone_and_assistant(owner_api: Api) -> None:
         changes = [e.details for e in db.scalars(select(AuditEvent).where(AuditEvent.action == "profile.changed"))]
     assert changes[0]["assistant"] == {"from": None, "to": "codex"}
     assert changes[1] == {"assistant": {"from": "codex", "to": None}}
+
+
+def test_a_cloud_server_tells_the_sign_in_page_that_invitations_can_be_requested(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """2026-12-17: a Claude user without an account, sent to sign in by Connect, needs a way on."""
+    make_user("someone")
+    assert client.get("/api/v1/auth/setup").json()["invitation_requests"] is False  # self-hosted: invited only
+    monkeypatch.setattr(get_settings(), "deployment", "cloud")
+    assert client.get("/api/v1/auth/setup").json() == {
+        "needs_setup": False,
+        "refusal": None,
+        "invitation_requests": True,
+    }

@@ -1,7 +1,7 @@
 import { BrandMark } from "../components/BrandMark";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { get, request } from "../api";
 import { ErrorNote, Loading } from "../components/ui";
 import { autofillAvailable, browserError, getPasskey, localhostUrl, onIpAddress, passkeysSupported } from "../passkey";
@@ -16,6 +16,8 @@ type Refusal = "disabled" | "not_local" | "needs_code";
 interface SetupStatus {
   needs_setup: boolean;
   refusal: Refusal | null;
+  /** Cloud: a visitor without an account may ask for an invitation (2026-12-17). */
+  invitation_requests?: boolean;
 }
 
 /** The code of a setup link (`/login#setup=K7QF-2MXD-91PA`, printed by the Docker install). It is read once and taken
@@ -47,7 +49,7 @@ export function LoginPage() {
     const refusal = setupCode && setup.data.refusal === "needs_code" ? null : setup.data.refusal;
     return <main className="login">{refusal ? <SetupElsewhere refusal={refusal} /> : <FirstRunForm setupCode={setupCode} />}</main>;
   }
-  return <SignIn />;
+  return <SignIn invitations={setup.data?.invitation_requests === true} />;
 }
 
 interface PasskeyOptions {
@@ -132,12 +134,14 @@ function SetupElsewhere({ refusal }: { refusal: Refusal }) {
   );
 }
 
-function SignIn() {
+function SignIn({ invitations }: { invitations: boolean }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const qc = useQueryClient();
+  // Sent here by an assistant's Connect (Claude, ChatGPT): its consent page waits behind the sign-in.
+  const fromAssistant = safeNext(params.get("next")).startsWith("/oauth/consent");
   const signedIn = (session: SessionInfo) => {
     qc.setQueryData(keys.session, session);
     leaveTyping();
@@ -201,6 +205,12 @@ function SignIn() {
           </p>
         )}
         <p className="muted tiny">This sign-in is RecallSpring's own. It is separate from any AI assistant or provider.</p>
+        {invitations && (
+          <p className="small no-account" style={{ margin: 0 }}>
+            No account yet? <Link to="/request-invitation">Request an invitation</Link>
+            {fromAssistant ? ". Once you have an account, connect your assistant again." : "."}
+          </p>
+        )}
         <OperatorNote />
       </form>
     </main>
