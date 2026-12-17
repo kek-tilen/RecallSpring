@@ -195,7 +195,9 @@ RecallSpring) is only for RecallSpring on one's own computer.
 
 **Codex** (sign-in): add `[mcp_servers.recallspring]` with `url = "https://study.example.org/mcp"` to
 `~/.codex/config.toml`, run `codex mcp login recallspring`, press **Allow** in the browser, then **Check connection**.
-A token (below) still works, for example for an older Codex.
+(`codex mcp add recallspring --url …` writes the same entry and opens the sign-in at once.) `codex mcp logout`
+forgets the sign-in only on that computer, and the server is not told: to end it, press **Disconnect** in
+**Settings › Assistants** (tested 2026-12-17). A token (below) still works, for example for an older Codex.
 
 **With a token** (Antigravity, or Codex if preferred):
 
