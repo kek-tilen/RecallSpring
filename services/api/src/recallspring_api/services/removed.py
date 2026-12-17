@@ -116,12 +116,30 @@ def _append(lines: list[str]) -> None:
     with _locked(target):
         if not target.exists():
             _replace(target, [json.dumps({"history_after": clock.now().isoformat()}), *lines])
-            return
-        with target.open("a", encoding="utf-8", newline="\n") as f:
-            f.write("".join(f"{line}\n" for line in lines))
-            f.flush()
-            os.fsync(f.fileno())
-        _sync_parent(target)
+        else:
+            with target.open("a", encoding="utf-8", newline="\n") as f:
+                f.write("".join(f"{line}\n" for line in lines))
+                f.flush()
+                os.fsync(f.fileno())
+            _sync_parent(target)
+    mirror()
+
+
+def mirror() -> bool:
+    """Refresh the journal's copy in the backup folder at once, not only with the next backup
+    (2026-12-17): when the disk with the data and the journal is lost, the copy on the backup disk already names
+    everything removed until that moment. Only into RecallSpring's own backup folder that holds a good backup (its
+    marker is there and it is the disk it was on); never creates the folder. Never fails the removal itself."""
+    if not get_settings().backup_enabled:
+        return False
+    try:
+        root = backup.backup_root()
+        if backup.folder_missing() or not (root / backup.FOLDER_MARKER).is_file():
+            return False
+        return copy_to(root / backup.JOURNAL_COPY)
+    except OSError:
+        log.warning("deletion journal: could not refresh its copy in the backup folder; the next backup copies it")
+        return False
 
 
 def start_backup_coverage(started: datetime) -> None:

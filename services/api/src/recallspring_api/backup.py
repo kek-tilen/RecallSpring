@@ -16,7 +16,8 @@ The row counts and the list of files are read in the same REPEATABLE READ transa
 (``--snapshot``), so the check can compare exactly: the dump is restored into a throwaway database
 ``<db>_restore_check`` and every table must have the same number of rows. Files are copied once and checked
 against their SHA-256 (their name). Old snapshots are thinned to the newest per day for ``backup_keep_daily`` days
-and the newest per week for ``backup_keep_weekly`` weeks; files no kept snapshot needs are removed.
+and the newest per week for ``backup_keep_weekly`` calendar weeks (the newest snapshot always stays); files no kept
+snapshot needs are removed.
 
 Restoring never overwrites anything: ``restore`` creates a new database (and optionally fills an empty storage
 folder); switching RecallSpring to it is a deliberate step by the owner (docs/08).
@@ -1073,8 +1074,10 @@ def retention_days() -> int | None:
 
 
 def keep_names(names: list[str], now: datetime) -> set[str]:
-    """Daily backups: the newest snapshot of each of the last ``keep_daily`` days and of the newest ``keep_weekly``
-    ISO weeks that have one. Less frequent ones: the last ``keep_last`` (2026-11-27). The newest is always kept."""
+    """Daily backups: the newest snapshot of each of the last ``keep_daily`` days and of each ISO week of the last
+    ``keep_weekly`` weeks by the calendar (2026-12-17: before, the newest weeks *that had one*, so after a
+    gap an old week stayed longer than ``retention_days`` says). Less frequent ones: the last ``keep_last``
+    (2026-11-27). The newest is always kept, however old: the last good backup is never thinned away."""
     s = get_settings()
     if not names:
         return set()
@@ -1089,7 +1092,8 @@ def keep_names(names: list[str], now: datetime) -> set[str]:
         by_week[tuple(stamps[n].isocalendar())[:2]] = n
     today = now.replace(tzinfo=None).date()
     keep.update(n for day, n in by_day.items() if (today - day).days < s.backup_keep_daily)
-    keep.update(by_week[w] for w in sorted(by_week, reverse=True)[: s.backup_keep_weekly])
+    weeks = sorted(by_week, reverse=True)[: s.backup_keep_weekly]
+    keep.update(by_week[w] for w in weeks if (today - stamps[by_week[w]].date()).days < s.backup_keep_weekly * 7)
     return keep
 
 

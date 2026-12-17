@@ -27,15 +27,22 @@
 
 <main id="main">
   <h1>Data Retention &amp; Deletion Policy</h1>
-  <p class="meta">Version 2 · 16 December 2026 · defaults of RecallSpring 1.x</p>
+  <p class="meta">Version 3 · 17 December 2026 · defaults of RecallSpring 1.x</p>
 
   <p>How long a RecallSpring server keeps each kind of data, and what deleting does. These are the
     <strong>defaults</strong>. An operator can change the backup schedule; your server shows its own in
     <em>Settings › Data &amp; backups</em>. Who runs your server: see the <a href="../privacy/">Privacy Notice</a>.</p>
 
   <div class="note"><strong>In short:</strong> what you delete waits 30 days in <em>Recently deleted</em>, then it is
-    removed for good. Backups may hold it up to 35 days more. With the defaults it is gone from every copy within
-    <strong>65 days</strong>, or within <strong>35 days</strong> if you use <em>Delete now</em> or delete your account.</div>
+    removed for good. Backups may hold it up to 36 days more (35, plus up to a day until the storage service's daily
+    clean-up). With the defaults it is gone from every copy the server makes within <strong>66 days</strong>, or
+    within <strong>36 days</strong> if you use <em>Delete now</em> (37 days for a deleted account, which is removed
+    within 24 hours).</div>
+
+  <p>Two exceptions. If backups stop working for a while, the server keeps its last good backup until a new one
+    succeeds, so that copy can stay longer; the operator is alerted when backups fail. And copies you keep yourself
+    are yours to delete: an export you downloaded, or the copies RecallSpring put in your own cloud folder (when you
+    disconnect the folder, you choose whether RecallSpring removes them).</p>
 
   <div class="table-scroll">
   <table>
@@ -46,15 +53,16 @@
       <tr><td>Your material, notes, answers, grades, plan and History</td><td>As long as your account</td><td>Until you delete them</td></tr>
       <tr><td>Something you deleted</td><td>30 days in <em>Recently deleted</em>, where you can bring it back</td><td>Removed for good; at once with <em>Delete now</em></td></tr>
       <tr><td>Your account (<em>Delete my account</em>)</td><td>Removed within 24 hours (usually minutes), with everything in it</td><td>Leaves the backups as they expire</td></tr>
-      <tr><td>Backups on the server (encrypted)</td><td>Daily ones 7 days, weekly ones 4 weeks</td><td>Deleted by the server</td></tr>
-      <tr><td>Off-site backup copy (encrypted, if the operator uses one)</td><td>28 days, then 7 days in the storage's recycle bin</td><td>Deleted by the storage service</td></tr>
+      <tr><td>Backups on the server (encrypted on RecallSpring Cloud)</td><td>Daily ones 7 days, weekly ones 4 weeks by the calendar; the newest one always stays</td><td>Deleted by the server at its next backup</td></tr>
+      <tr><td>Off-site backup copy (encrypted, if the operator uses one)</td><td>28 days (the storage service cleans up once a day, so up to a day longer), then 7 days in its recycle bin</td><td>Deleted by the storage service</td></tr>
+      <tr><td>Copies in your own cloud folder (if you connected one)</td><td>Until you delete them there</td><td>Not removed by deleting in RecallSpring; you choose when you disconnect</td></tr>
       <tr><td>An export (ZIP) you made</td><td>24 hours</td><td>Deleted; at once with <em>Delete it now</em></td></tr>
       <tr><td>An import waiting for your OK</td><td>7 days</td><td>Deleted</td></tr>
       <tr><td>Your AI keys</td><td>Until you remove them</td><td>Deleted at once; stored outside backups</td></tr>
       <tr><td>Connector credentials</td><td>Until revoked or expired</td><td>Invalidated at once. Hashes in database backups expire with the backup and are cleared on restore.</td></tr>
       <tr><td>An assistant's sign-in you no longer use</td><td>30 days</td><td>Ended; the record is kept 30 days for History</td></tr>
       <tr><td>Sign-in records (which account, when)</td><td>24 hours while signed in</td><td>Deleted 30 days after they ended</td></tr>
-      <tr><td>History of a removed account, and the server's own records</td><td>12 months, kind and time only</td><td>Deleted</td></tr>
+      <tr><td>History of a removed account, and the server's own records</td><td>12 months, kind and time only (not which account)</td><td>Deleted</td></tr>
       <tr><td>IP addresses in server logs</td><td>Until the log rotates (usually a few days)</td><td>Overwritten</td></tr>
       <tr><td>A request to restore from a backup</td><td>30 days after it was closed</td><td>Deleted</td></tr>
       <tr><td>An email address for a Cloud invitation request</td><td>Until the operator removes the request, or 60 days</td><td>Leaves backups as they expire</td></tr>
@@ -70,10 +78,13 @@
 
   <h2>Deleted stays deleted</h2>
   <p>For a whole-server restore, RecallSpring needs the server’s current deletion journal. It removes permanently
-    deleted data before the recovered service opens. The journal stores IDs, timestamps and deletion reasons.
+    deleted data before the recovered service opens. The journal stores IDs, timestamps and deletion reasons; a copy
+    of it is kept with the backups and refreshed at every deletion.
     After recovery, you sign in again and reconnect your assistants.</p>
 
   <h2>Changes</h2>
+  <p>Version 3, 17 December 2026: exact backup deadlines (including the storage service's daily clean-up), the last
+    good backup, copies you keep yourself, and the deletion journal's copy.</p>
   <p>Version 2, 16 December 2026: added Cloud invitation requests.</p>
   <p>Version 1, 8 December 2026: first version. Each change is dated here; earlier versions are in the project's
     <a href="https://github.com/kek-tilen/RecallSpring/commits/main/site/retention/index.html">history on GitHub</a>.</p>

@@ -83,8 +83,21 @@ def megabytes(n: int) -> str:
     return f"{n / 1024**2:.0f} MB" if n < 1024**3 else f"{n / 1024**3:.1f} GB".replace(".0 GB", " GB")
 
 
+SPACE_LOCK = 727_170_002  # pg advisory lock class: one space check at a time per learner (backup.py uses ..001)
+
+
+def _wait_for_turn(db: Session, user_id: uuid.UUID) -> None:
+    """Hold the learner's space lock until the caller's transaction ends (2026-12-17): two uploads at
+    once each saw room for itself and together went over the allowance. Other learners are not held up; another
+    learner sharing the 32-bit slot only waits a moment."""
+    slot = int.from_bytes(user_id.bytes[:4], "big", signed=True)
+    db.execute(select(func.pg_advisory_xact_lock(SPACE_LOCK, slot)))
+
+
 def check(db: Session, user: User, size: int, what: str) -> None:
-    """Refuse ``what`` (e.g. "Lecture 8.mp3 (58 MB)") when it does not fit the learner's allowance (413)."""
+    """Refuse ``what`` (e.g. "Lecture 8.mp3 (58 MB)") when it does not fit the learner's allowance (413). Checks of
+    one learner wait for each other until the transaction that saves the file ends."""
+    _wait_for_turn(db, user.id)
     u = usage(db, user)
     left = u["allowance_bytes"] - u["used_bytes"]
     if size <= left:

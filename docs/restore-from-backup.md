@@ -14,9 +14,11 @@ source instance stopped while preparing the final restore and switching.
 
 The deletion journal (`RS_REMOVED_LIST_FILE`) contains IDs, timestamps and reasons. The database and file
 snapshots do not carry the later deletions needed for recovery. Every backup also writes a copy of the journal next
-to the snapshots, `recovery/removed-for-good.jsonl` in the backup folder (2026-12-17), so a lost data disk can
-still be recovered with what was removed until the last backup. Deletions made after that backup are not in the
-copy. To keep the journal itself on another disk, stop RecallSpring, move its complete file, then set the new path.
+to the snapshots, `recovery/removed-for-good.jsonl` in the backup folder (2026-12-17), and every removal for good
+refreshes that copy at once, when the backup folder holds a good backup and its disk is connected (2026-12-17). So a
+lost data disk can be recovered with everything removed until that moment. If the backup disk was unplugged, the
+copy is only as new as the last removal while it was connected. Losing the data disk and the backup disk together
+(the whole site) needs a journal copy kept elsewhere. To keep the journal itself on another disk, stop RecallSpring, move its complete file, then set the new path.
 Supply a recovered copy with `--removed-list <file>` and make it available as `RS_REMOVED_LIST_FILE` on the
 recovered instance before starting it.
 

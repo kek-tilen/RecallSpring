@@ -174,8 +174,9 @@ hashes; no OAuth credential, `.env` file or password is copied. The page-render 
   `snapshots/<YYYYMMDD-HHMMSS UTC>/{db.dump, manifest.json}`, `files/<user>/<ab>/<sha256>` (shared by all snapshots,
   copied once) and `status.json`. Other files in that folder (e.g. hand-made `recallspring-pre-*.dump`) are never
   touched.
-- **Kept:** daily backups: the newest of each of the last `RS_BACKUP_KEEP_DAILY` (7) days and of the newest
-  `RS_BACKUP_KEEP_WEEKLY` (4) weeks. Less frequent ones: the last `RS_BACKUP_KEEP_LAST` (7), so monthly backups
+- **Kept:** daily backups: the newest of each of the last `RS_BACKUP_KEEP_DAILY` (7) days and of each week of the
+  last `RS_BACKUP_KEEP_WEEKLY` (4) weeks by the calendar (2026-12-17: before, the newest weeks that had a backup, so
+  after a gap an old week outlived the retention the delete dialogs promise). Less frequent ones: the last `RS_BACKUP_KEEP_LAST` (7), so monthly backups
   reach 7 months back (2026-11-27). The newest is always kept. Files no kept backup needs are removed; if any
   manifest cannot be read, every file is kept.
 - **Seen:** Settings → Backups (last backup, what it holds, check, next, folder, size); Today → Needs attention when

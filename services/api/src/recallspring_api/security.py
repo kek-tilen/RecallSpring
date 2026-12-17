@@ -8,7 +8,7 @@ import secrets
 import threading
 import time
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 
@@ -96,11 +96,13 @@ class LoginRateLimiter:
     """In-process sliding-window limiter for failed logins: right only with one API process per server, which
     ``recallspring serve`` makes sure of (singleton.py, ADR-016 §4)."""
 
-    def __init__(self, max_failures: int, window_seconds: int) -> None:
+    def __init__(self, max_failures: int, window_seconds: int, clock: Callable[[], float] = time.monotonic) -> None:
         self.max_failures = max_failures
         self.window = window_seconds
         self._failures: dict[str, deque[float]] = {}
         self._lock = threading.Lock()
+        self._now = clock
+        self._swept = clock()
 
     def _trim(self, key: str, now: float) -> deque[float]:
         q = self._failures.get(key, deque())
@@ -110,13 +112,25 @@ class LoginRateLimiter:
             self._failures.pop(key, None)  # a key without recent failures is forgotten (2026-12-06)
         return q
 
+    def _sweep_if_due(self, now: float) -> None:
+        """Once a window, forget every key whose failures are all older than the window, so one-off failures do
+        not stay in memory until the same key comes back (2026-12-17). Caller holds the lock."""
+        if now - self._swept < self.window:
+            return
+        self._swept = now
+        for key in list(self._failures):
+            self._trim(key, now)
+
     def blocked(self, key: str) -> bool:
         with self._lock:
-            return len(self._trim(key, time.monotonic())) >= self.max_failures
+            now = self._now()
+            self._sweep_if_due(now)
+            return len(self._trim(key, now)) >= self.max_failures
 
     def record_failure(self, key: str) -> None:
         with self._lock:
-            now = time.monotonic()
+            now = self._now()
+            self._sweep_if_due(now)
             q = self._trim(key, now)
             q.append(now)
             self._failures[key] = q
@@ -128,7 +142,8 @@ class LoginRateLimiter:
     def sweep(self) -> None:
         """Forget every key without recent failures (a key is otherwise forgotten only when it comes again)."""
         with self._lock:
-            now = time.monotonic()
+            now = self._now()
+            self._swept = now
             for key in list(self._failures):
                 self._trim(key, now)
 

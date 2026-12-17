@@ -353,7 +353,15 @@ def purge_account(db: Session, user_id: uuid.UUID) -> tuple[int, Files]:
     rows, files = execute(db, plan(User.__table__, User.__table__.c.id == user_id))
     files.accounts.add(user_id)
     files.listed.append(("account_deleted", "users", user_id, user_id))
-    audit(db, actor_id=None, action="account.removed", target_type="user", target_id=user_id)
+    # The audit keeps only that an account was deleted and when (ADR-016 §3, 2026-12-17): the operator's
+    # own entries about this account (suspended, resumed, sign-in link) lose the account's id as well as details.
+    db.execute(
+        update(AuditEvent)
+        .where(AuditEvent.target_type == "user", AuditEvent.target_id == user_id)
+        .values(target_id=None, details=text("'{}'::jsonb"))
+        .execution_options(synchronize_session=False)
+    )
+    audit(db, actor_id=None, action="account.removed", target_type="user")
     return rows, files
 
 

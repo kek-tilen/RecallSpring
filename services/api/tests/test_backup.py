@@ -251,6 +251,25 @@ def test_restore_creates_a_new_database_and_never_overwrites(
 
 
 @needs_pg_dump
+def test_after_a_gap_no_weekly_backup_outlives_the_stated_retention(backups: Path, frozen: Any) -> None:
+    """2026-12-17: backups stopped for six weeks, then one succeeds. The weeks before the gap are older
+    than the 28 days the delete dialogs promise, so they go; the newest is kept, and so is a lone old backup."""
+    frozen.set(datetime(2026, 12, 17, 4, 0, tzinfo=UTC))
+    assert backup.retention_days() == 28
+    user = "00000000-0000-4000-8000-000000000001"
+    old = [datetime(2026, 11, 5) - timedelta(weeks=w) for w in range(3)]  # 42, 49 and 56 days ago
+    names = [d.replace(hour=3).strftime(backup.STAMP) for d in old] + ["20261217-030000"]
+    for name in names:
+        _fake_snapshot(backups, name, f"{user}/ab/{name.replace('-', '').ljust(64, 'a')}")
+
+    assert backup.keep_names(names, backup.clock.now()) == {"20261217-030000"}
+    backup.prune()
+    assert [p.name for p in backup.snapshots()] == ["20261217-030000"]
+
+    lone = ["20261001-030000"]  # backups stopped long ago: the last good one is never thinned away
+    assert backup.keep_names(lone, backup.clock.now()) == set(lone)
+
+
 def test_a_missing_backup_disk_is_noticed_and_nothing_is_written_in_its_place(
     owner_api: Api, backups: Path, frozen: Any
 ) -> None:

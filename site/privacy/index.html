@@ -27,14 +27,16 @@
 
 <main id="main">
   <h1>Privacy Notice</h1>
-  <p class="meta">Version 3 · 17 December 2026 · RecallSpring 1.x</p>
+  <p class="meta">Version 4 · 17 December 2026 · RecallSpring 1.x</p>
 
   <p>RecallSpring is open-source study software, and anyone can run it on their own server. This notice says what
-    RecallSpring does with your data on <strong>any</strong> server that runs it unchanged.</p>
+    RecallSpring does with your data on <strong>any</strong> server that runs it unchanged. Where a choice is the
+    operator's, it says what RecallSpring Cloud does.</p>
 
   <div class="note"><strong>Who is responsible for your data.</strong> The <strong>operator</strong> of the server you
     use: the person or organisation that runs it and invited you. Under the GDPR they are the controller. Your server
-    shows their name and contact on its join and sign-in pages and in <em>Settings › Data &amp; backups › Privacy</em>.
+    shows their name and contact on its join and sign-in pages and in <em>Settings › Data &amp; backups › Privacy</em>
+    when the operator has entered them; RecallSpring Cloud always does.
     Write to them about anything on this page. The RecallSpring project and this website never receive data from a
     RecallSpring server.</div>
 
@@ -48,15 +50,20 @@
     <li><strong>Your studying:</strong> the files and notes you add, courses, exams and their dates, questions, your
       answers (saved <em>before</em> any AI grades them), grades with the grader's explanation and confidence, your
       review plan, Focus blocks and chats in the app.</li>
-    <li><strong>AI use with your own key:</strong> how much each call cost and how many tokens it used. The key itself
-      is stored encrypted, apart from the database and the backups, and is never shown again.</li>
+    <li><strong>AI use with your own key:</strong> how much each call cost and how many tokens it used. When the
+      provider does not report it (for example after a timeout), the cost counted is RecallSpring's estimate.
+      One monthly limit you set covers all your keys and connections. The key itself is stored encrypted, apart from
+      the database and the backups, and is never shown again. Like anything on the server, the operator could
+      technically decrypt it; RecallSpring uses it only for the calls you ask for.</li>
     <li><strong>History:</strong> a record of changes to your data (what, when, by whom), which you can read in the
       app.</li>
     <li><strong>Technical:</strong> two cookies that keep you signed in and protect forms. They are strictly necessary,
       so there is no consent banner. Server logs hold IP addresses for security.</li>
     <li><strong>Who can see your material:</strong> your courses, files and answers are visible only to you in
       RecallSpring. The operator, like anyone who runs a server, has technical access to its storage, and uses it only
-      to keep the service running: restoring a backup you ask for, or fixing a fault.</li>
+      to keep the service running: restoring a backup you ask for, or fixing a fault. In the app the operator sees
+      accounts (sign-in name, when last active, space used), not their content; they can suspend or delete an account
+      and, when you have lost access, give you a link to set a new password.</li>
   </ul>
 
   <h2>What it does not do</h2>
@@ -76,10 +83,15 @@
       the provider you chose (for example Anthropic, OpenAI or Microsoft Azure), under your agreement with them. Calls
       in the background happen only if you turned that on separately.</li>
     <li><strong>Your cloud folder</strong> (Google Drive, Dropbox, OneDrive or a synced folder): when you connect it,
-      RecallSpring puts copies of your notes and files there.</li>
-    <li><strong>Backups:</strong> encrypted with a recovery key the operator keeps away from the server. They are kept
-      on the server and may be copied to the operator's cloud storage or to an off-site copy (for example Azure, in an
-      EU region). Whoever stores the copies cannot read them.</li>
+      RecallSpring puts copies of your notes and files there. Those copies are yours: deleting in RecallSpring does not
+      delete them. When you disconnect the folder, you choose whether RecallSpring removes them.</li>
+    <li><strong>Backups:</strong> on RecallSpring Cloud, encrypted with a recovery key the operator keeps away from the
+      server (on a server of your own, the operator turns encryption on in Settings). They are kept on the server and
+      may be copied to the operator's cloud storage or, only when encrypted, to an off-site copy (for example Azure, in
+      an EU region). Whoever stores encrypted copies cannot read them.</li>
+    <li><strong>Operator alerts:</strong> if the operator turns on phone alerts, short notices go through the alert
+      service they chose: that someone asked for an invitation or for a restore, that backups failed, or that an
+      unfamiliar app signed in (with the app's name and address). They never contain your material, name or email.</li>
     <li><strong>Audio transcription</strong> runs on a computer of the operator's, not with a third party.</li>
   </ul>
 
@@ -93,9 +105,11 @@
     <li><strong>See and take your data:</strong> <em>Settings › Data &amp; backups › Export</em> (your files, notes as
       Markdown, answers and grades as CSV and JSON).</li>
     <li><strong>Correct it:</strong> edit it in the app. You can also override any AI grade.</li>
-    <li><strong>Delete it:</strong> delete anything (it waits 30 days in <em>Recently deleted</em>, or goes at once with
-      <em>Delete now</em>), or delete your account. The <a href="../retention/">Data Retention &amp; Deletion Policy</a>
-      says when it leaves the backups.</li>
+    <li><strong>Delete it:</strong> delete courses, files, notes, exams, facts, chats and Focus blocks (they wait 30
+      days in <em>Recently deleted</em>, or go at once with <em>Delete now</em>). Questions, answers and grades go with
+      the course they belong to; History then keeps only the kind and time. Everything goes with your account when you
+      delete it. The
+      <a href="../retention/">Data Retention &amp; Deletion Policy</a> says when it leaves the backups.</li>
     <li>Object to or restrict processing, and complain to the data protection authority where you live or work. Write
       to your server's operator first; they must answer within a month.</li>
   </ul>
@@ -109,6 +123,8 @@
     it serves a page, under GitHub's own privacy statement.</p>
 
   <h2>Changes</h2>
+  <p>Version 4, 17 December 2026: what the operator sees and can do, operator alerts, estimated AI costs, copies in
+    your own cloud folder, what can be deleted one by one, and which choices are the operator's.</p>
   <p>Version 3, 17 December 2026: said who can see your material.</p>
   <p>Version 2, 16 December 2026: added Cloud invitation requests.</p>
   <p>Version 1, 8 December 2026: first version. Each change is dated here; earlier versions are in the project's

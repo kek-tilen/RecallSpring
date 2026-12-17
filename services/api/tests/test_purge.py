@@ -7,7 +7,9 @@ its learner (typed sign-in name) or by the operator, and removed by the worker w
 
 from __future__ import annotations
 
+import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from typing import Any
 
@@ -209,6 +211,35 @@ def test_an_upload_over_the_allowance_is_refused_with_what_to_do(
     assert owner_api.upload(course, "second.md", TEXT + b"\nAnother page.\n").status_code == 201
 
 
+def test_two_uploads_at_once_cannot_go_over_the_allowance_together(
+    owner_api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """2026-12-17: each upload alone fits, both together do not. They arrive at the same moment; the
+    second waits for the first to be saved and is refused, instead of both seeing room."""
+    settings = get_settings()
+    monkeypatch.setattr(settings, "learner_storage_bytes", len(TEXT) + 40)
+    course = _course(owner_api)
+    measured = space.usage
+
+    def slow_usage(db: Any, user: Any) -> dict[str, Any]:
+        u = measured(db, user)
+        time.sleep(0.4)  # both requests are past the measurement before either saves, if nothing makes them wait
+        return u
+
+    monkeypatch.setattr(space, "usage", slow_usage)
+    clients = [owner_api, Api(TestClient(create_app()))]
+    assert clients[1].login("owner").status_code == 200
+
+    def send(n: int) -> int:
+        return clients[n].upload(course, f"part{n}.md", TEXT + f"\nPart {n}.\n".encode()).status_code
+
+    with ThreadPoolExecutor(2) as pool:
+        codes = sorted(pool.map(send, [0, 1]))
+    assert codes == [201, 413]
+    with new_session() as db:
+        assert db.scalar(select(func.count()).select_from(Source).where(Source.deleted_at.is_(None))) == 1
+
+
 def test_the_allowance_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = get_settings()
     monkeypatch.setattr(settings, "learner_storage_bytes", None)
@@ -232,6 +263,9 @@ def test_your_space_counts_each_kind(owner_api: Api) -> None:
 
 def test_a_learner_deletes_their_account_and_the_worker_removes_everything(owner_api: Api) -> None:
     api, user = _learner()
+    assert owner_api.post(f"/server/accounts/{user.id}/suspend").status_code == 200  # the operator's own entries
+    assert owner_api.post(f"/server/accounts/{user.id}/resume").status_code == 200
+    assert api.login("marko").status_code == 200
     source = _upload(api, _course(api, "Mine"))
     made = api.course_with_question()  # concepts, questions, attempts, grades, reviews: every table that hangs on it
     assert api.answer(made["question_id"]).status_code == 201
@@ -262,8 +296,13 @@ def test_a_learner_deletes_their_account_and_the_worker_removes_everything(owner
     assert _count(AuthSession, AuthSession.user_id == user.id) == 0
     assert _count(ConnectorToken, ConnectorToken.user_id == user.id) == 0
     assert not blob.exists() and not (get_settings().storage_dir / str(user.id)).exists()
-    with new_session() as db:
-        assert db.scalar(select(AuditEvent).where(AuditEvent.action == "account.removed")) is not None
+    with new_session() as db:  # kind and time only (2026-12-17): no entry names the removed account any more
+        removed = db.scalar(select(AuditEvent).where(AuditEvent.action == "account.removed"))
+        assert removed is not None and removed.target_id is None and removed.details == {}
+        assert db.scalar(select(func.count()).select_from(AuditEvent).where(AuditEvent.target_id == user.id)) == 0
+        operator_actions = AuditEvent.action.in_(["account.suspended", "account.resumed"])
+        by_operator = db.scalars(select(AuditEvent).where(operator_actions))
+        assert [(e.target_id, e.details) for e in by_operator] == [(None, {}), (None, {})]
     assert owner_api.get("/auth/session").status_code == 200  # nobody else is touched
     make_user("marko")  # the name is free again
 

@@ -155,7 +155,8 @@ learner's own, confirmed second step (or the account deletion they confirm), and
 - Not offered: Sign in with ChatGPT (it needs the official self-hosted VM procedure and keeps tokens as files).
 - Keys stay encrypted on the server and are never shown again. The privacy notice says plainly that the operator
   of the server could technically use them, as with any hosted service that calls a provider for you.
-- Background model calls still need the learner's separate consent; the monthly limit per key stays.
+- Background model calls still need the learner's separate consent. One monthly limit per learner covers all of
+  their keys and connections (as built; stated in the privacy notice since version 4, 2026-12-17).
 - RecallSpring without any AI is not useful in practice; Cloud says so at sign-up.
 
 ### 9. OAuth on the remote connector

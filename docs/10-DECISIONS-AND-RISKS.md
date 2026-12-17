@@ -229,3 +229,24 @@ Agents may make reversible local implementation choices. They must create a ligh
 - Decision: a new pinned dependency, `zstandard` (BSD-3-Clause), reads the compressed collection in decks from Anki 2.1.50 and later; Python 3.12 has no zstd in its standard library.
 - Risk: a deck is an untrusted SQLite file. Mitigation: it is opened read-only with `trusted_schema` off and `query_only`, size and note limits apply, card HTML is turned into plain text (scripts and styles dropped, nothing rendered), and the uploaded file is deleted right after reading.
 - Limitation: pictures, sounds and Image Occlusion cards are not imported yet; the preview counts them.
+
+## Independent security review before wider Cloud intake (2026-12-17)
+
+An independent review of main 67b7086 found no cross-learner access, operator escalation or spending-limit bypass,
+and confirmed 33 of 38 earlier findings fixed (5 partly). Fixed from its list:
+- Decision: the sign-in limiters forget failures older than their window once per window, without the same key
+  coming back (in-memory growth from one-off failures).
+- Decision: weekly backups are kept by the calendar (4 weeks), the newest always; after a gap no old week outlives
+  the retention shown in the delete dialogs.
+- Decision: deleting an account leaves only its kind and time in the audit: `account.removed` has no target, and the
+  operator's own entries about the account lose its id and details.
+- Decision: every removal for good refreshes the deletion journal's copy in the backup folder at once (only a folder
+  holding a good backup, disk connected; never fails the removal), so losing the data disk loses no removal.
+- Decision: space checks of one learner wait for each other until the saving transaction ends (PostgreSQL advisory
+  lock per learner); two uploads at once could together exceed the allowance.
+- Decision: privacy notice version 4 and retention policy version 3 say exactly what the code does (36/66 days with
+  the storage service's daily clean-up, the last good backup, copies in the learner's own folder, what can be
+  deleted one by one, estimated AI costs, one monthly limit, what the operator sees and can do, operator alerts).
+- Open before open sign-up (ADR-016): email verification, self-service recovery and a second factor; operator
+  recovery links with recent re-authentication and a notice to the learner; an off-site copy of the deletion
+  journal; a complete export (chats, Focus, History).

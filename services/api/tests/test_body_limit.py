@@ -126,6 +126,26 @@ def test_hashing_waits_for_a_free_slot() -> None:
     assert order == ["checked"]
 
 
+def test_old_failures_are_forgotten_without_the_same_key_coming_back() -> None:
+    """2026-12-17: one-off failures of many keys leave memory once their window has passed, when any
+    other key is checked; nobody has to try the same name again."""
+    now = [1000.0]
+    limiter = LoginRateLimiter(max_failures=3, window_seconds=60, clock=lambda: now[0])
+    for n in range(500):
+        limiter.record_failure(f"10.0.0.{n % 250}|guess{n}")
+    assert len(limiter) == 500
+    now[0] += 30
+    assert not limiter.blocked("10.0.0.9|someone")
+    assert len(limiter) == 500  # still inside the window: kept
+    now[0] += 31
+    assert not limiter.blocked("10.0.0.9|someone")
+    assert len(limiter) == 0
+    for _ in range(3):
+        limiter.record_failure("10.0.0.1|owner")
+    now[0] += 59
+    assert limiter.blocked("10.0.0.1|owner")  # recent failures still count
+
+
 def test_the_sign_in_limiter_forgets_keys_without_failures() -> None:
     limiter = LoginRateLimiter(max_failures=3, window_seconds=60)
     for n in range(1000):

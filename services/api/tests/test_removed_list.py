@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 from sqlalchemy import select
 
+from recallspring_api import backup
 from recallspring_api.config import get_settings
 from recallspring_api.db import new_session
 from recallspring_api.models import Concept, Course, Source, User
@@ -127,3 +128,30 @@ def _owner_id() -> uuid.UUID:
         user_id = db.scalar(select(User.id).where(User.username == "owner"))
     assert user_id is not None
     return user_id
+
+
+def test_each_removal_refreshes_the_copy_on_the_backup_disk(
+    settings: Any, tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """2026-12-17: the copy kept with the backups is current after every removal, not only after the
+    next nightly backup, so losing the data disk loses no removal. Only into a folder that held a good backup."""
+    root = tmp_path / "backups"
+    monkeypatch.setattr(settings, "backup_enabled", True)
+    monkeypatch.setattr(settings, "backup_dir", root)
+    copy = root / backup.JOURNAL_COPY
+    row = uuid.uuid4()
+
+    removed.record("delete_now", "courses", [(row, None)])  # no good backup in that folder yet: nothing is created
+    assert not root.exists()
+
+    root.mkdir()
+    (root / backup.FOLDER_MARKER).write_text(json.dumps({"id": str(uuid.uuid4())}), encoding="utf-8")
+    second = uuid.uuid4()
+    removed.record("expired", "sources", [(second, None)])
+    assert copy.read_bytes() == get_settings().removed_list_file.read_bytes()
+    assert {str(row), str(second)} <= {json.loads(x).get("id") for x in copy.read_text(encoding="utf-8").splitlines()}
+
+    monkeypatch.setattr(backup, "folder_missing", lambda: True)  # the backup disk is unplugged: left as it was
+    before = copy.read_bytes()
+    removed.record("expired", "sources", [(uuid.uuid4(), None)])
+    assert copy.read_bytes() == before
