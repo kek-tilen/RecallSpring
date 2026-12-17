@@ -35,6 +35,7 @@ from recallspring_api.models import (
     AuditEvent,
     CheatSheetItem,
     Invitation,
+    InvitationRequest,
     OAuthClient,
     OAuthGrant,
     Passkey,
@@ -326,7 +327,8 @@ def _world(a: Api, a_conn: ConnectorApi, tmp_path: Any, frozen: FrozenClock) -> 
         node = TranscriberNode(
             name=f"GPU {SECRET}", token_hash=uuid.uuid4().hex * 2, token_hint="rst_abcd", created_by=user.id
         )
-        db.add_all([piece, grant, invitation, node])
+        invitation_request = InvitationRequest(email="synthetic-applicant@example.org")
+        db.add_all([piece, grant, invitation, invitation_request, node])
         db.commit()
         w.update(
             conversation_id=str(conversation.id),
@@ -338,6 +340,7 @@ def _world(a: Api, a_conn: ConnectorApi, tmp_path: Any, frozen: FrozenClock) -> 
             grant_id=str(grant.id),
             client_row_id=str(client.id),  # an app that signs in (OG6): only the operator sees or blocks it
             invitation_id=str(invitation.id),
+            invitation_request_id=str(invitation_request.id),
             node_id=str(node.id),
         )
     return w

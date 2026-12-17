@@ -7,6 +7,7 @@ import json
 import uuid
 from typing import Any
 
+import pytest
 from sqlalchemy import select
 
 from recallspring_api.config import get_settings
@@ -22,7 +23,10 @@ def _lines() -> list[dict[str, Any]]:
     path = get_settings().removed_list_file
     if not path.exists():
         return []
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [
+        row for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip() and "id" in (row := json.loads(line))
+    ]
 
 
 def test_each_way_of_removing_for_good_is_listed_with_its_reason(owner_api: Api, frozen: FrozenClock) -> None:
@@ -67,6 +71,21 @@ def test_whatever_is_on_the_list_is_removed_again(owner_api: Api) -> None:
         assert db.scalar(select(Concept.id).where(Concept.course_id == course)) is None
         assert db.get(Course, second) is not None
     assert removed.apply() == {}  # nothing left to do
+
+
+def test_delete_now_rolls_back_if_the_journal_cannot_be_written(
+    owner_api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    course = _course(owner_api)
+    _delete_course(owner_api, course, "Biology 101")
+
+    def unavailable(*_args: Any) -> None:
+        raise OSError("simulated journal disk failure")
+
+    monkeypatch.setattr(removed, "record", unavailable)
+    with pytest.raises(OSError, match="journal disk failure"):
+        owner_api.post("/deleted/purge", {"confirm": "delete", "items": [{"type": "course", "id": course}]})
+    assert [item["id"] for item in owner_api.get("/deleted").json()["items"]] == [course]
 
 
 def test_a_deleted_account_that_comes_back_is_removed_again(owner_api: Api) -> None:

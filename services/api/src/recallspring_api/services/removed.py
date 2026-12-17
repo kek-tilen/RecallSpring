@@ -1,10 +1,9 @@
 """The removed-for-good list (2026-12-07, reasons 2026-12-08): ids, never content, of everything removed for good,
 kept outside the database and the backups (``removed_list_file``, one JSON object per line).
 
-A backup taken before something was removed still holds it. So whenever RecallSpring starts (the API and the worker),
-everything on this list that is in the database again is removed again (``apply``): a restored backup never brings
-back purged data or a deleted account. One learner's restore from a backup (``services/learner_restore.py``) reads
-the list too, and the reason decides:
+A backup taken before something was removed still holds it. Whole-instance recovery applies this journal before
+the recovered database can open. One learner's restore (``services/learner_restore.py``) reads the list too, and the
+reason decides:
 
 * ``expired``: removed by the worker 30 days after it was deleted. Comes back only when the learner asks for it.
 * ``delete_now``: the learner removed it with *Delete now*. Comes back only on the learner's own request and only
@@ -12,19 +11,21 @@ the list too, and the reason decides:
 * ``account_deleted``: the account and everything of it. Never comes back.
 
 What a learner's restore brought back is written as ``restored`` after its entries, so ``apply`` leaves it alone.
-Entries are written after the removal is committed: a crash between the two can leave one removal off the list
-(the item stays removed in the database; only a later restore of an older backup could show it again). Entries are
-kept as long as a backup can hold what they name (the backups' retention plus a week), then dropped.
+Deletion intent is flushed to disk before committing the database change. A failed database commit can leave an
+intent for an already confirmed deletion, but a successful deletion cannot be missing from the journal.
+Trimming records the oldest snapshot the remaining history can safely cover.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
 import threading
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -71,20 +72,70 @@ def path() -> Path:
     return Path(get_settings().removed_list_file)
 
 
+@contextmanager
+def _locked(target: Path) -> Iterator[None]:
+    """The API and worker share this file. Keep the lock on a separate inode when replacing it."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with _lock, target.with_name(f"{target.name}.lock").open("a+b") as lock:
+        if os.name == "nt":
+            import msvcrt
+
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        yield  # closing the file releases the lock, including on an exception
+
+
+def _sync_parent(target: Path) -> None:
+    if os.name != "nt":
+        fd = os.open(target.parent, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
+def _replace(target: Path, lines: Iterable[str]) -> None:
+    """Write a complete journal under the caller's lock, then publish it atomically."""
+    tmp = target.with_name(f".{target.name}.tmp")
+    with tmp.open("w", encoding="utf-8", newline="\n") as f:
+        f.writelines(f"{line}\n" for line in lines)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, target)
+    _sync_parent(target)
+
+
 def _append(lines: list[str]) -> None:
     if not lines:
         return
     target = path()
-    target.parent.mkdir(parents=True, exist_ok=True)
-    with _lock:
+    with _locked(target):
+        if not target.exists():
+            _replace(target, [json.dumps({"history_after": clock.now().isoformat()}), *lines])
+            return
         with target.open("a", encoding="utf-8", newline="\n") as f:
             f.write("".join(f"{line}\n" for line in lines))
             f.flush()
             os.fsync(f.fileno())
+        _sync_parent(target)
+
+
+def start_backup_coverage(started: datetime) -> None:
+    """If the journal is new, the backup about to be taken is the first one it covers."""
+    target = path()
+    with _locked(target):
+        if target.exists():
+            return
+        floor = started - timedelta(microseconds=1)
+        _replace(target, [json.dumps({"history_after": floor.isoformat()})])
 
 
 def record(reason: str, table: str, ids: Iterable[tuple[uuid.UUID, uuid.UUID | None]]) -> int:
-    """Add removed rows (``(id, user_id)``) of one table. Call after the removal is committed."""
+    """Flush the confirmed deletion to the journal before the database transaction commits."""
     if reason not in REASONS:
         raise ValueError(reason)
     now = clock.now()
@@ -99,20 +150,25 @@ def mark_restored(table: str, ids: Iterable[uuid.UUID]) -> None:
     _append([Entry(now, RESTORED, table, row_id, None).line() for row_id in ids])
 
 
-def _read() -> list[Entry]:
-    try:
-        raw = path().read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return []
+def _parse(raw: bytes, *, strict: bool = False) -> tuple[list[Entry], datetime | None]:
     out: list[Entry] = []
+    floor = None
     for n, line in enumerate(raw.splitlines(), 1):
         if not line.strip():
             continue
         try:
             d = json.loads(line)
+            if n == 1 and isinstance(d, dict) and set(d) == {"history_after"}:
+                floor = datetime.fromisoformat(d["history_after"])
+                if floor.tzinfo is None:
+                    raise ValueError("coverage timestamp has no time zone")
+                continue
+            at = datetime.fromisoformat(d["at"])
+            if at.tzinfo is None or d["reason"] not in (*REASONS, RESTORED):
+                raise ValueError("invalid removal record")
             out.append(
                 Entry(
-                    datetime.fromisoformat(d["at"]),
+                    at,
                     d["reason"],
                     d["table"],
                     uuid.UUID(d["id"]),
@@ -120,16 +176,50 @@ def _read() -> list[Entry]:
                 )
             )
         except (ValueError, KeyError, TypeError):
+            if strict:
+                raise backup.BackupError(
+                    "removal_history_invalid", f"The deletion journal has an invalid line ({n})."
+                ) from None
             log.warning("removed-for-good list: line %d is not readable; skipped", n)
-    return out
+    return out, floor
+
+
+def _current(entries: Iterable[Entry]) -> dict[tuple[str, uuid.UUID], Entry]:
+    latest = {(e.table, e.id): e for e in entries}
+    return {key: entry for key, entry in latest.items() if entry.reason != RESTORED}
 
 
 def current() -> dict[tuple[str, uuid.UUID], Entry]:
     """What is removed for good now: the last word on each row, without what a restore brought back."""
-    latest: dict[tuple[str, uuid.UUID], Entry] = {}
-    for e in _read():
-        latest[(e.table, e.id)] = e
-    return {k: e for k, e in latest.items() if e.reason != RESTORED}
+    target = path()
+    with _locked(target):
+        return _current(_parse(target.read_bytes())[0]) if target.exists() else {}
+
+
+def for_recovery(snapshot: datetime, source: Path | None = None) -> tuple[dict[tuple[str, uuid.UUID], Entry], str]:
+    """Read the complete journal from the original instance or its independently kept copy."""
+    target = source or path()
+    try:
+        with _locked(target):
+            raw = target.read_bytes()
+    except OSError as exc:
+        raise backup.BackupError(
+            "removal_history_unavailable",
+            "The original instance's deletion journal is required. Recover it or provide its complete copy.",
+        ) from exc
+    if raw and not raw.endswith(b"\n"):
+        raise backup.BackupError("removal_history_invalid", "The deletion journal has an incomplete final record.")
+    entries, floor = _parse(raw, strict=True)
+    if not entries and floor is None:
+        raise backup.BackupError("removal_history_invalid", "The deletion journal has no records or coverage marker.")
+    if snapshot <= (floor or clock.now() - timedelta(days=keep_days())):
+        raise backup.BackupError(
+            "removal_history_too_recent", "This snapshot predates the deletion journal's coverage."
+        )
+    tables = Base.metadata.tables
+    if any(entry.table not in tables or "id" not in tables[entry.table].c for entry in entries):
+        raise backup.BackupError("removal_history_invalid", "The deletion journal contains an unknown record type.")
+    return _current(entries), hashlib.sha256(raw).hexdigest()
 
 
 def keep_days() -> int:
@@ -144,21 +234,23 @@ def keep_days() -> int:
 
 def trim() -> int:
     """Drop entries older than any backup can be (and ``restored`` marks with nothing left to cancel)."""
-    entries = _read()
-    if not entries:
-        return 0
-    cutoff = clock.now() - timedelta(days=keep_days())
-    keep = [e for e in entries if e.at >= cutoff]
-    live = {(e.table, e.id) for e in keep if e.reason != RESTORED}
-    keep = [e for e in keep if e.reason != RESTORED or (e.table, e.id) in live]
-    dropped = len(entries) - len(keep)
-    if dropped:
-        target = path()
-        tmp = target.with_name(f".{target.name}.tmp")
-        with _lock:
-            tmp.write_text("".join(f"{e.line()}\n" for e in keep), encoding="utf-8", newline="\n")
-            os.replace(tmp, target)
-    return dropped
+    target = path()
+    with _locked(target):
+        if not target.exists():
+            return 0
+        entries, floor = _parse(target.read_bytes(), strict=True)
+        cutoff = clock.now() - timedelta(days=keep_days())
+        keep = [e for e in entries if e.at >= cutoff]
+        live = {(e.table, e.id) for e in keep if e.reason != RESTORED}
+        keep = [e for e in keep if e.reason != RESTORED or (e.table, e.id) in live]
+        dropped = len(entries) - len(keep)
+        if not dropped:
+            return 0
+        if any(e.at < cutoff and e.reason != RESTORED for e in entries):
+            floor = max(floor or cutoff, cutoff)
+        header = [json.dumps({"history_after": floor.isoformat()})] if floor is not None else []
+        _replace(target, [*header, *(e.line() for e in keep)])
+        return dropped
 
 
 def apply() -> dict[str, int]:

@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from starlette.concurrency import run_in_threadpool
 
 from . import __version__, errors, web
 from .ai.siwc import RedactCallbackQuery
@@ -40,10 +43,18 @@ from .api import (
 )
 from .body_limit import BodyLimit, spool_uploads_to
 from .config import get_settings
+from .db import get_engine
 from .proxy_check import ProxyCheck
 from .security import LoginRateLimiter
+from .services import recovery
 
 API_PREFIX = "/api/v1"
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    await run_in_threadpool(recovery.activate, get_engine())
+    yield
 
 
 def create_app() -> FastAPI:
@@ -56,10 +67,12 @@ def create_app() -> FastAPI:
         openapi_url=f"{API_PREFIX}/openapi.json",
         docs_url=f"{API_PREFIX}/docs" if dev else None,
         redoc_url=None,
+        lifespan=lifespan,
     )
     app.state.login_limiter = LoginRateLimiter(config.login_max_failures, config.login_failure_window_seconds)
     # Per account across addresses (ADR-016 §10): password sign-in only.
     app.state.account_limiter = LoginRateLimiter(config.login_account_max_failures, config.login_failure_window_seconds)
+    app.state.invitation_request_limiter = LoginRateLimiter(max_failures=5, window_seconds=3600)
     errors.install(app)
     app.add_middleware(ProxyCheck)  # warns the operator about an untrusted proxy (proxy_check.py, 2026-12-10)
     app.add_middleware(BodyLimit)  # bodies bounded, and big ones only from signed-in callers (2026-12-06)

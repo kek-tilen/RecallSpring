@@ -5,8 +5,30 @@ once with **Delete now**) it is gone for good, and only a backup still has it. A
 operator in **Settings › Data & backups › Restore from a backup**; the operator restores it with one command on the
 server (2026-12-08). The command never replaces anything the learner has now, and reads nothing of anyone else.
 
-Restoring the **whole server** from a backup is a different procedure (`recallspring backup-restore`, see
-docs/08-SECURITY-OPERATIONS.md › Backups).
+## Restoring the whole server
+
+Use the [Docker recovery procedure](install-docker.md#7-going-back-restore-a-backup), or the same
+`recallspring backup-restore` command on a native install. It validates the dump in a new database, applies current
+migrations, removes permanently deleted accounts and material, and copies only the files still referenced. Keep the
+source instance stopped while preparing the final restore and switching.
+
+Keep the current deletion journal (`RS_REMOVED_LIST_FILE`) on a separate persistent disk and include a current copy
+in your disaster recovery materials. The journal contains IDs and timestamps. The database and file snapshots do not
+carry the later deletions needed for recovery. In Docker, a mounted backup disk can hold it at
+`/backups/recovery/removed-for-good.jsonl`. When moving an existing journal, stop RecallSpring, move its complete
+file, then set the new path. Supply a recovered copy with `--removed-list <file>` and make it available as
+`RS_REMOVED_LIST_FILE` on the recovered instance before starting it.
+
+Recovery refuses a missing or invalid journal and snapshots older than its coverage. If an older installation has
+no journal and you can verify no permanent deletions occurred after the backup, you can supply a journal with a
+single coverage line such as `{"history_after":"2026-12-01T00:00:00+00:00"}`. Use the verified time before the
+snapshot and end the line with a newline. A fresh backup establishes coverage for its own snapshot and newer ones.
+Before opening the restored
+database, RecallSpring checks that the journal is the same one it used during recovery. If it has changed, restore
+again to a fresh target.
+
+Users sign in again and set up their passkeys again. Assistants and transcription nodes reconnect with fresh
+credentials. Old invitation and password reset links are invalidated. Password hashes are restored as of the snapshot.
 
 ## What comes back
 
@@ -92,9 +114,8 @@ recallspring restore-requests close 7f3c2a91 --not-possible "The backups no long
   `RS_RUN_DIR/backup-work/` that is removed afterwards. The database user needs permission to create databases (as for
   the backup check).
 - Files are copied from the backup and checked against their SHA-256.
-- Everything removed for good is listed, with its reason, in the removed-for-good list (`RS_REMOVED_LIST_FILE`): ids
-  only. It decides what may come back, and when the whole server is restored from an older backup, RecallSpring
-  removes again everything on it at its next start. What a learner's restore brought back is marked, so it stays.
+- Everything removed for good is listed, with its reason, in the removed-for-good list (`RS_REMOVED_LIST_FILE`).
+  It decides what may come back. What a learner's restore brought back is marked, so it stays.
 - Audited as `restore.requested`, `restore.in_progress`, `restore.not_possible`, `restore.done` and
   `restore.withdrawn`.
 

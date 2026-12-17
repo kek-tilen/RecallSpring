@@ -17,7 +17,7 @@ from sqlalchemy import select
 from recallspring_api import backup, clock
 from recallspring_api.db import new_session
 from recallspring_api.main import create_app
-from recallspring_api.models import AuditEvent
+from recallspring_api.models import AuditEvent, InvitationRequest
 from recallspring_api.services import alerts
 
 from .conftest import Api, FrozenClock, make_user
@@ -70,6 +70,7 @@ def test_the_address_is_kept_secret_and_checked(owner_api: Api, phone: Phone, se
     on = {k["kind"]: k["on"] for k in view["kinds"]}
     assert on == {
         "restore_request": True,
+        "invitation_request": True,
         "backup": True,
         "disk": True,
         "transcriber": False,
@@ -77,7 +78,8 @@ def test_the_address_is_kept_secret_and_checked(owner_api: Api, phone: Phone, se
         "unknown_app": True,
     }
 
-    assert _set(owner_api, on={"disk": False}).json()["kinds"][2]["on"] is False
+    updated = _set(owner_api, on={"disk": False}).json()["kinds"]
+    assert next(k["on"] for k in updated if k["kind"] == "disk") is False
     assert _set(owner_api, on={"nope": True}).status_code == 422
     with new_session() as db:
         audits = list(db.scalars(select(AuditEvent).where(AuditEvent.action == "alerts.changed")))
@@ -95,6 +97,57 @@ def test_only_the_operator_sets_alerts(owner_api: Api, phone: Phone) -> None:
     assert api.get("/server/alerts").status_code == 403
     assert _set(api, url=TOPIC).status_code == 403
     assert api.post("/server/alerts/test").status_code == 403
+
+
+def test_cloud_invitation_inbox_and_alert_retry(
+    owner_api: Api, phone: Phone, frozen: FrozenClock, settings: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from recallspring_api.services import purge
+
+    public = TestClient(create_app())
+    path = "/api/v1/auth/invitation-request"
+    address = "Learner+beta@example.org"
+    assert public.post(path, json={"email": address}).status_code == 404
+    monkeypatch.setattr(settings, "deployment", "cloud")
+    assert public.post(path, json={"email": address}, headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
+    assert public.post(path, json={"email": "no-address"}).status_code == 422
+    sent = public.post(path, json={"email": address})
+    repeated = public.post(path, json={"email": address.lower()})
+    assert sent.status_code == repeated.status_code == 202
+    assert sent.json() == repeated.json() == {"accepted": True}
+
+    _set(owner_api, url=TOPIC)
+    phone.status = 503
+    assert alerts.check_all()["invitation_request"] is False
+    phone.status = 200
+    assert alerts.check_all()["invitation_request"] is True
+    assert "invitation_request" not in alerts.check_all()
+    assert len(phone) == 2
+    assert all("Invitation requests" in push["body"] and address not in push["body"] for push in phone)
+
+    url = "/server/invitation-requests"
+    inbox = owner_api.get(url)
+    assert inbox.headers["Cache-Control"] == "no-store"
+    first, = inbox.json()["items"]
+    assert first["email"] == address
+    assert public.get(f"/api/v1{url}").status_code == 401
+    make_user("marko")
+    learner = Api(TestClient(create_app()))
+    assert learner.login("marko").status_code == 200
+    assert learner.get(url).status_code == 403
+    remove_url = f"/api/v1{url}/{first['id']}"
+    assert learner.client.delete(remove_url, headers=learner.headers()).status_code == 403
+    assert owner_api.client.delete(remove_url).status_code == 403
+    assert owner_api.client.delete(remove_url, headers=owner_api.headers()).status_code == 204
+    assert owner_api.get(url).json() == {"items": []}
+
+    assert public.post(path, json={"email": "other@example.org"}).status_code == 202
+    assert public.post(path, json={"email": "third@example.org"}).status_code == 202
+    assert public.post(path, json={"email": "fourth@example.org"}).status_code == 429
+    frozen.advance(days=60)
+    purge.run_due()
+    with new_session() as db:
+        assert list(db.scalars(select(InvitationRequest.id))) == []
 
 
 def test_a_test_alert_and_a_restore_request_reach_the_phone(owner_api: Api, phone: Phone, frozen: FrozenClock) -> None:

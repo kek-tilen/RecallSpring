@@ -9,6 +9,7 @@ import { leaveTyping } from "../typing";
 import type { SessionInfo } from "../types";
 import { TimeZoneSelect, browserZone } from "./Welcome";
 import { OperatorNote } from "../components/Privacy";
+import "./Join.css";
 
 /**
  * Invitations and sign-in links (ADR-016 §1, 2026-12-06). The operator sends a link such as `/join#inv=…` or
@@ -53,28 +54,86 @@ export function Frame({ title, sub, children, onSubmit }: { title: string; sub?:
   );
 }
 
-function PasswordFields({ password, setPassword, repeat, setRepeat, label = "Password" }: {
+export function RequestInvitationPage() {
+  const [email, setEmail] = useState("");
+  const send = useMutation({
+    mutationFn: () => request("/auth/invitation-request", { json: { email: email.trim() } }),
+    onSuccess: () => setEmail(""),
+  });
+  if (send.isSuccess) {
+    return (
+      <Frame title="Invitation requested" sub="The operator will email you if a place is available.">
+        <p className="small"><Link to="/login">Already have an account? Sign in</Link></p>
+      </Frame>
+    );
+  }
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!send.isPending) send.mutate();
+  }
+  return (
+    <Frame title="Request a Cloud invitation" sub="The RecallSpring Cloud beta is by invitation." onSubmit={submit}>
+      <label className="field">
+        Email address
+        <input type="email" autoComplete="email" required maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} aria-describedby="request-email-hint" />
+      </label>
+      <p className="muted small" id="request-email-hint">
+        The operator uses your email to reply about an invitation. Requests leave the active list after 60 days.
+      </p>
+      {send.error && <ErrorNote error={send.error} />}
+      <button type="submit" className="btn primary" disabled={send.isPending}>
+        {send.isPending ? "Sending…" : "Request invitation"}
+      </button>
+      <OperatorNote />
+    </Frame>
+  );
+}
+
+function PasswordReveal({ field, name, shown, onToggle }: {
+  field: string;
+  name: string;
+  shown: boolean;
+  onToggle: () => void;
+}) {
+  const action = shown ? "Hide" : "Show";
+  return (
+    <button type="button" className="btn join-reveal" aria-controls={field} aria-label={`${action} ${name}`} onClick={onToggle}>
+      {action}
+    </button>
+  );
+}
+
+function PasswordFields({ password, setPassword, repeat, setRepeat, label = "Password", allowReveal = false }: {
   password: string;
   setPassword: (v: string) => void;
   repeat: string;
   setRepeat: (v: string) => void;
   label?: string;
+  allowReveal?: boolean;
 }) {
+  const [showPassword, setShowPassword] = useState(false);
+  const [showRepeat, setShowRepeat] = useState(false);
   const mismatch = repeat.length > 0 && repeat !== password;
   return (
     <>
-      <label className="field">
-        {label}
-        <input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={12} aria-describedby="link-password-hint" />
+      <div className="field">
+        <label htmlFor="link-password">{label}</label>
+        <div className={allowReveal ? "join-password-row" : undefined}>
+          <input id="link-password" type={showPassword ? "text" : "password"} autoComplete="new-password" spellCheck={false} autoCapitalize="none" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={12} maxLength={256} aria-describedby="link-password-hint" />
+          {allowReveal && <PasswordReveal field="link-password" name="password" shown={showPassword} onToggle={() => setShowPassword((shown) => !shown)} />}
+        </div>
         <span id="link-password-hint" className="hint">
           At least 12 characters. Keep it in your password manager.
         </span>
-      </label>
-      <label className="field">
-        Repeat password
-        <input type="password" autoComplete="new-password" value={repeat} onChange={(e) => setRepeat(e.target.value)} required aria-invalid={mismatch} />
-        {mismatch && <span className="hint chat-error">The passwords do not match.</span>}
-      </label>
+      </div>
+      <div className="field">
+        <label htmlFor="link-password-repeat">Repeat password</label>
+        <div className={allowReveal ? "join-password-row" : undefined}>
+          <input id="link-password-repeat" type={showRepeat ? "text" : "password"} autoComplete="new-password" spellCheck={false} autoCapitalize="none" value={repeat} onChange={(e) => setRepeat(e.target.value)} required maxLength={256} aria-invalid={mismatch} aria-describedby={mismatch ? "link-password-mismatch" : undefined} />
+          {allowReveal && <PasswordReveal field="link-password-repeat" name="repeated password" shown={showRepeat} onToggle={() => setShowRepeat((shown) => !shown)} />}
+        </div>
+        {mismatch && <span id="link-password-mismatch" className="hint chat-error">The passwords do not match.</span>}
+      </div>
     </>
   );
 }
@@ -119,7 +178,8 @@ export function JoinPage() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [repeat, setRepeat] = useState("");
-  const [timezone, setTimezone] = useState(browserZone);
+  const [suggestedZone] = useState(browserZone);
+  const [timezone, setTimezone] = useState(suggestedZone);
   const join = useMutation({
     mutationFn: () => request<SessionInfo>("/auth/join", { method: "POST", json: { code, username, password, timezone } }),
     onSuccess: (s) => signedIn(s, "/welcome"),
@@ -146,51 +206,60 @@ export function JoinPage() {
     if (ready) join.mutate();
   }
   return (
-    <Frame title="You are invited" sub="Make your account on this RecallSpring." onSubmit={submit}>
-      {check.data.cloud && (
-        // Said before the account is made (ADR-016 §8): no AI comes with a shared server.
-        <p className="notice small" style={{ margin: 0 }}>
-          RecallSpring works with an AI: your own assistant (Claude, ChatGPT, Codex …) through the connector, or your own API key.
-        </p>
-      )}
-      <label className="field">
-        Sign-in name
-        <input
-          type="text"
-          autoComplete="username"
-          value={username}
-          onChange={(e) => setUsername(e.target.value)}
-          required
-          minLength={3}
-          maxLength={64}
-          pattern="[A-Za-z0-9._@\-]+"
-          aria-describedby="join-username-hint"
-          autoFocus
-        />
-        <span id="join-username-hint" className="hint">
-          Letters, digits and . _ @ - (at least 3).{" "}
-          {username.trim() !== username.trim().toLowerCase() ? (
-            <>
-              Saved in small letters: you sign in as <strong>{username.trim().toLowerCase()}</strong>.
-            </>
-          ) : (
-            "Capitals do not make a different name."
+    <main className="join-page">
+      <article className="join-panel" aria-labelledby="invitation-title">
+        <header className="join-intro">
+          <div className="join-brand"><BrandMark size={32} /> RecallSpring</div>
+          <h1 id="invitation-title">You are invited</h1>
+          <p>Set up your study account to accept your invitation.</p>
+        </header>
+        <form className="join-form" onSubmit={submit} aria-labelledby="join-form-title">
+          <h2 id="join-form-title">Create your account</h2>
+          {check.data.cloud && (
+            // Said before the account is made (ADR-016 §8): no AI comes with a shared server.
+            <p className="notice small" style={{ margin: 0 }}>
+              RecallSpring works with an AI: your own assistant (Claude, ChatGPT, Codex …) through the connector, or your own API key.
+            </p>
           )}
-        </span>
-      </label>
-      <PasswordFields password={password} setPassword={setPassword} repeat={repeat} setRepeat={setRepeat} />
-      <label className="field">
-        Time zone
-        <TimeZoneSelect value={timezone} onChange={setTimezone} />
-        <span className="hint">Used for “today”, plans and dates. Taken from this device; change it if it is wrong.</span>
-      </label>
-      {join.error && <ErrorNote error={join.error} />}
-      <button type="submit" className="btn primary" disabled={join.isPending || !ready}>
-        {join.isPending ? "Making your account…" : "Make my account"}
-      </button>
-      <p className="muted tiny">This account is RecallSpring&apos;s own. It is separate from Claude, ChatGPT and any AI provider.</p>
-      <OperatorNote />
-    </Frame>
+          <label className="field">
+            Sign-in name
+            <input
+              type="text"
+              autoComplete="username"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              required
+              minLength={3}
+              maxLength={64}
+              pattern={"[A-Za-z0-9._@\\-]+"}
+              aria-describedby="join-username-hint"
+            />
+            <span id="join-username-hint" className="hint">
+              Letters, digits and . _ @ - (at least 3).{" "}
+              {username.trim() !== username.trim().toLowerCase() ? (
+                <>
+                  Saved in small letters: you sign in as <strong>{username.trim().toLowerCase()}</strong>.
+                </>
+              ) : (
+                "Capitals do not make a different name."
+              )}
+            </span>
+          </label>
+          <PasswordFields password={password} setPassword={setPassword} repeat={repeat} setRepeat={setRepeat} allowReveal />
+          <div className="field">
+            <label htmlFor="join-timezone">Time zone</label>
+            <TimeZoneSelect id="join-timezone" value={timezone} onChange={setTimezone} suggested={suggestedZone} describedBy="join-timezone-hint" />
+            <span className="hint" id="join-timezone-hint">Used for your review schedule and dates.</span>
+          </div>
+          {join.error && <ErrorNote error={join.error} />}
+          <button type="submit" className="btn primary" disabled={join.isPending || !ready}>
+            {join.isPending ? "Creating your account…" : "Create account"}
+          </button>
+          <p className="muted tiny">This account is RecallSpring&apos;s own. It is separate from Claude, ChatGPT and any AI provider.</p>
+          <OperatorNote />
+        </form>
+      </article>
+    </main>
   );
 }
 

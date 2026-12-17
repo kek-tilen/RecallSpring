@@ -13,14 +13,18 @@ from typing import Any
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from .. import clock
+from ..config import get_settings
 from ..db import get_db
 from ..deps import Ctx, WriteCtx, commit_with_response, csrf_ctx, current_ctx, replay_if_seen, write_ctx
-from ..models import OAuthClient, User
+from ..models import InvitationRequest, OAuthClient, User
 from ..schemas import AccountDeleteIn
-from ..services import accounts, oauth, passkeys
+from ..services import accounts, invitation_requests, oauth, passkeys
 from ..services import oauth_apps as oauth_apps_service
+from ..services.events import audit
 from ..services.operators import require_operator
 
 router = APIRouter(prefix="/server", tags=["server"])
@@ -47,6 +51,36 @@ def server(ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db)) -> di
 def invitations(ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
     _operator(ctx)
     return {"items": accounts.list_invitations(db)}
+
+
+@router.get("/invitation-requests")
+def invitation_inbox(ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db)) -> JSONResponse:
+    _operator(ctx)
+    if get_settings().deployment != "cloud":
+        return JSONResponse({"items": []}, headers={"Cache-Control": "no-store"})
+    items = db.scalars(
+        select(InvitationRequest)
+        .where(InvitationRequest.created_at > invitation_requests.cutoff(clock.now()))
+        .order_by(InvitationRequest.created_at, InvitationRequest.id)
+    )
+    return JSONResponse(
+        {"items": [{"id": str(row.id), "email": row.email, "created_at": row.created_at.isoformat()} for row in items]},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.delete("/invitation-requests/{invitation_request_id}", status_code=204)
+def remove_invitation_request(
+    invitation_request_id: uuid.UUID, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)
+) -> None:
+    _operator(ctx)
+    invitation_requests.require_cloud()
+    removed = db.scalar(
+        delete(InvitationRequest).where(InvitationRequest.id == invitation_request_id).returning(InvitationRequest.id)
+    )
+    if removed is not None:
+        audit(db, actor_id=ctx.user.id, action="invite.request_removed", target_type="invitation_request")
+    db.commit()
 
 
 @router.post("/invitations", status_code=201)

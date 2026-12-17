@@ -167,20 +167,20 @@ server {
 
 ## 3. Moving your data from another computer
 
-Make a backup there (Settings › Backups › Back up now, or `recallspring backup`), copy its snapshot folder and the
+Make a backup there (Settings › Backups › Back up now, or `recallspring backup`), copy its current deletion journal and its snapshot folder and the
 `files` folder next to it (from the backups folder) into a folder under the server's backups folder, for example
 `<backups>/from-laptop/snapshots/<name>` and `<backups>/from-laptop/files`, and restore it into a new database:
 
 ```sh
 /opt/recallspring/recallspring admin backup-restore --from /backups/from-laptop --snapshot <name> \
+  --removed-list /backups/from-laptop/removed-for-good.jsonl \
   --database recallspring_restored --storage /data/storage-restored
 ```
 
-Then switch to it as in [install-docker.md](install-docker.md) › Going back (stop, two lines in `.env`, start). You
-do not need the setup link: the restored database has your account, so sign in as before. Stop RecallSpring on the
-old computer before the backup, so nothing is added there afterwards; its data stays as it was.
-Passkeys are bound to the address they were made at, so add a new one at the HTTPS address. A connector token
-moves with the database: an assistant that used it keeps working once it points to the new address.
+Then switch to it as in [install-docker.md](install-docker.md#7-going-back-restore-a-backup), with the same deletion
+journal at the configured path. Stop the old computer's API and worker before the final backup so its data stays
+fixed. The recovered database has your account. Sign in with your password, register a passkey at the HTTPS address
+if you use one, and reconnect assistants with fresh credentials.
 
 ## 4. What works from where
 

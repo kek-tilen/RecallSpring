@@ -75,7 +75,13 @@ reaches a server log, and RecallSpring keeps only its hash. Without the link, no
 Lost the link, or it expired? `~/RecallSpring/recallspring setup-link` prints a new one (the old one stops working).
 Once an account exists, no new link is made.
 
-**Inviting others?** Name yourself as this server's operator: set `RS_OPERATOR_NAME` (a name) and
+**Inviting others?** Docker defaults to `RS_DEPLOYMENT=self_hosted`. For a hosted Cloud instance set
+`RS_DEPLOYMENT=cloud` in the install folder's `.env`, then run `recallspring start`. Cloud visitors can use
+`/request-invitation`. The operator finds requests under Settings › Server › Invitation requests and can enable
+phone notifications under Settings › Server › Alerts. The notification contains no email address. Use the existing
+invitation flow to make a one-time link and send it to the person.
+
+Name yourself as this server's operator: set `RS_OPERATOR_NAME` (a name) and
 `RS_OPERATOR_CONTACT` (an e-mail or an https address) in the `.env` in the install folder, then
 `recallspring start`. Learners see them on the join and sign-in pages and in Settings › Data & backups › Privacy, next
 to the [Privacy Notice](https://recallspring.org/privacy/) and the
@@ -129,27 +135,29 @@ to `compose.local.yml` in the install folder. To add or change it later, install
 
 ## 7. Going back (restore a backup)
 
-A restore never overwrites anything: it goes into a **new** database, and you switch to it yourself.
+A restore goes into a **new** database and storage folder. Stop the source instance before the final restore.
+Have the current deletion journal ready. See [whole-server recovery](restore-from-backup.md#restoring-the-whole-server)
+for how to keep it on a separate disk and recover it after a failure.
 
 ```sh
-cd ~/RecallSpring          # on Windows: cd $env:USERPROFILE\RecallSpring, and .\recallspring instead of ./recallspring
-./recallspring admin backup-status
-./recallspring admin backup-restore --database recallspring_restored --storage /data/storage-restored
+cd ~/RecallSpring          # on Windows: cd $env:USERPROFILE\RecallSpring
+docker compose stop
+docker compose up -d --wait db
+docker compose run --rm --no-deps api recallspring backup-status
+docker compose run --rm --no-deps api recallspring backup-restore --database recallspring_restored --storage /data/storage-restored
 ```
 
-Add `--snapshot <name>` for an older snapshot than the newest, and `--key /data/<file>` for an encrypted backup (put
-the recovery key file in the install folder's `data` folder first). It restores, compares the row counts with the
-backup and prints what to switch. Then:
+Add `--snapshot <name>` for an older snapshot, `--removed-list <file>` for a separately recovered journal,
+and `--key /data/<file>` for an encrypted backup. The command checks the snapshot, removes permanently deleted data,
+invalidates old credentials and prints what to switch. Then:
 
-1. `./recallspring stop`
-2. add these two lines to `.env` in the install folder:
+1. Add these two lines to `.env` in the install folder:
    ```
    RS_DB_NAME=recallspring_restored
    RS_STORAGE_DIR=/data/storage-restored
    ```
-3. after a failed update, also put the old image back: copy the `RS_IMAGE` and `RS_VERSION` lines from
-   `.env.previous` into `.env`, and `compose.yml.previous` over `compose.yml`;
-4. `./recallspring start`, then sign in and check your material.
+2. Set `RS_REMOVED_LIST_FILE` to the journal used during recovery, or put that journal back at its configured location.
+3. Keep the recovery-capable version that ran the restore. Run `./recallspring start`, then sign in and check your material.
 
 The old database stays until you are sure; it is never deleted by a restore.
 

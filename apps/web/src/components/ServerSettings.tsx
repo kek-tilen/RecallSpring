@@ -33,6 +33,7 @@ export function ServerSettings() {
       <Card title="Invitations" id="invitations" level={3} action={status.data && <NewInvitation s={status.data} />}>
         <Async q={invitations}>{(d) => <Invitations items={d.items} days={status.data?.invitations.days ?? 7} />}</Async>
       </Card>
+      {status.data?.deployment === "cloud" && <InvitationRequests />}
       <Card title="Accounts" id="accounts" level={3}>
         <Async q={accounts}>{(d) => <Accounts items={d.items} />}</Async>
       </Card>
@@ -45,6 +46,59 @@ export function ServerSettings() {
         </Card>
       )}
     </div>
+  );
+}
+
+function InvitationRequests() {
+  const key = ["server", "invitation-requests"] as const;
+  const qc = useQueryClient();
+  const [removing, setRemoving] = useState<{ id: string; email: string } | null>(null);
+  const inbox = useQuery({
+    queryKey: key,
+    queryFn: () => get<{ items: { id: string; email: string; created_at: string }[] }>("/server/invitation-requests"),
+  });
+  const remove = useMutation({
+    mutationFn: (id: string) => request(`/server/invitation-requests/${id}`, { method: "DELETE" }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: key });
+      setRemoving(null);
+    },
+  });
+  return (
+    <Card title="Invitation requests" id="invitation-requests" level={3}>
+      <Async q={inbox}>
+        {({ items }) => items.length === 0 ? <p className="small muted">No requests waiting.</p> : (
+          <div className="stack">
+            <p className="small muted">Make a link under Invitations, email it to the person and remove the request when handled.</p>
+            {items.map(({ id, email, created_at }) => (
+              <div className="row" key={id} style={{ flexWrap: "wrap" }}>
+                <span className="small" style={{ overflowWrap: "anywhere" }}>{email}</span>
+                <span className="tiny muted">{dateLabel(created_at)}</span>
+                <CopyButton text={email} label="Copy email" className="btn small" />
+                <button type="button" className="btn small" onClick={() => setRemoving({ id, email })} aria-label={`Remove request for ${email}`}>
+                  Remove
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </Async>
+      <Confirm
+        open={removing !== null}
+        title="Remove invitation request?"
+        confirmLabel="Remove request"
+        danger
+        busy={remove.isPending}
+        onConfirm={() => removing && remove.mutate(removing.id)}
+        onClose={() => {
+          setRemoving(null);
+          remove.reset();
+        }}
+      >
+        <p>Remove the request for {removing?.email} from the inbox.</p>
+        {remove.error && <ErrorNote error={remove.error} />}
+      </Confirm>
+    </Card>
   );
 }
 

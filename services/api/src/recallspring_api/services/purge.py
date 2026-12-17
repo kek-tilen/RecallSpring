@@ -54,7 +54,7 @@ from ..models import (
     StudyTarget,
     User,
 )
-from . import oauth, removed
+from . import invitation_requests, oauth, removed
 from .deleted import RESTORE_DAYS, freed_bytes, recently_deleted
 from .events import audit
 
@@ -199,14 +199,17 @@ def _remove(path: Path) -> int:
         return 0
 
 
-def remove_files(files: Files) -> int:
-    """After the rows are gone (committed): put them on the removed-for-good list and remove what no row needs any
-    more. Returns the bytes freed."""
+def record_removals(files: Files) -> None:
+    """Make confirmed deletions durable outside the database before committing them."""
     by_reason: dict[tuple[str, str], list[tuple[uuid.UUID, uuid.UUID | None]]] = {}
     for reason, table, row_id, user_id in files.listed:
         by_reason.setdefault((reason, table), []).append((row_id, user_id))
     for (reason, table), rows in by_reason.items():
         removed.record(reason, table, rows)
+
+
+def remove_files(files: Files) -> int:
+    """After the rows are gone (committed), remove what no row needs any more."""
     settings = get_settings()
     freed = 0
     with new_session() as db:
@@ -367,6 +370,7 @@ def run_due() -> dict[str, int]:
     for user_id in waiting:
         with new_session() as db:
             rows, files = purge_account(db, user_id)
+            record_removals(files)
             db.commit()
         done["accounts"] += 1
         done["rows"] += rows
@@ -384,6 +388,7 @@ def run_due() -> dict[str, int]:
                 audit(
                     db, actor_id=None, action="deleted.expired", target_type=model.__tablename__, details={"rows": rows}
                 )
+            record_removals(files)
             db.commit()
         done["rows"] += rows
         done["freed_bytes"] += remove_files(files)
@@ -409,6 +414,7 @@ def run_due() -> dict[str, int]:
         db.commit()
     with new_session() as db:  # sign-ins of assistants (ADR-016 §9): old requests, tokens and registrations
         tidied = oauth.tidy(db)
+        invitation_requests.expire(db, clock.now())
         db.commit()
     if any(tidied.values()):
         log.info("oauth tidy: %s", tidied)

@@ -283,18 +283,19 @@ def backup_status() -> int:
 
 
 def backup_restore(
-    snapshot: str, database: str, storage: Path | None, key: Path | None = None, root: Path | None = None
+    snapshot: str, database: str, storage: Path | None, key: Path | None = None, root: Path | None = None,
+    removed_list: Path | None = None,
 ) -> int:
     from . import backup
 
     try:
-        result = backup.restore(snapshot, database, storage, key_file=key, root=root)
+        result = backup.restore(snapshot, database, storage, key_file=key, root=root, removed_list=removed_list)
     except backup.BackupError as exc:
         print(f"Restore refused or failed ({exc.code}): {exc.message}", file=sys.stderr)
         return 1
     print(f"Restored backup {result['snapshot']} into the new database {result['database']} ({result['rows']} rows).")
-    if result["tables_differing"]:
-        print(f"  WARNING: row counts differ in {', '.join(result['tables_differing'])}", file=sys.stderr)
+    print(f"  Removed {result['purged_rows']} rows covered by permanent deletions.")
+    print("  Sign in and reconnect again after switching. Keep the current deletion journal available at startup.")
     if result["storage"]:
         print(f"  {result['files']} of {result['files_expected']} files copied to {result['storage']}")
     if os.environ.get("RS_IMAGE_VERSION"):  # the Docker image (docs/install-docker.md > Going back)
@@ -720,17 +721,17 @@ def restore_learner(
     return 0
 
 
-def _apply_removed_list() -> None:
-    """Before the app opens: what was removed for good stays removed, even after a backup was restored
-    (services/removed.py). Logged, never fatal: a failure here must not keep the app down."""
-    import logging
-
-    from .services import removed
+def _activate_recovery() -> bool:
+    from .backup import BackupError
+    from .db import get_engine
+    from .services import recovery
 
     try:
-        removed.apply()
-    except Exception:  # noqa: BLE001
-        logging.getLogger(__name__).exception("could not apply the removed-for-good list")
+        recovery.activate(get_engine())
+    except BackupError as exc:
+        print(f"Startup refused ({exc.code}): {exc.message}", file=sys.stderr)
+        return False
+    return True
 
 
 def serve_api(host: str, port: int, log_file: Path | None) -> int:
@@ -745,8 +746,9 @@ def serve_api(host: str, port: int, log_file: Path | None) -> int:
     except singleton.AlreadyRunning as exc:
         print(exc.code, file=sys.stderr)
         return 1
+    if not _activate_recovery():
+        return 1
     singleton.keep_in_background("api")
-    _apply_removed_list()
     # Forwarded headers count only from RS_TRUSTED_PROXIES (default 127.0.0.1); empty trusts no proxy.
     trusted = get_settings().trusted_proxies
     proxy = {"proxy_headers": bool(trusted), "forwarded_allow_ips": trusted or None}
@@ -793,6 +795,7 @@ def main(argv: list[str] | None = None) -> int:
     rs.add_argument("--storage", type=Path, help="an empty or new folder for the uploaded files")
     rs.add_argument("--key", type=Path, help="the recovery key file, for an encrypted backup")
     rs.add_argument("--from", dest="root", type=Path, help="read backups from this folder instead of the current one")
+    rs.add_argument("--removed-list", type=Path, help="complete deletion journal from the original instance")
     sub.add_parser("recompute-reviews", help="replay every review state with the current scheduler policy")
     sr = sub.add_parser("shadow-report", help="what FSRS-6 in shadow would have done (ADR-014; local only)")
     sr.add_argument("--username", help="one account (default: every account with shadow data)")
@@ -855,7 +858,7 @@ def main(argv: list[str] | None = None) -> int:
             return backup_now(args.if_due)
         if args.command == "backup-status":
             return backup_status()
-        return backup_restore(args.snapshot, args.database, args.storage, args.key, args.root)
+        return backup_restore(args.snapshot, args.database, args.storage, args.key, args.root, args.removed_list)
     if args.command == "create-owner":
         return create_owner(args.username, args.timezone)
     if args.command == "rename-user":
@@ -888,6 +891,8 @@ def main(argv: list[str] | None = None) -> int:
         else:
             logging.basicConfig(level=logging.INFO, format=runtime.LOG_FORMAT)
         if args.once:
+            if not _activate_recovery():
+                return 1
             print(f"Processed {run_pending()} job(s).")
         else:
             from . import singleton
@@ -897,7 +902,8 @@ def main(argv: list[str] | None = None) -> int:
             except singleton.AlreadyRunning as exc:
                 print(exc.code, file=sys.stderr)
                 return 1
-            _apply_removed_list()
+            if not _activate_recovery():
+                return 1
             run_worker()
         return 0
     return seed_demo(args.username)

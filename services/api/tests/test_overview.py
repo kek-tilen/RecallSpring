@@ -15,7 +15,7 @@ from .conftest import Api, ConnectorApi, FrozenClock, make_user
 from .test_planning_and_simulations import course_with_concepts, make_quiz, target
 
 
-def test_course_page_counts_the_next_kolokvij_first(owner_api: Api, conn: ConnectorApi) -> None:
+def test_course_page_counts_the_next_kolokvij_first(owner_api: Api, conn: ConnectorApi, frozen: FrozenClock) -> None:
     """One bar in the exam page's words: each concept carries its readiness state, and the overview names the
     concepts of the next kolokvij so the page can count those first (2026-11-30)."""
     course, ids = course_with_concepts(owner_api, conn, ["Nmap", "TCP", "DNS"])

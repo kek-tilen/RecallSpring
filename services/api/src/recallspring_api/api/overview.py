@@ -53,6 +53,7 @@ def delete_now(payload: PurgeIn, ctx: Ctx = Depends(csrf_ctx), db: Session = Dep
         raise ApiError(422, "validation_error", "Choose the items to delete, or all of them.")
     items = None if payload.all else [(i.type, i.id) for i in payload.items or []]
     result, files = purge.purge_items(db, db.merge(ctx.user), items, ctx.request_id)
+    purge.record_removals(files)
     db.commit()
     purge.remove_files(files)
     return {

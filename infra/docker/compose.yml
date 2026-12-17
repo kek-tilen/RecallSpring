@@ -31,8 +31,10 @@ x-app: &app
   security_opt: ["no-new-privileges:true"]
   environment:
     RS_DATABASE_URL: postgresql+psycopg://recallspring:${RS_DB_PASSWORD:?set RS_DB_PASSWORD in .env}@db:5432/${RS_DB_NAME:-recallspring}
+    RS_DEPLOYMENT: ${RS_DEPLOYMENT:-self_hosted}
     RS_DEFAULT_TIMEZONE: ${RS_TIMEZONE:-UTC}
     RS_STORAGE_DIR: ${RS_STORAGE_DIR:-/data/storage} # RS_DB_NAME and RS_STORAGE_DIR: after a restore (Going back)
+    RS_REMOVED_LIST_FILE: ${RS_REMOVED_LIST_FILE:-/data/removed-for-good.jsonl}
     RS_REMOTE_URL: ${RS_REMOTE_URL:-}
     RS_REMOTE_FROM_INTERNET: ${RS_REMOTE_FROM_INTERNET:-false}
     RS_TRUSTED_PROXIES: ${RS_TRUSTED_PROXIES:-127.0.0.1}

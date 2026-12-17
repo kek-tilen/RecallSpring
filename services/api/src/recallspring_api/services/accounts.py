@@ -40,7 +40,7 @@ from ..db import new_session
 from ..errors import ApiError
 from ..models import AuthSession, ConnectorToken, Invitation, SignInLink, User
 from ..security import fold_username, hash_password
-from . import oauth, space, timezones
+from . import oauth, removed, space, timezones
 from .events import audit
 from .operators import is_operator
 
@@ -454,6 +454,7 @@ def _mark_for_removal(db: Session, user: User, actor: User, request_id: str | No
         details={"by": "self" if actor.id == user.id else "operator", "sessions": sessions, "connector_tokens": tokens},
         request_id=request_id,
     )
+    removed.record("account_deleted", "users", [(user.id, user.id)])
 
 
 def delete_own_account(db: Session, user: User, typed: str, request_id: str | None) -> None:

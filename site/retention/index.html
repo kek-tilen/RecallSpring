@@ -27,7 +27,7 @@
 
 <main id="main">
   <h1>Data Retention &amp; Deletion Policy</h1>
-  <p class="meta">Version 1 · effective 8 December 2026 · defaults of RecallSpring 1.x</p>
+  <p class="meta">Version 2 · 16 December 2026 · defaults of RecallSpring 1.x</p>
 
   <p>How long a RecallSpring server keeps each kind of data, and what deleting does. These are the
     <strong>defaults</strong>. An operator can change the backup schedule; your server shows its own in
@@ -50,12 +50,14 @@
       <tr><td>Off-site backup copy (encrypted, if the operator uses one)</td><td>28 days, then 7 days in the storage's recycle bin</td><td>Deleted by the storage service</td></tr>
       <tr><td>An export (ZIP) you made</td><td>24 hours</td><td>Deleted; at once with <em>Delete it now</em></td></tr>
       <tr><td>An import waiting for your OK</td><td>7 days</td><td>Deleted</td></tr>
-      <tr><td>Your AI keys and connector sign-ins</td><td>Until you remove them</td><td>Deleted at once; never in backups</td></tr>
+      <tr><td>Your AI keys</td><td>Until you remove them</td><td>Deleted at once; stored outside backups</td></tr>
+      <tr><td>Connector credentials</td><td>Until revoked or expired</td><td>Invalidated at once. Hashes in database backups expire with the backup and are cleared on restore.</td></tr>
       <tr><td>An assistant's sign-in you no longer use</td><td>30 days</td><td>Ended; the record is kept 30 days for History</td></tr>
       <tr><td>Sign-in records (which account, when)</td><td>24 hours while signed in</td><td>Deleted 30 days after they ended</td></tr>
       <tr><td>History of a removed account, and the server's own records</td><td>12 months, kind and time only</td><td>Deleted</td></tr>
       <tr><td>IP addresses in server logs</td><td>Until the log rotates (usually a few days)</td><td>Overwritten</td></tr>
       <tr><td>A request to restore from a backup</td><td>30 days after it was closed</td><td>Deleted</td></tr>
+      <tr><td>An email address for a Cloud invitation request</td><td>Until the operator removes the request, or 60 days</td><td>Leaves backups as they expire</td></tr>
     </tbody>
   </table>
   </div>
@@ -67,10 +69,12 @@
     A deleted account never comes back.</p>
 
   <h2>Deleted stays deleted</h2>
-  <p>If a whole server is ever restored from an older backup, RecallSpring removes again everything that was removed
-    for good. For this it keeps a list of ids only (no content), as long as a backup can hold what they name.</p>
+  <p>For a whole-server restore, RecallSpring needs the server’s current deletion journal. It removes permanently
+    deleted data before the recovered service opens. The journal stores IDs, timestamps and deletion reasons.
+    After recovery, you sign in again and reconnect your assistants.</p>
 
   <h2>Changes</h2>
+  <p>Version 2, 16 December 2026: added Cloud invitation requests.</p>
   <p>Version 1, 8 December 2026: first version. Each change is dated here; earlier versions are in the project's
     <a href="https://github.com/kek-tilen/RecallSpring/commits/main/site/retention/index.html">history on GitHub</a>.</p>
 </main>

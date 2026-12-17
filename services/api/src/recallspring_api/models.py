@@ -190,6 +190,17 @@ class Invitation(Base):
     )
 
 
+class InvitationRequest(Base):
+    __tablename__ = "invitation_requests"
+
+    id: Mapped[uuid.UUID] = _pk()
+    email: Mapped[str] = mapped_column(String(254), nullable=False)
+    created_at: Mapped[datetime] = _created()
+    notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (Index("uq_invitation_requests_email_folded", func.lower(email), unique=True),)
+
+
 class SignInLink(Base):
     """A link the operator makes for a learner who cannot sign in (ADR-016 §1 "Getting back in", migration 0066).
     Single use, valid 24 hours; it lets the learner choose a new password. Only a SHA-256 of its code is kept, and a

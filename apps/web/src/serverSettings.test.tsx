@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { JoinPage, SignInLinkPage } from "./pages/Join";
+import { JoinPage, RequestInvitationPage, SignInLinkPage } from "./pages/Join";
 import { SettingsPage } from "./pages/Settings";
 
 beforeAll(() => {
@@ -75,6 +75,7 @@ const oauthApps = {
 
 function settings(operator: boolean, extra: Record<string, unknown> = {}) {
   const calls: { method: string; url: string; body?: string }[] = [];
+  let requests = [{ id: "r1", email: "learner@example.org", created_at: "2026-12-16T10:00:00Z" }];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = String(input);
     const method = init?.method ?? "GET";
@@ -88,6 +89,11 @@ function settings(operator: boolean, extra: Record<string, unknown> = {}) {
     if (url.endsWith("/auth/passkeys")) return json({ remote_host: null, password_changed_at: "2026-11-19T10:00:00Z", password_changed: true, passkeys: [], confirmed_until: null });
     if (url.endsWith("/delete")) return new Response(null, { status: 204 });
     if (url.endsWith("/server/invitations")) return json(invitations);
+    if (url.endsWith("/server/invitation-requests")) return json({ items: requests });
+    if (url.endsWith("/server/invitation-requests/r1") && method === "DELETE") {
+      requests = [];
+      return new Response(null, { status: 204 });
+    }
     if (url.endsWith("/server/accounts")) return json(accounts);
     if (url.endsWith("/server/oauth-apps/block")) return json({ ...oauthApps, ended: 1 });
     if (url.endsWith("/server/oauth-apps")) return json(oauthApps);
@@ -105,6 +111,13 @@ function settings(operator: boolean, extra: Record<string, unknown> = {}) {
 }
 
 describe("Settings › Server (ADR-016)", () => {
+  it("lets the operator remove a Cloud invitation request after handling it", async () => {
+    settings(true);
+    fireEvent.click(await screen.findByRole("button", { name: "Remove request for learner@example.org" }));
+    const dialog = screen.getByRole("dialog", { name: "Remove invitation request?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove request" }));
+    expect(await screen.findByText("No requests waiting.")).toBeTruthy();
+  });
   it("shows the operator how full the server is, the invitations and the accounts", async () => {
     settings(true);
     expect(await screen.findByText(/Learners' disk:/)).toBeTruthy();
@@ -171,6 +184,18 @@ describe("Settings › Server (ADR-016)", () => {
   });
 });
 
+it("sends just the contact email and confirms the Cloud invitation request", async () => {
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+    String(input).endsWith("/auth/invitation-request") ? json({ accepted: true }, 202) : json({}, 404),
+  );
+  page(<RequestInvitationPage />, "/request-invitation", "");
+  fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "learner@example.org" } });
+  fireEvent.click(screen.getByRole("button", { name: "Request invitation" }));
+  expect(await screen.findByRole("heading", { name: "Invitation requested" })).toBeTruthy();
+  const post = fetch.mock.calls.find(([url]) => String(url).endsWith("/auth/invitation-request"));
+  expect(JSON.parse(String(post?.[1]?.body))).toEqual({ email: "learner@example.org" });
+});
+
 function page(element: React.ReactElement, path: string, hash: string) {
   window.history.replaceState(null, "", `${path}${hash}`);
   return render(
@@ -204,11 +229,28 @@ describe("Invitation and sign-in link pages", () => {
     expect(screen.getByText(/Saved in small letters: you sign in as/).querySelector("strong")?.textContent).toBe("ana.b");
     fireEvent.change(name, { target: { value: "ana.b" } });
     expect(screen.queryByText(/Saved in small letters/)).toBeNull();
-    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: "twelve chars long" } });
-    fireEvent.change(screen.getByLabelText("Repeat password"), { target: { value: "twelve chars long" } });
-    fireEvent.click(screen.getByRole("button", { name: "Make my account" }));
+    const password = screen.getByLabelText("Password", { exact: true }) as HTMLInputElement;
+    const repeat = screen.getByLabelText("Repeat password", { exact: true }) as HTMLInputElement;
+    fireEvent.change(password, { target: { value: "twelve chars long" } });
+    fireEvent.change(repeat, { target: { value: "twelve chars long" } });
+    expect([password.type, repeat.type]).toEqual(["password", "password"]);
+    fireEvent.click(screen.getByRole("button", { name: "Show password" }));
+    expect([password.type, repeat.type]).toEqual(["text", "password"]);
+    fireEvent.click(screen.getByRole("button", { name: "Show repeated password" }));
+    fireEvent.click(screen.getByRole("button", { name: "Hide password" }));
+    expect([password.type, repeat.type]).toEqual(["password", "text"]);
+    const zone = screen.getByLabelText("Time zone") as HTMLSelectElement;
+    const detected = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    expect(zone.value).toBe(detected);
+    expect(zone.options[0]?.value).toBe(detected);
+    expect(zone.options.length).toBeGreaterThan(20);
+    fireEvent.change(zone, { target: { value: "Europe/London" } });
+    expect(zone.options[0]?.value).toBe(detected);
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
     expect(await screen.findByText("Elsewhere")).toBeTruthy(); // on to the first-run steps
-    expect(bodies["/auth/join"]).toMatchObject({ code: "abcDEF123_-xyz", username: "ana.b", password: "twelve chars long" });
+    expect(bodies["/auth/join"]).toMatchObject({
+      code: "abcDEF123_-xyz", username: "ana.b", password: "twelve chars long", timezone: "Europe/London",
+    });
   });
 
   it("says why a used invitation cannot be used", async () => {

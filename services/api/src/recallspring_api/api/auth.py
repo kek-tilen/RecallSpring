@@ -26,7 +26,7 @@ from ..security import (
     hash_password,
     verify_password,
 )
-from ..services import accounts, oauth, passkeys, timezones
+from ..services import accounts, invitation_requests, oauth, passkeys, timezones
 from ..services.events import audit
 from ..services.operators import refuse_suspended
 
@@ -473,6 +473,26 @@ def first_run(payload: FirstRunIn, request: Request, db: Session = Depends(get_d
 
 class CodeIn(BaseModel):
     code: str = Field(min_length=1, max_length=accounts.MAX_CODE_CHARS)
+
+
+class InvitationRequestIn(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+
+
+@router.post("/invitation-request", status_code=202)
+def request_invitation(payload: InvitationRequestIn, request: Request, db: Session = Depends(get_db)) -> Response:
+    invitation_requests.require_cloud()
+    if _cross_site(request, same_origin_ok=True):
+        raise ApiError(403, "cross_site", "Open the invitation request form in RecallSpring itself.")
+    limiter: LoginRateLimiter = request.app.state.invitation_request_limiter
+    client = _client(request)
+    limiter.sweep()
+    if limiter.blocked(client):
+        raise ApiError(429, "too_many_attempts", "Too many requests for invitations. Try again later.")
+    limiter.record_failure(client)
+    invitation_requests.submit(db, payload.email)
+    db.commit()
+    return JSONResponse({"accepted": True}, status_code=202, headers={"Cache-Control": "no-store"})
 
 
 class JoinIn(BaseModel):

@@ -29,18 +29,36 @@ export function browserZone(): string {
 
 export function timeZones(current: string): string[] {
   const supported = (Intl as unknown as { supportedValuesOf?: (key: "timeZone") => string[] }).supportedValuesOf;
-  const list = supported ? supported("timeZone") : [];
+  const list = supported ? supported("timeZone") : [
+    "Africa/Cairo", "Africa/Johannesburg", "America/Anchorage", "America/Chicago", "America/Denver",
+    "America/Los_Angeles", "America/Mexico_City", "America/New_York", "America/Sao_Paulo", "America/Toronto",
+    "Asia/Dubai", "Asia/Hong_Kong", "Asia/Jakarta", "Asia/Kolkata", "Asia/Seoul", "Asia/Singapore", "Asia/Tokyo",
+    "Australia/Perth", "Australia/Sydney", "Europe/Athens", "Europe/Berlin", "Europe/Istanbul",
+    "Europe/Lisbon", "Europe/Ljubljana", "Europe/London", "Europe/Madrid", "Europe/Paris", "Europe/Warsaw",
+    "Pacific/Auckland", "Pacific/Honolulu",
+  ];
   return [...new Set([...list, current, "UTC"])].sort();
 }
 
-export function TimeZoneSelect({ value, onChange, id }: { value: string; onChange: (tz: string) => void; id?: string }) {
+export function TimeZoneSelect({ value, onChange, id, suggested, describedBy }: {
+  value: string;
+  onChange: (tz: string) => void;
+  id?: string;
+  suggested?: string;
+  describedBy?: string;
+}) {
+  const zones = timeZones(value);
+  const options = zones.filter((zone) => zone !== suggested).map((zone) => (
+    <option key={zone} value={zone}>{zone.replaceAll("_", " ")}</option>
+  ));
   return (
-    <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
-      {timeZones(value).map((z) => (
-        <option key={z} value={z}>
-          {z.replaceAll("_", " ")}
-        </option>
-      ))}
+    <select id={id} value={value} onChange={(e) => onChange(e.target.value)} aria-describedby={describedBy}>
+      {suggested ? (
+        <>
+          <option value={suggested}>{suggested.replaceAll("_", " ")} (suggested)</option>
+          <optgroup label="Other time zones">{options}</optgroup>
+        </>
+      ) : options}
     </select>
   );
 }

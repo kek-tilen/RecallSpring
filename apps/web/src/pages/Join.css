@@ -1,0 +1,91 @@
+.join-page {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: clamp(16px, 4vw, 48px);
+  background: var(--surface);
+}
+
+.join-panel {
+  width: min(100%, 57rem);
+  display: grid;
+  grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+}
+
+.join-intro,
+.join-form {
+  min-width: 0;
+  padding: clamp(22px, 4vw, 44px);
+}
+
+.join-intro {
+  background: color-mix(in srgb, var(--primary) 12%, var(--bg));
+}
+
+.join-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 650;
+}
+
+.join-intro h1 {
+  margin: 36px 0 6px;
+  font: 500 clamp(2.4rem, 5vw, 3.4rem)/1.02 var(--serif);
+}
+
+.join-intro p {
+  max-width: 28ch;
+  margin: 0;
+  color: var(--muted);
+}
+
+.join-form {
+  display: grid;
+  align-content: start;
+  gap: 15px;
+}
+
+.join-form h2 {
+  margin: 0;
+  font: 650 1.15rem/1.35 var(--font);
+}
+
+.join-form input,
+.join-form select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  font-size: 1rem;
+}
+
+.join-password-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.join-form .btn {
+  min-height: 44px;
+}
+
+.join-form .join-reveal {
+  min-width: 4.25rem;
+  justify-content: center;
+  color: var(--primary);
+}
+
+.join-form .operator-note {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 41rem) {
+  .join-panel { grid-template-columns: minmax(0, 1fr); }
+  .join-intro h1 { margin-top: 16px; }
+  .join-intro p { max-width: 42ch; }
+}

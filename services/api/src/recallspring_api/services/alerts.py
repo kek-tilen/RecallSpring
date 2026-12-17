@@ -26,20 +26,26 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from .. import backup, clock
 from ..ai.openai_compat import public_host
 from ..config import get_settings
 from ..db import new_session
 from ..errors import ApiError
-from ..models import TranscriberNode, User
+from ..models import InvitationRequest, TranscriberNode, User
 from .events import audit
+from .invitation_requests import cutoff as invitation_cutoff
 
 log = logging.getLogger(__name__)
 
 KINDS: dict[str, tuple[bool, str, str]] = {  # kind: (on by default, label in Settings, message)
     "restore_request": (True, "A learner asks for a restore", "New restore request. Open Settings › Server."),
+    "invitation_request": (
+        True,
+        "Someone requests a Cloud invitation",
+        "New Cloud invitation requests. Open Settings › Server › Invitation requests.",
+    ),
     "backup": (True, "A backup fails, or none was made for {backup_days} days", "{backup}"),
     "disk": (True, "Disk space is low (below {disk_gb} GB)", "Disk space is low: {free} free."),
     "offsite": (True, "The off-site copy fails, or its key ends soon", "{offsite}"),
@@ -257,6 +263,19 @@ def check_all() -> dict[str, bool]:
             if send("offsite", offsite=message):
                 offsite.mark_alerted(event)
             break  # one an hour at most; the next round sends the next
+    if s.deployment == "cloud" and cfg["on"]["invitation_request"]:
+        with new_session() as db:
+            waiting = list(db.scalars(
+                select(InvitationRequest.id).where(
+                    InvitationRequest.notified_at.is_(None), InvitationRequest.created_at > invitation_cutoff(now)
+                )
+            ))
+        if waiting:
+            sent["invitation_request"] = send("invitation_request")
+            if sent["invitation_request"]:
+                with new_session() as db:
+                    db.execute(update(InvitationRequest).where(InvitationRequest.id.in_(waiting)).values(notified_at=now))
+                    db.commit()
     if cfg["on"]["transcriber"]:
         with new_session() as db:
             nodes = db.scalar(

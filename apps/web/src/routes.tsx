@@ -17,7 +17,7 @@ import { ArchivedPage } from "./pages/Archived";
 import { ImportPage } from "./pages/Import";
 import { CourseLibraryPage, LibraryPage, SourcePage } from "./pages/Library";
 import { ConsentPage } from "./pages/Consent";
-import { JoinPage, SignInLinkPage } from "./pages/Join";
+import { JoinPage, RequestInvitationPage, SignInLinkPage } from "./pages/Join";
 import { LoginPage } from "./pages/Login";
 import { NotePage, NotesPage } from "./pages/Notes";
 import { CheatSheetPage } from "./pages/CheatSheet";
@@ -64,6 +64,7 @@ function NotFound() {
 export const router = createBrowserRouter([
   { path: "/login", element: <LoginPage /> },
   { path: "/join", element: <JoinPage /> }, // an invitation link (ADR-016)
+  { path: "/request-invitation", element: <RequestInvitationPage /> },
   { path: "/sign-in-link", element: <SignInLinkPage /> }, // the operator's one-time link for a new password
   { path: "/oauth/consent", element: <ConsentPage /> }, // an assistant signs in (OAuth, ADR-016 §9); asks for a session itself
   {

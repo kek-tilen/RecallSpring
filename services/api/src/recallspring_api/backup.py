@@ -438,6 +438,8 @@ def _free_name(started: datetime) -> str:
 
 
 def _run_locked(engine: Engine, reason: str, actor_id: uuid.UUID | None, request_id: str | None) -> dict[str, Any]:
+    from .services import removed as deletion_journal
+
     s = get_settings()
     root = backup_root()
     started = clock.now()
@@ -460,6 +462,7 @@ def _run_locked(engine: Engine, reason: str, actor_id: uuid.UUID | None, request
         if enc:
             work = Path(tempfile.mkdtemp(prefix="backup-", dir=_work_dir()))
         dump = (work or partial) / "db.dump"
+        deletion_journal.start_backup_coverage(started)
         manifest = _dump(engine, tools, url, dump)
         keys = manifest.pop("_keys")
         counts = manifest["counts"]
@@ -1240,17 +1243,20 @@ def restore(
     *,
     key_file: Path | None = None,
     root: Path | None = None,
+    removed_list: Path | None = None,
 ) -> dict[str, Any]:
     """Restore a snapshot into a NEW database (and optionally an empty storage folder). Never overwrites: refuses
     the database RecallSpring uses, any existing database and a non-empty folder. ``root`` reads backups from
     another folder (e.g. one used before the folder was changed); an encrypted backup needs ``key_file``."""
+    from .services import removed
+
     if not NAME_RE.match(database) or len(database) > 63:
         raise BackupError("invalid_name", "Use a new database name of lowercase letters, digits and underscores.")
     url = _db_url()
     if database in (url.database, "postgres", "template0", "template1") or database.endswith(CHECK_SUFFIX):
         raise BackupError("would_overwrite", f"{database} cannot be used; choose a new name.")
     if storage is not None:
-        if storage.resolve() == get_settings().storage_dir.resolve():
+        if storage.resolve().is_relative_to(get_settings().storage_dir.resolve()):
             raise BackupError("would_overwrite", "That is the storage folder RecallSpring uses now; choose a new one.")
         if storage.exists() and (not storage.is_dir() or any(storage.iterdir())):
             raise BackupError("would_overwrite", f"{storage} is not an empty folder; choose an empty or new one.")
@@ -1261,9 +1267,24 @@ def restore(
     folder = resolve(snapshot, root)
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     identity = _identity(key_file, manifest) if manifest.get("encrypted") else None
+    snapshot_at = _parse(manifest.get("created_at"))
+    if snapshot_at is None:
+        snapshot_at = datetime.strptime(folder.name, STAMP).replace(tzinfo=ZoneInfo("UTC"))
+    # Refusals must leave existing databases alone, even when the journal has not been supplied.
+    admin = _admin_engine(url)
+    try:
+        with admin.connect() as conn:
+            exists = conn.execute(text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": database}).first()
+    finally:
+        admin.dispose()
+    if exists:
+        raise BackupError("would_overwrite", f"{database} already exists; choose a new name.")
+    entries, digest = removed.for_recovery(snapshot_at, removed_list)
     work = Path(tempfile.mkdtemp(prefix="restore-", dir=_work_dir())) if identity else None
     try:
-        return _restore(folder, manifest, identity, work, root, url, tools, database, storage)
+        return _restore(
+            folder, manifest, identity, work, root, url, tools, database, storage, entries, snapshot_at, digest
+        )
     finally:
         if work is not None:
             shutil.rmtree(work, ignore_errors=True)
@@ -1279,7 +1300,12 @@ def _restore(
     tools: PgTools,
     database: str,
     storage: Path | None,
+    entries: dict[tuple[str, uuid.UUID], Any],
+    snapshot_at: datetime,
+    digest: str,
 ) -> dict[str, Any]:
+    from .services import recovery
+
     if identity is not None and work is not None:
         dump = work / "db.dump"
         try:
@@ -1294,45 +1320,68 @@ def _restore(
         counts = manifest["counts"]
         sources = [(root / "files" / key, key) for key in manifest["files"]["keys"]]
     admin = _admin_engine(url)
+    created = False
+    target = create_engine(url.set(database=database))
+    stage: Path | None = None
     try:
         with admin.connect() as conn:
             if conn.execute(text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": database}).first():
                 raise BackupError("would_overwrite", f"The database {database} already exists; choose a new name.")
             conn.execute(text(f'CREATE DATABASE "{database}"'))
-        try:
-            _run(
-                "pg_restore",
-                [*tools.pg_restore, *tools.args(url, database), "--no-owner", "--exit-on-error"],
-                env=tools.env(url),
-                stdin=dump,
-            )
-        except BackupError:
-            with admin.connect() as conn:  # created a moment ago by this call; nothing else uses it
-                conn.execute(text(f'DROP DATABASE IF EXISTS "{database}" WITH (FORCE)'))
-            raise
+            created = True
+            recovery.mark(conn, database, recovery.PENDING)
+        _run(
+            "pg_restore",
+            [*tools.pg_restore, *tools.args(url, database), "--no-owner", "--exit-on-error"],
+            env=tools.env(url),
+            stdin=dump,
+        )
+        restored = _restored_counts(url, database)
+        different = sorted(t for t, n in counts.items() if restored.get(t) != n)
+        if different:
+            raise BackupError("check_failed", f"Restored row counts differ: {', '.join(different[:5])}.")
+        keys, purged = recovery.prepare(target, entries)
+        rows = sum(_restored_counts(url, database).values())
+        files = 0
+        if storage is not None:
+            storage.parent.mkdir(parents=True, exist_ok=True)
+            stage = Path(tempfile.mkdtemp(prefix=".recallspring-restore-", dir=storage.parent))
+            for src, key in sources:
+                if key not in keys or not (KEY_RE.fullmatch(key) and src.is_file()):
+                    continue
+                if identity is None:
+                    _copy_verified(src, stage / key, key.rsplit("/", 1)[1])
+                else:
+                    _open_verified(src, stage / key, key.rsplit("/", 1)[1], identity)
+                files += 1
+            if files != len(keys):
+                raise BackupError("backup_files_missing", "One or more retained uploads are missing from the backup.")
+        with target.begin() as conn:
+            recovery.ready(conn, database, snapshot_at, digest)
+            if storage is not None and stage is not None:
+                if storage.exists():
+                    storage.rmdir()  # refuses a directory that became non-empty during recovery
+                stage.rename(storage)
+    except Exception:
+        target.dispose()
+        if created:
+            with admin.connect() as conn:
+                conn.execute(text(f'DROP DATABASE "{database}" WITH (FORCE)'))
+        raise
     finally:
+        target.dispose()
         admin.dispose()
-    restored = _restored_counts(url, database)
-    different = sorted(t for t, n in counts.items() if restored.get(t) != n)
-    files = 0
-    if storage is not None:
-        storage.mkdir(parents=True, exist_ok=True)
-        for src, key in sources:
-            if not (KEY_RE.match(key) and src.is_file()):
-                continue
-            if identity is None:
-                _copy_verified(src, storage / key, key.rsplit("/", 1)[1])
-            else:
-                _open_verified(src, storage / key, key.rsplit("/", 1)[1], identity)
-            files += 1
+        if stage is not None and stage.exists():
+            shutil.rmtree(stage)
     return {
         "snapshot": folder.name,
         "database": database,
         "database_url": url.set(database=database).render_as_string(hide_password=True),
-        "rows": sum(restored.values()),
-        "tables_differing": different,
+        "rows": rows,
+        "tables_differing": [],
         "files": files,
-        "files_expected": manifest["files"]["count"],
+        "files_expected": len(keys),
+        "purged_rows": purged,
         "encrypted": identity is not None,
         "storage": str(storage) if storage else None,
         "alembic_version": manifest.get("alembic_version"),

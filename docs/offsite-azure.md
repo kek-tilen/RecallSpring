@@ -115,14 +115,16 @@ azcopy copy "https://<account>.blob.core.windows.net/recallspring-offsite/weekly
 The folder `./offsite` is a backup folder of its own, with the one backup in it:
 
 ```sh
-# the whole server, into a new database (never overwrites)
-recallspring backup-restore --from ./offsite --key recovery-key.txt --database recallspring_restored --storage /data/storage-restored
+# the whole server, with the current deletion journal kept separately from these snapshots
+recallspring backup-restore --from ./offsite --key recovery-key.txt --removed-list ./removed-for-good.jsonl \
+  --database recallspring_restored --storage /data/storage-restored
 
 # or one learner's course or files (docs/restore-from-backup.md)
 recallspring restore-learner --request 7f3c2a91 --backups ./offsite --from 2026-12-06 --identity - < recovery-key.txt
 ```
 
-You need the **recovery key** for both: the copies are encrypted with it, like the backups.
+You need the **recovery key** for both: the copies are encrypted with it, like the backups. A whole-server restore
+also needs the [current deletion journal](restore-from-backup.md#restoring-the-whole-server) from the original instance.
 
 With the Docker install the commands run inside the container, which sees the install folder's `data` folder as
 `/data`: copy the downloaded folder to `<install folder>/data/offsite`, then for example
