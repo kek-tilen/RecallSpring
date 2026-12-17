@@ -213,9 +213,50 @@ def status_view() -> dict[str, Any]:
         if enc
         else {"on": False, "key_id": None, "key_created_at": None},
         "unencrypted_snapshots": plain,
+        "folder_missing": folder_missing(),
         "remove_unencrypted_pending": bool(enc and read_config().get("remove_unencrypted")),
         "tools": tools_label(),
     }
+
+
+# ---------------------------------------------------------------- is the backup disk there? (2026-12-17)
+# A backup disk that is not mounted leaves an empty folder in its place. Each good backup leaves a marker in the
+# backup folder and remembers it on the server (run_dir); when the folder is the same but the marker is gone,
+# the disk is missing: no backup is written into the empty folder, Today and the phone alert say so at once.
+FOLDER_MARKER = ".recallspring-backup-folder"
+FOLDER_MISSING = (
+    "The backup folder is empty or not the one RecallSpring used before: is the backup disk connected and "
+    "mounted? No backup is made until it is back."
+)
+
+
+def _folder_memory() -> Path:
+    return get_settings().run_dir / "backup-folder.json"
+
+
+def _remember_folder(root: Path) -> None:
+    marker = root / FOLDER_MARKER
+    try:
+        folder_id = json.loads(marker.read_text(encoding="utf-8"))["id"]
+    except (OSError, ValueError, KeyError, TypeError):
+        folder_id = str(uuid.uuid4())
+        _write_json(marker, {"id": folder_id})
+    _write_json(_folder_memory(), {"id": folder_id, "location": str(root)})
+
+
+def folder_missing() -> bool:
+    """True when the backup folder that held RecallSpring's backups no longer shows its marker."""
+    try:
+        memory = json.loads(_folder_memory().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False  # no good backup remembered yet
+    root = backup_root()
+    if not isinstance(memory, dict) or memory.get("location") != str(root):
+        return False  # another folder was chosen on purpose; it is remembered after its first backup
+    try:
+        return json.loads((root / FOLDER_MARKER).read_text(encoding="utf-8")).get("id") != memory.get("id")
+    except (OSError, ValueError, AttributeError):
+        return True
 
 
 def _failed_last(st: dict[str, Any]) -> bool:
@@ -233,6 +274,8 @@ def attention_item() -> dict[str, Any] | None:
         return None
     st = read_status()
     item: dict[str, Any] = {"kind": "backup", "id": None, "course_id": None}
+    if folder_missing():
+        return item | {"title": "The backup disk is not connected", "text": f"{FOLDER_MISSING} Settings → Backups."}
     if _failed_last(st):
         message = str(st["last_error"].get("message", "")).strip()
         return item | {
@@ -422,7 +465,8 @@ def _record_failure(
     status["last_attempt_at"] = started.isoformat()
     status["last_error"] = {"code": error.code, "message": error.message, "at": started.isoformat(), "reason": reason}
     try:
-        _write_json(_status_path(), status)
+        if error.code != "backup_folder_missing":  # nothing is written into the empty folder of a missing disk
+            _write_json(_status_path(), status)
     except OSError:
         log.warning("could not write the backup status", exc_info=True)
     _audit(actor_id, "backup.failed", {"code": error.code, "message": error.message, "reason": reason}, request_id)
@@ -447,6 +491,8 @@ def _run_locked(engine: Engine, reason: str, actor_id: uuid.UUID | None, request
     partial: Path | None = None
     work: Path | None = None
     try:
+        if folder_missing():
+            raise BackupError("backup_folder_missing", FOLDER_MISSING)
         tools = find_tools()
         if tools is None:
             raise BackupError(
@@ -507,6 +553,10 @@ def _run_locked(engine: Engine, reason: str, actor_id: uuid.UUID | None, request
         status = read_status()
         status.update(last_attempt_at=started.isoformat(), last_success_at=started.isoformat(), last=last)
         _write_json(_status_path(), status)
+        try:
+            _remember_folder(root)
+        except OSError:
+            log.warning("backup: could not remember the backup folder")
         _audit(actor_id, "backup.created", last, request_id)
         log.info("backup %s done: %s rows, %s files, check %s", name, last["rows"], last["files"], last["check"])
         return status_view()

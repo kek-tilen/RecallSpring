@@ -248,3 +248,34 @@ def test_restore_creates_a_new_database_and_never_overwrites(
         assert "other_restore" not in _databases()
     finally:
         _drop(RESTORED_DB)
+
+
+@needs_pg_dump
+def test_a_missing_backup_disk_is_noticed_and_nothing_is_written_in_its_place(
+    owner_api: Api, backups: Path, frozen: Any
+) -> None:
+    """2026-12-17: a backup disk that is not mounted leaves an empty folder; RecallSpring says so at once."""
+    assert backup.folder_missing() is False  # nothing remembered yet
+    backup.run("cli")
+    assert (backups / backup.FOLDER_MARKER).is_file()
+    assert backup.folder_missing() is False
+
+    disk = backups.with_name("disk-elsewhere")
+    backups.rename(disk)  # the disk is gone ...
+    backups.mkdir()  # ... and an empty folder is left where it was mounted
+    assert backup.folder_missing() is True
+    assert backup.status_view()["folder_missing"] is True
+    item = backup.attention_item()
+    assert item is not None and item["title"] == "The backup disk is not connected"
+    with pytest.raises(backup.BackupError) as exc:
+        backup.run("scheduled")
+    assert exc.value.code == "backup_folder_missing"
+    assert list(backups.iterdir()) == []  # nothing written into the empty folder
+    assert "backup.failed" in _actions()
+
+    backups.rmdir()
+    disk.rename(backups)  # mounted again
+    assert backup.folder_missing() is False
+    frozen.advance(minutes=1)
+    backup.run("cli")
+    assert backup.status_view()["folder_missing"] is False

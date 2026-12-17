@@ -139,6 +139,37 @@ describe("Settings", () => {
     expect(screen.getByText(/in your Dropbox folder/)).toBeTruthy();
   });
 
+  it("says plainly when the backup disk is not connected (2026-12-17)", async () => {
+    const status = {
+      enabled: true, location: "/backups", location_source: "server", server_location: "/backups",
+      folder_from_web: false, sync: null, can_change: false, same_disk_as_storage: false,
+      schedule: { every: "days", days: 1, day_of_month: null, at: "03:00", source: "server" },
+      schedule_label: "Daily at 03:00", timezone: "Europe/Ljubljana", keep_last: 7, keeps: "daily_weekly",
+      keep_daily: 7, keep_weekly: 4, last_attempt_at: null, last_success_at: null,
+      last_error: { code: "backup_folder_missing", message: "is the backup disk connected?", at: "2026-12-17T08:00:00+00:00" },
+      last: null, next_due: "now", snapshots: [], disk_bytes: 0, tools: "pg_dump",
+      encryption: { on: true, key_id: "6954F17A", key_created_at: "2026-11-27T09:00:00+00:00" },
+      unencrypted_snapshots: 0, folder_missing: true, remove_unencrypted_pending: false,
+    };
+    const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("/auth/session")) return json({ user: { id: "u1", username: "owner", timezone: "Europe/Ljubljana", assistant: null, operator: true }, expires_at: "2027-01-01T00:00:00Z" });
+      if (url.includes("/settings/backup")) return json(status);
+      return new Response(JSON.stringify({ code: "not_found", message: "Not found." }), { status: 404, headers: { "Content-Type": "application/json" } });
+    });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={["/settings#data"]}>
+          <SettingsPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("The backup disk is not connected.")).toBeTruthy();
+    expect(screen.queryByText(/The last backup failed/)).toBeNull(); // one clear message, not two
+  });
+
   it("chooses how often backups run, with a custom number of days", async () => {
     const status = {
       enabled: true,

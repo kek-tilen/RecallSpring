@@ -1032,6 +1032,7 @@ export interface BackupStatus {
   encryption: { on: boolean; key_id: string | null; key_created_at: string | null };
   /** Kept backups made before encryption was turned on. */
   unencrypted_snapshots: number;
+  folder_missing?: boolean; // the backup disk is not connected (2026-12-17)
   remove_unencrypted_pending: boolean;
   /** Cloud copy of the encrypted backups (2026-11-27). */
   cloud?: CloudView;

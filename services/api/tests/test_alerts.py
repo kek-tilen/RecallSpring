@@ -201,6 +201,12 @@ def test_the_worker_checks_backups_disk_and_the_transcriber(
     assert alerts.check_all() == {"backup": True}
     assert phone[-1]["body"].startswith("No backup was made for 2 days")
 
+    monkeypatch.setattr(backup, "folder_missing", lambda: True)  # the backup disk is not mounted (2026-12-17)
+    frozen.advance(hours=2)
+    assert alerts.check_all() == {"backup": True}
+    assert phone[-1]["body"].startswith("The backup disk is not connected")
+    monkeypatch.setattr(backup, "folder_missing", lambda: False)
+
     monkeypatch.setattr(settings, "alert_disk_gb", 10.0**9)  # more than any disk
     frozen.advance(hours=2)
     sent = alerts.check_all()

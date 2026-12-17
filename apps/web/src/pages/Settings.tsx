@@ -176,7 +176,13 @@ function BackupPanel({ b }: { b: BackupStatus }) {
           {run.isPending ? "Backing up…" : "Back up now"}
         </button>
       </div>
-      {b.last_error && (
+      {b.folder_missing && (
+        <div className="notice bad" role="alert">
+          <strong>The backup disk is not connected.</strong> The backup folder is empty or not the one RecallSpring used
+          before, so no backup is made until it is back. Connect or unlock the disk and mount it, then press Back up now.
+        </div>
+      )}
+      {b.last_error && !b.folder_missing && (
         <div className="notice bad" role="alert">
           <strong>The last backup failed{b.last_error.at ? ` (${dateTime(b.last_error.at)})` : ""}.</strong> {b.last_error.message}
         </div>

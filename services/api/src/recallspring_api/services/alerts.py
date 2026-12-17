@@ -230,6 +230,8 @@ def send_test() -> bool:
 def _backup_problem(now: datetime) -> str | None:
     if not get_settings().backup_enabled:
         return None
+    if backup.folder_missing():
+        return "The backup disk is not connected (the backup folder is empty). Open Settings › Data & backups."
     st = backup.read_status()
     last_ok = backup._parse(st.get("last_success_at"))  # noqa: SLF001 - same package
     if backup._failed_last(st):  # noqa: SLF001
