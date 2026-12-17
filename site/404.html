@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page not found · RecallSpring</title>
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="light dark">
+<!-- GitHub Pages serves this at any missing address, so every link is absolute. -->
+<link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/brand/favicon-32x32.png" sizes="32x32" type="image/png">
+<link rel="stylesheet" href="/page.css">
+<style>
+main.lost { display: grid; place-items: center; min-height: 62vh; text-align: center; }
+.lost-mark { display: inline-grid; place-items: center; width: 112px; height: 112px; border-radius: 50%; background: var(--surface); }
+.lost-mark img { width: 64px; height: 64px; }
+.lost-code { margin: 20px 0 0; font: 600 13px/1 var(--font); letter-spacing: 0.18em; color: var(--primary); }
+main.lost h1 { margin: 10px 0 10px; }
+main.lost p { color: var(--muted); max-width: 30em; margin: 0 auto; }
+.lost-actions { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin: 26px 0 0; }
+.lost-actions a { display: inline-block; padding: 10px 18px; border-radius: 10px; border: 1px solid var(--border); color: var(--ink); text-decoration: none; font-size: 16px; }
+.lost-actions a:hover { border-color: var(--primary); color: var(--primary); }
+.lost-actions a.primary { background: var(--primary); border-color: var(--primary); color: var(--bg); }
+.lost-actions a.primary:hover { background: var(--primary-hover); color: var(--bg); }
+.lost-actions a:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/"><img src="/assets/brand/favicon.svg" alt="" width="32" height="32">RecallSpring</a>
+    <nav class="links" aria-label="Main">
+      <a class="hide-sm" href="/#how">How it works</a>
+      <a href="/#install">Install</a>
+      <a href="/privacy/">Privacy</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main" class="lost">
+  <div>
+    <span class="lost-mark"><img src="/assets/brand/favicon.svg" alt="" width="64" height="64"></span>
+    <p class="lost-code">404</p>
+    <h1>This page is not here</h1>
+    <p>The link may be old, or the address has a typo. Everything about RecallSpring starts on the home page.</p>
+    <div class="lost-actions">
+      <a class="primary" href="/">Home page</a>
+      <a href="/#install">Install RecallSpring</a>
+      <a href="https://github.com/kek-tilen/RecallSpring">Source on GitHub</a>
+    </div>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>RecallSpring is free software under the <a href="https://github.com/kek-tilen/RecallSpring/blob/main/LICENSE">AGPL-3.0</a>.</span>
+    <span><a href="/privacy/">Privacy</a> · <a href="/retention/">Data retention</a> · This site uses no cookies and no trackers.</span>
+  </div>
+</footer>
+</body>
+</html>

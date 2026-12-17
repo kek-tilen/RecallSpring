@@ -1352,6 +1352,36 @@ tbody tr:hover td {
 
 /* ------------------------------------------------------------------ states */
 
+/* An unknown address (2026-12-17) */
+.not-found { display: grid; place-items: center; min-height: 60vh; }
+.not-found-card {
+  max-width: 34rem;
+  text-align: center;
+  padding: 40px 28px 32px;
+  border-radius: var(--radius-card);
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+}
+.not-found-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--brand-mark, var(--primary));
+}
+.not-found-code {
+  margin: 18px 0 0;
+  font: 600 0.8rem/1 var(--font);
+  letter-spacing: 0.18em;
+  color: var(--primary);
+}
+.not-found-card h1 { font-family: var(--serif); margin: 8px 0 10px; }
+.not-found-path { overflow-wrap: anywhere; font-family: var(--mono); font-size: 0.9em; }
+.not-found-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin: 22px 0 18px; }
+.not-found-card .small { font-size: 0.875rem; margin: 0; }
+
 .empty {
   padding: 28px 20px;
   text-align: center;

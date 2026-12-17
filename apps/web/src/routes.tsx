@@ -31,6 +31,7 @@ import { ResultsPage } from "./pages/Results";
 import { SimulationPage } from "./pages/Simulations";
 import { WeekPage } from "./pages/Week";
 import { WelcomePage } from "./pages/Welcome";
+import { NotFoundPage } from "./pages/NotFound";
 import { useSession } from "./queries";
 
 function RequireSession() {
@@ -50,15 +51,6 @@ function RequireSession() {
   // A new account starts with the first steps (2026-12-10); links to any other page still open it.
   if (session.data.user.onboarded_at === null && location.pathname === "/") return <Navigate to="/welcome" replace />;
   return <Outlet />;
-}
-
-function NotFound() {
-  return (
-    <div className="page">
-      <h1>Page not found</h1>
-      <p className="muted">This page does not exist. Use the menu to continue.</p>
-    </div>
-  );
 }
 
 export const router = createBrowserRouter([
@@ -104,7 +96,7 @@ export const router = createBrowserRouter([
           { path: "history", element: <HistoryPage /> },
           { path: "guide", element: <GuidePage /> },
           { path: "settings", element: <SettingsPage /> },
-          { path: "*", element: <NotFound /> },
+          { path: "*", element: <NotFoundPage /> },
         ],
       },
     ],
