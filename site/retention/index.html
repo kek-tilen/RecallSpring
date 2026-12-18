@@ -27,7 +27,7 @@
 
 <main id="main">
   <h1>Data Retention &amp; Deletion Policy</h1>
-  <p class="meta">Version 3 · 17 December 2026 · defaults of RecallSpring 1.x</p>
+  <p class="meta">Version 4 · 18 December 2026 · defaults of RecallSpring 1.x</p>
 
   <p>How long a RecallSpring server keeps each kind of data, and what deleting does. These are the
     <strong>defaults</strong>. An operator can change the backup schedule; your server shows its own in
@@ -65,6 +65,11 @@
       <tr><td>History of a removed account, and the server's own records</td><td>12 months, kind and time only (not which account)</td><td>Deleted</td></tr>
       <tr><td>IP addresses in server logs</td><td>Until the log rotates (usually a few days)</td><td>Overwritten</td></tr>
       <tr><td>A request to restore from a backup</td><td>30 days after it was closed</td><td>Deleted</td></tr>
+      <tr><td>Your email address, if your account has one</td><td>Until you change it or delete your account</td><td>Leaves backups as they expire</td></tr>
+      <tr><td>An email address you replaced</td><td>7 days, so that you can undo the change, then up to a day</td><td>Deleted; leaves backups as they expire</td></tr>
+      <tr><td>The address an invitation was sent to</td><td>Until the invitation is used, withdrawn or expires (7 days)</td><td>Deleted; leaves backups as they expire</td></tr>
+      <tr><td>A message RecallSpring sent you</td><td>Its text and address until it was sent or given up (a few hours at most); its kind and time 7 days</td><td>Deleted; leaves backups as they expire</td></tr>
+      <tr><td>The mail service's delivery record (address, subject, time)</td><td>On RecallSpring Cloud while it uses that service (Scaleway)</td><td>Deleted there when you ask the operator</td></tr>
       <tr><td>An email address for a Cloud invitation request</td><td>Until the operator removes the request, or 60 days</td><td>Leaves backups as they expire</td></tr>
     </tbody>
   </table>
@@ -83,6 +88,7 @@
     After recovery, you sign in again and reconnect your assistants.</p>
 
   <h2>Changes</h2>
+  <p>Version 4, 18 December 2026: email addresses and messages.</p>
   <p>Version 3, 17 December 2026: exact backup deadlines (including the storage service's daily clean-up), the last
     good backup, copies you keep yourself, and the deletion journal's copy.</p>
   <p>Version 2, 16 December 2026: added Cloud invitation requests.</p>

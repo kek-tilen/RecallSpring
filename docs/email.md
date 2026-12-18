@@ -56,8 +56,8 @@ nothing is sent.
 Changing an address needs the password or a passkey again and the code from the new address. The old address is told and
 can undo the change for 7 days.
 
-The [Privacy Notice](https://recallspring.org/privacy/) describes a server without email for now. If you turn email on,
-tell your learners yourself what is sent and through which service.
+The [Privacy Notice](https://recallspring.org/privacy/) says what is sent and names the mail service of RecallSpring
+Cloud. If you use another one, tell your learners which.
 
 ## When messages do not go out
 

@@ -27,7 +27,7 @@
 
 <main id="main">
   <h1>Privacy Notice</h1>
-  <p class="meta">Version 5 · 18 December 2026 · RecallSpring 1.x</p>
+  <p class="meta">Version 6 · 18 December 2026 · RecallSpring 1.x</p>
 
   <p>RecallSpring is open-source study software, and anyone can run it on their own server. This notice says what
     RecallSpring does with your data on <strong>any</strong> server that runs it unchanged. Where a choice is the
@@ -43,7 +43,15 @@
   <h2>What your server keeps</h2>
   <ul>
     <li><strong>Your account:</strong> your sign-in name, a hash of your password or your passkey's public key, your
-      time zone and settings. No e-mail address is needed.</li>
+      time zone and settings. On RecallSpring Cloud also your email address, which you confirm when you join (an
+      account made earlier is asked for one). On any other server an address is optional, and RecallSpring sends email
+      only if the operator set up a mail server.</li>
+    <li><strong>Messages to you:</strong> RecallSpring writes to your address only about your account: a code to
+      confirm it, your invitation, and a notice when your password, a passkey or the address itself changes, when the
+      operator makes a sign-in link for you, or suspends, resumes or deletes your account. No news, and nothing about
+      your studies. A message may name your account, never your courses or anything you wrote, and it has no tracking.
+      Its text and address are deleted from RecallSpring once it was sent or given up, the rest of its record after 7
+      days. When your address changes, the old one is told and can undo that for 7 days.</li>
     <li><strong>Invitation requests:</strong> if you ask for a Cloud invitation, the operator uses the email address you
       provide to reply about a place in the beta. The phone alert contains no email address. See the
       <a href="../retention/">retention policy</a> for when the request is removed.</li>
@@ -62,13 +70,14 @@
     <li><strong>Who can see your material:</strong> your courses, files and answers are visible only to you in
       RecallSpring. The operator, like anyone who runs a server, has technical access to its storage, and uses it only
       to keep the service running: restoring a backup you ask for, or fixing a fault. In the app the operator sees
-      accounts (sign-in name, when last active, space used), not their content; they can suspend or delete an
-      account.</li>
+      accounts (sign-in name, when last active, space used), not their content, and the address an invitation was
+      sent to until it is used; they can suspend or delete an account.</li>
     <li><strong>If you forget your password</strong> and have no passkey, only the operator can help: after checking that
       the request comes from you, they make a link that works once, within 24 hours, and lets its holder set a new
       password. RecallSpring tells you on Today and in Settings › Sign-in, with the time and how they say they checked,
       and you can cancel a link you did not ask for. If your password was set that way and it was not you, change it and
-      write to the operator. RecallSpring sends no email, so you see this the next time you open it.</li>
+      write to the operator. If your account has a confirmed email address, you are also told there and can cancel the
+      link from the message.</li>
   </ul>
 
   <h2>What it does not do</h2>
@@ -97,12 +106,18 @@
     <li><strong>Operator alerts:</strong> if the operator turns on phone alerts, short notices go through the alert
       service they chose: that someone asked for an invitation or for a restore, that backups failed, that a
       sign-in link was made or cancelled, or that an unfamiliar app signed in (with the app's name and address). They never contain your material, name or email.</li>
+    <li><strong>Email delivery:</strong> messages go through the mail service the operator chose. For RecallSpring
+      Cloud that is Scaleway Transactional Email (Scaleway SAS, France), which processes your address and the message
+      in France to deliver it. Scaleway deletes the text once the message was delivered or given up (from its own
+      backups within 7 days) and keeps the delivery record (your address, the subject and the time) while RecallSpring
+      uses the service. It does not track you.</li>
     <li><strong>Audio transcription</strong> runs on a computer of the operator's, not with a third party.</li>
   </ul>
 
   <h2>Why (legal basis)</h2>
-  <p>To give you the study service you joined for (contract, Art. 6(1)(b) GDPR). Security logs, History and backups
-    keep it safe and recoverable (legitimate interest, Art. 6(1)(f)). AI features are used only when you ask for them,
+  <p>To give you the study service you joined for, including messages about your account (contract, Art. 6(1)(b) GDPR).
+    Security logs, security notices, History and backups keep it safe and recoverable (legitimate interest,
+    Art. 6(1)(f)). AI features are used only when you ask for them,
     with your own account or key.</p>
 
   <h2>Your rights</h2>
@@ -128,6 +143,7 @@
     it serves a page, under GitHub's own privacy statement.</p>
 
   <h2>Changes</h2>
+  <p>Version 6, 18 December 2026: email addresses, the messages RecallSpring sends and who delivers them.</p>
   <p>Version 5, 18 December 2026: who can give you back access to your account, how you are told and how you stop it.</p>
   <p>Version 4, 17 December 2026: what the operator sees and can do, operator alerts, estimated AI costs, copies in
     your own cloud folder, what can be deleted one by one, and which choices are the operator's.</p>
