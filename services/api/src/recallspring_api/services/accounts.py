@@ -41,9 +41,18 @@ from .. import clock, proxy_check
 from ..config import get_settings
 from ..db import new_session
 from ..errors import ApiError
-from ..models import AuthSession, ConnectorToken, Invitation, MailMessage, SignInLink, User
+from ..models import (
+    AuthSession,
+    ConnectorToken,
+    Invitation,
+    MailMessage,
+    SecondStep,
+    SecondStepRemoval,
+    SignInLink,
+    User,
+)
 from ..security import fold_username, hash_password
-from . import account_notices, addresses, mail, oauth, removed, space, timezones
+from . import account_notices, addresses, mail, oauth, removed, second_step, space, timezones
 from .events import audit
 from .operators import is_operator
 
@@ -401,6 +410,8 @@ def list_accounts(db: Session) -> list[dict[str, Any]]:
     invited = dict(db.execute(select(Invitation.used_by, Invitation.note).where(Invitation.used_by.isnot(None))).all())
     users = db.scalars(select(User).where(User.deleted_at.is_(None)).order_by(User.created_at, User.id)).all()
     used = {u.id: space.usage(db, u)["used_bytes"] for u in users}
+    second = set(db.scalars(select(SecondStep.user_id)))
+    removals = {r.user_id: r for r in db.scalars(select(SecondStepRemoval).where(second_step.REMOVAL_WAITS))}
     return [
         {
             "id": str(u.id),
@@ -413,12 +424,15 @@ def list_accounts(db: Session) -> list[dict[str, Any]]:
             "suspended_at": u.suspended_at.isoformat() if u.suspended_at else None,
             "invited": u.id in invited,
             "invitation_note": invited.get(u.id),
+            "second_step": u.id in second,
+            "second_step_removal_at": removals[u.id].due_at.isoformat() if u.id in removals else None,
         }
         for u in users
     ]
 
 
-def _learner(db: Session, operator: User, user_id: uuid.UUID, doing: str) -> User:
+def learner(db: Session, operator: User, user_id: uuid.UUID, doing: str) -> User:
+    """A learner's account, locked, for something the operator does to it; never the operator's own."""
     user = db.get(User, user_id, with_for_update=True)
     if user is None:
         raise ApiError(404, "not_found", "Account not found.")
@@ -426,7 +440,8 @@ def _learner(db: Session, operator: User, user_id: uuid.UUID, doing: str) -> Use
         raise ApiError(
             409,
             "operator_account",
-            f"The operator's own account cannot be {doing} here. On the server, use recallspring reset-password.",
+            f"The operator's own account cannot be {doing} here. On the server, use recallspring reset-password "
+            "or remove-second-step.",
         )
     return user
 
@@ -456,12 +471,13 @@ def _shut_out(db: Session, user_id: uuid.UUID, now: datetime) -> tuple[int, int]
         or 0
     )
     withdraw_sign_in_links(db, user_id, now)
+    second_step.stop_removal(db, user_id, now)  # a learner who is shut out could not stop it from inside
     oauth.end_grants(db, user_id, "account_closed")
     return sessions, tokens
 
 
 def suspend(db: Session, operator: User, user_id: uuid.UUID, request_id: str | None) -> User:
-    user = _learner(db, operator, user_id, "suspended")
+    user = learner(db, operator, user_id, "suspended")
     if user.suspended_at is not None:
         return user
     now = clock.now()
@@ -481,7 +497,7 @@ def suspend(db: Session, operator: User, user_id: uuid.UUID, request_id: str | N
 
 
 def resume(db: Session, operator: User, user_id: uuid.UUID, request_id: str | None) -> User:
-    user = _learner(db, operator, user_id, "resumed")
+    user = learner(db, operator, user_id, "resumed")
     if user.suspended_at is None:
         return user
     user.suspended_at = None
@@ -538,7 +554,7 @@ def delete_own_account(db: Session, user: User, typed: str, request_id: str | No
 
 def delete_account(db: Session, operator: User, user_id: uuid.UUID, typed: str, request_id: str | None) -> None:
     """The operator deletes a learner's account (typed sign-in name, the operator confirmed it is them)."""
-    user = _learner(db, operator, user_id, "deleted")
+    user = learner(db, operator, user_id, "deleted")
     if user.deleted_at is not None:
         raise ApiError(404, "not_found", "Account not found.")
     _typed_name_matches(user, typed)
@@ -553,7 +569,7 @@ def create_sign_in_link(
 ) -> tuple[SignInLink, str]:
     """A link that lets its holder choose the account's password. The learner is told (account_notices.py) and can
     cancel it; ``checked`` is how the operator says they know the request came from the learner."""
-    user = _learner(db, operator, user_id, "given a sign-in link")
+    user = learner(db, operator, user_id, "given a sign-in link")
     if user.suspended_at is not None:
         raise ApiError(409, "account_suspended", "Resume this account before you make a sign-in link for it.")
     now = clock.now()

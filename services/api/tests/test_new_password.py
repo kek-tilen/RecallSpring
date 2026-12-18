@@ -77,7 +77,11 @@ def test_a_forgotten_password_is_replaced_once(box: Box) -> None:  # noqa: F811
     assert "account" in [i["kind"] for i in api.get("/dashboard").json()["attention"]]
     again = _use(code, OTHER)
     assert again.status_code == 403 and again.json()["code"] == "password_link_invalid"
-    assert _post(_visitor(), "/auth/new-password", code=code).json() == {"valid": False, "username": None}
+    assert _post(_visitor(), "/auth/new-password", code=code).json() == {
+        "valid": False,
+        "username": None,
+        "second_step": None,
+    }
     with new_session() as db:
         event = db.scalar(select(AuditEvent).where(AuditEvent.action == "auth.password_reset_by_email"))
         assert event is not None and event.target_id == user.id and event.details["signed_out"] >= 1

@@ -23,7 +23,7 @@ from ..deps import Ctx, WriteCtx, commit_with_response, csrf_ctx, current_ctx, r
 from ..errors import ApiError
 from ..models import InvitationRequest, OAuthClient, User
 from ..schemas import AccountDeleteIn
-from ..services import accounts, alerts, invitation_requests, mail, oauth, passkeys
+from ..services import accounts, alerts, invitation_requests, mail, oauth, passkeys, second_step_removal
 from ..services import oauth_apps as oauth_apps_service
 from ..services.events import audit
 from ..services.operators import require_operator
@@ -199,6 +199,34 @@ def sign_in_link(
     background.add_task(alerts.send, "sign_in_link")  # after the answer: never names the learner
     background.add_task(mail.deliver)
     return commit_with_response(db, ctx, payload, 201, {**view, "code": code}, stored_body={**view, "code": None})
+
+
+@router.post("/accounts/{user_id}/second-step-removal", status_code=201)
+def start_second_step_removal(
+    user_id: uuid.UUID,
+    payload: SignInLinkIn,
+    background: BackgroundTasks,
+    ctx: Ctx = Depends(csrf_ctx),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Take the second step off the account of a learner who lost their app, passkeys and recovery codes. It happens
+    after 72 hours; until then the learner can stop it (services/second_step_removal.py)."""
+    _operator(ctx)
+    passkeys.require_confirmed(ctx.session)
+    row = second_step_removal.start(db, ctx.user, user_id, payload.checked, ctx.request_id)
+    db.commit()
+    background.add_task(alerts.send, "second_step_removal")  # never names the learner
+    background.add_task(mail.deliver)
+    return {"user_id": str(row.user_id), "due_at": row.due_at.isoformat()}
+
+
+@router.post("/accounts/{user_id}/second-step-removal/withdraw", status_code=204)
+def withdraw_second_step_removal(
+    user_id: uuid.UUID, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)
+) -> None:
+    _operator(ctx)
+    second_step_removal.withdraw(db, ctx.user, user_id, ctx.request_id)
+    db.commit()
 
 
 # ---------------------------------------------------------------- apps that sign in (OG6, 2026-12-10)

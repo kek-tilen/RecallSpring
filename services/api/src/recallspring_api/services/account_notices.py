@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from .. import clock
 from ..errors import ApiError
-from ..models import AccountNotice, SignInLink, User
+from ..models import AccountNotice, SecondStepRemoval, SignInLink, User
 from .events import audit
 
 LINK = "sign_in_link"
@@ -32,6 +32,7 @@ STEP_APP = "second_step_app"
 STEP_CODES = "second_step_codes"
 STEP_USED = "second_step_used"
 STEP_GUESS = "second_step_guess"
+REMOVAL = "second_step_removal"  # the operator takes the second step off (second_step_removal.py)
 STEPS = (STEP_ON, STEP_OFF, STEP_APP, STEP_CODES, STEP_USED, STEP_GUESS)
 STATES = {  # without a link of their own
     COMMAND: "reset",
@@ -49,9 +50,23 @@ CHECKED = {
 
 
 def add(
-    db: Session, user_id: uuid.UUID, kind: str, link_id: uuid.UUID | None = None, checked: str | None = None
+    db: Session,
+    user_id: uuid.UUID,
+    kind: str,
+    link_id: uuid.UUID | None = None,
+    checked: str | None = None,
+    removal_id: uuid.UUID | None = None,
 ) -> None:
-    db.add(AccountNotice(user_id=user_id, kind=kind, link_id=link_id, checked=checked, created_at=clock.now()))
+    db.add(
+        AccountNotice(
+            user_id=user_id,
+            kind=kind,
+            link_id=link_id,
+            removal_id=removal_id,
+            checked=checked,
+            created_at=clock.now(),
+        )
+    )
 
 
 def replace(db: Session, user_id: uuid.UUID, kind: str) -> None:
@@ -76,6 +91,11 @@ def link_used(db: Session, link_id: uuid.UUID) -> None:
     db.execute(update(AccountNotice).where(AccountNotice.link_id == link_id).values(closed_at=None))
 
 
+def removal_done(db: Session, removal_id: uuid.UUID) -> None:
+    """The second step is gone: show the notice (again), as with a used link."""
+    db.execute(update(AccountNotice).where(AccountNotice.removal_id == removal_id).values(closed_at=None))
+
+
 def address_settled(db: Session, user_id: uuid.UUID) -> None:
     """The address was confirmed or changed from inside the account: nothing left to decide about it."""
     db.execute(
@@ -88,21 +108,30 @@ def address_settled(db: Session, user_id: uuid.UUID) -> None:
 def open_notices(db: Session, user: User) -> list[dict[str, Any]]:
     """What the learner still has to see, newest first. A link that ended unused needs nothing from them."""
     rows = db.execute(
-        select(AccountNotice, SignInLink)
+        select(AccountNotice, SignInLink, SecondStepRemoval)
         .outerjoin(SignInLink, SignInLink.id == AccountNotice.link_id)
+        .outerjoin(SecondStepRemoval, SecondStepRemoval.id == AccountNotice.removal_id)
         .where(AccountNotice.user_id == user.id, AccountNotice.closed_at.is_(None))
         .order_by(AccountNotice.created_at.desc(), AccountNotice.id)
     ).all()
     now = clock.now()
     items = []
-    for notice, link in rows:
-        if notice.kind == LINK:
+    for notice, link, removal in rows:
+        ends = None
+        if notice.kind == REMOVAL:
+            if removal is None or removal.cancelled_at is not None:
+                continue
+            if removal.done_at is not None:
+                state, at = "removal_done", removal.done_at
+            else:
+                state, at, ends = "removal_waiting", notice.created_at, removal.due_at
+        elif notice.kind == LINK:
             if link is None:
                 continue
             if link.used_at is not None:
                 state, at = "used", link.used_at
             elif link.withdrawn_at is None and link.expires_at > now:
-                state, at = "waiting", notice.created_at
+                state, at, ends = "waiting", notice.created_at, link.expires_at
             else:
                 continue
         else:
@@ -112,7 +141,7 @@ def open_notices(db: Session, user: User) -> list[dict[str, Any]]:
                 "id": str(notice.id),
                 "state": state,
                 "at": at.isoformat(),
-                "expires_at": link.expires_at.isoformat() if link and state == "waiting" else None,
+                "expires_at": ends.isoformat() if ends else None,  # for a removal: when it happens
                 "checked": CHECKED.get(notice.checked or ""),
             }
         )
@@ -129,6 +158,14 @@ TODAY = {
     STEP_GUESS: (
         "Someone with your password typed wrong sign-in codes",
         "If that was not you, change your password in Settings › Account & system › Sign-in.",
+    ),
+    "removal_waiting": (
+        "The operator is turning off two-step sign-in for your account",
+        "If you did not ask for it, stop it in Settings › Account & system › Sign-in.",
+    ),
+    "removal_done": (
+        "Two-step sign-in was turned off by the operator",
+        "See what still opens your account in Settings › Account & system › Sign-in, then turn it on again.",
     ),
     "waiting": (
         "The operator made a link that can set a new password for your account",
@@ -205,3 +242,39 @@ def cancel_link(db: Session, user: User, notice_id: uuid.UUID, request_id: str |
         request_id=request_id,
     )
     return True
+
+
+def stop_removal(db: Session, user: User, removal_id: uuid.UUID | None, via: str, request_id: str | None) -> str:
+    """The learner keeps their second step: ``stopped``, ``ended`` when nothing waited any more, or ``done`` when it
+    was too late. The account is locked first, as the worker does, so only one of the two happens."""
+    db.scalar(select(User.id).where(User.id == user.id).with_for_update())
+    row = db.get(SecondStepRemoval, removal_id, with_for_update=True, populate_existing=True) if removal_id else None
+    if row is None or row.user_id != user.id or row.cancelled_at is not None:
+        return "ended"
+    if row.done_at is not None:
+        return "done"
+    row.cancelled_at = clock.now()
+    audit(
+        db,
+        actor_id=user.id,
+        action="auth.second_step_removal_stopped",
+        target_type="user",
+        target_id=user.id,
+        details={"via": via},
+        request_id=request_id,
+    )
+    return "stopped"
+
+
+def stop_removal_here(db: Session, user: User, notice_id: uuid.UUID, request_id: str | None) -> bool:
+    """From Settings, signed in. False when nothing waited any more."""
+    notice = _own(db, user, notice_id)
+    if notice.kind != REMOVAL:
+        raise ApiError(404, "not_found", "There is nothing to stop.")
+    outcome = stop_removal(db, user, notice.removal_id, "settings", request_id)
+    if outcome == "done":
+        raise ApiError(
+            409, "removal_done", "It is too late to stop it: two-step sign-in is already off. Turn it on again."
+        )
+    notice.closed_at = clock.now()
+    return outcome == "stopped"

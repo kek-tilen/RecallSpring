@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { get, request } from "../api";
 import { browserError } from "../passkey";
 import type { ServerAccount, SignInView } from "../types";
@@ -13,11 +13,55 @@ const CHECKS = [
   ["other", "Another way"],
 ] as const;
 
-/**
- * Before a sign-in link is made (ADR-016 §1, 2026-12-18): it gives control of the learner's account, so the operator
- * says how they know the request came from the learner and confirms it is them, like before deleting an account.
- */
+/** Before a sign-in link is made (ADR-016 §1, 2026-12-18). */
 export function SignInLinkDialog({ account, onClose, onMade }: { account: ServerAccount; onClose: () => void; onMade: (code: string) => void }) {
+  return (
+    <CheckedAction
+      title={`Make a sign-in link for ${account.username}?`}
+      path={`/server/accounts/${account.id}/sign-in-link`}
+      button={["Make the link", "Making…"]}
+      onClose={onClose}
+      onDone={(r) => {
+        const { code } = r as { code: string | null };
+        if (code) onMade(code);
+        else onClose();
+      }}
+    >
+      For when they forgot their password. Whoever opens the link can sign in as {account.username}, so first make sure the request came from
+      them. They see in RecallSpring that you made it, and can cancel it.
+      {account.second_step && " Two-step sign-in is on for them, so the link also asks for their second step."}
+    </CheckedAction>
+  );
+}
+
+/** Taking two-step sign-in off a learner who lost everything: 72 hours, and the learner can stop it. */
+export function RemoveSecondStepDialog({ account, onClose, onDone }: { account: ServerAccount; onClose: () => void; onDone: () => void }) {
+  return (
+    <CheckedAction
+      title={`Turn off two-step sign-in for ${account.username}?`}
+      path={`/server/accounts/${account.id}/second-step-removal`}
+      button={["Start the 72 hours", "Starting…"]}
+      onClose={onClose}
+      onDone={onDone}
+    >
+      Only when they lost their app, passkeys and all recovery codes. It happens after 72 hours and cannot be made faster: they get a message
+      and can stop it, in case someone only pretends to be them. Then they sign in with the password alone.
+    </CheckedAction>
+  );
+}
+
+/**
+ * Something that gives control of a learner's account: the operator says how they know the request came from the
+ * learner and confirms it is them, like before deleting an account.
+ */
+function CheckedAction({ title, path, button, children, onClose, onDone }: {
+  title: string;
+  path: string;
+  button: [string, string];
+  children: ReactNode;
+  onClose: () => void;
+  onDone: (answer: unknown) => void;
+}) {
   const qc = useQueryClient();
   const signIn = useQuery({ queryKey: signInKey, queryFn: () => get<SignInView>("/auth/passkeys") });
   const [checked, setChecked] = useState<string | null>(null);
@@ -32,9 +76,7 @@ export function SignInLinkDialog({ account, onClose, onMade }: { account: Server
     setError(null);
     try {
       qc.setQueryData(signInKey, await confirm());
-      const r = await request<{ code: string | null }>(`/server/accounts/${account.id}/sign-in-link`, { method: "POST", json: { checked } });
-      if (r.code) onMade(r.code);
-      else onClose();
+      onDone(await request(path, { method: "POST", json: { checked } }));
     } catch (e) {
       setError(browserError(e));
     } finally {
@@ -46,11 +88,10 @@ export function SignInLinkDialog({ account, onClose, onMade }: { account: Server
     if (checked && password) void run(() => confirmWithPassword(password, second ? code : ""));
   }
   return (
-    <Modal open title={`Make a sign-in link for ${account.username}?`} onClose={onClose}>
+    <Modal open title={title} onClose={onClose}>
       <form className="stack" style={{ gap: 12 }} onSubmit={submit}>
         <p className="small" style={{ margin: 0 }}>
-          For when they forgot their password. Whoever opens the link can sign in as {account.username}, so first make sure the request came
-          from them. They see in RecallSpring that you made it, and can cancel it.
+          {children}
         </p>
         <fieldset className="plain-fieldset">
           <legend>How did you check it is them?</legend>
@@ -80,7 +121,7 @@ export function SignInLinkDialog({ account, onClose, onMade }: { account: Server
             Cancel
           </button>
           <button type="submit" className="btn primary" disabled={!checked || !password || (!!second && !secondCodeReady(code)) || busy}>
-            {busy ? "Making…" : "Make the link"}
+            {busy ? button[1] : button[0]}
           </button>
         </div>
       </form>

@@ -131,6 +131,9 @@ export interface ServerAccount {
   suspended_at: string | null;
   invited: boolean;
   invitation_note: string | null;
+  second_step?: boolean;
+  /** When the operator's removal of the second step happens, while it waits. */
+  second_step_removal_at?: string | null;
 }
 
 export interface SessionInfo {
@@ -1698,7 +1701,9 @@ export interface AccountNotice {
     | "second_step_app"
     | "second_step_codes"
     | "second_step_used"
-    | "second_step_guess";
+    | "second_step_guess"
+    | "removal_waiting"
+    | "removal_done";
   at: string;
   expires_at: string | null;
   checked: string | null;
@@ -1723,9 +1728,11 @@ export interface SecondStepWays {
 
 /** Two-step sign-in of the signed-in account. */
 export type SecondStepView =
-  | { on: false }
+  | { on: false; required?: boolean }
   | {
       on: true;
+      /** The operator of a Cloud server: it can be replaced, not turned off. */
+      required?: boolean;
       turned_on_at: string;
       app_added_at: string | null;
       /** False after a restore without the server's key: the app is set up again. */

@@ -42,6 +42,7 @@ function attentionLink(a: AttentionItem): string {
   if (a.kind === "offsite") return "/settings#offsite-copy";
   if (a.kind === "export") return "/settings#export";
   if (a.kind === "drive") return "/settings#drive";
+  if (a.kind === "account" && a.id === "second_step") return "/settings#two-step";
   if (a.kind === "account" || a.kind === "email") return "/settings#sign-in";
   return "/history";
 }

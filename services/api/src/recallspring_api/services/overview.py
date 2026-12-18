@@ -488,6 +488,9 @@ _EVENT_TEXT = {
     "auth.second_step_app_removed": "Authenticator app removed",
     "auth.second_step_codes": "New recovery codes made",
     "auth.recovery_code_used": "Recovery code used",
+    "auth.second_step_removal_stopped": "Turning off two-step sign-in stopped",
+    "account.second_step_removal_started": "Turning off two-step sign-in started for a learner",
+    "account.second_step_removal_withdrawn": "Turning off two-step sign-in taken back for a learner",
     "auth.password_changed": "Password changed",
     "auth.password_reset": "Password reset on the server",
     "auth.password_reset_by_link": "New password set with a link from the operator",
@@ -515,6 +518,9 @@ _EVENT_TEXT = {
 # What the operator did to an account, as its learner reads it in their own History (2026-12-18).
 _BY_OPERATOR_TEXT = {
     "account.sign_in_link_created": "The operator made a link to set a new password",
+    "account.second_step_removal_started": "The operator started turning off your two-step sign-in",
+    "account.second_step_removal_withdrawn": "The operator no longer turns off your two-step sign-in",
+    "account.second_step_removed": "Two-step sign-in turned off on the server",
     "account.suspended": "The operator suspended your account",
     "account.resumed": "The operator let you sign in again",
 }
@@ -634,7 +640,7 @@ def _detail(event_type: str, payload: dict[str, Any]) -> str | None:
         return f"{n} left"
     if event_type == "auth.passkey_renamed":
         return f"{payload.get('from')} → {payload.get('to')}"
-    if event_type == "account.sign_in_link_created":
+    if event_type in ("account.sign_in_link_created", "account.second_step_removal_started"):
         how = account_notices.CHECKED.get(str(payload.get("checked")))
         return f"identity check: {how}" if how else None
     if event_type in (
@@ -642,6 +648,7 @@ def _detail(event_type: str, payload: dict[str, Any]) -> str | None:
         "auth.password_reset",
         "auth.password_reset_by_link",
         "auth.password_reset_by_email",
+        "account.second_step_removed",
     ):
         n = payload.get("signed_out") or 0
         other = "other " if event_type == "auth.password_changed" else ""

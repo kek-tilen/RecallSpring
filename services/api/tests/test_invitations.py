@@ -138,6 +138,8 @@ def test_only_the_operator_manages_invitations_and_accounts(owner_api: Api) -> N
         "suspended_at",
         "invited",
         "invitation_note",
+        "second_step",
+        "second_step_removal_at",
     }  # nothing of their material
     assert accounts_seen[1]["last_active_at"] is not None  # the learner just used RecallSpring
 
@@ -192,10 +194,11 @@ def test_a_sign_in_link_sets_a_new_password_once(owner_api: Api) -> None:
         newer = _sign_in_link(owner_api, user).json()["code"]
         anonymous = TestClient(create_app())
         old = anonymous.post("/api/v1/auth/sign-in-link", json={"code": code}).json()
-        assert old == {"valid": False, "username": None}  # a new link replaces the earlier one
+        assert old == {"valid": False, "username": None, "second_step": None}  # a new link replaces the earlier one
         assert anonymous.post("/api/v1/auth/sign-in-link", json={"code": newer}).json() == {
             "valid": True,
             "username": "marko",
+            "second_step": None,
         }
         used = anonymous.post("/api/v1/auth/sign-in-link/use", json={"code": newer, "new_password": NEW_PASSWORD})
         assert used.status_code == 200 and used.json()["user"]["username"] == "marko"

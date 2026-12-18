@@ -49,7 +49,7 @@ Decisions of 2026-12-06:
   operator's with the same confirmation.
 - **Getting back in:** for the beta the operator resets a password (`recallspring reset-password` or the accounts
   view, which shows a one-time setup link instead of a password). Where email is set up, a
-  learner does it themselves (below). A second factor comes with open sign-up, not before.
+  learner does it themselves (below). Two-step sign-in (below) came before open sign-up (2026-12-18).
   - *Who may make the link, and who is told (2026-12-18):* the link gives control of the account, so the operator
     confirms it is them (password or passkey, 5 minutes) and says how they checked that the request came from the
     learner: in person, through a contact they already had, or another way. The learner sees it on Today and in
@@ -70,12 +70,26 @@ Decisions of 2026-12-06:
   - *No hints:* asking for a code gives the same answer whether or not the address has an account here; only its
     mailbox is told.
   - *A forgotten password (2026-12-18):* a link to the confirmed address, once, 1 hour; the page never says whether an
-    address has an account. The operator's account gets none, because a mailbox alone must not open the server. An
+    address has an account. The operator's account gets one only with two-step sign-in on, because a mailbox
+    alone must not open the server. An
     address that was put back with the undo link gets none until a signed-in learner confirms it: RecallSpring cannot
     tell a learner undoing a thief's change from a thief in the old mailbox, so undoing never leads into the account by
     itself. A learner who signs in with a passkey can set a new password without the old one.
   - *Any SMTP server,* so the provider is a setting, not a dependency. A queue in the database sends again when the
     mail server is down.
+- **Two-step sign-in (2026-12-18):** after the password, a code from an authenticator app, a passkey or one of ten
+  recovery codes. A passkey alone stays one tap, because it already checks the device and the person.
+  - *Who:* the operator of a Cloud server needs it before the server's pages open, at once and without a transition
+    period, and cannot turn it off. Learners, and everyone on their own server, choose.
+  - *What else asks for it:* both links that set a password, and *Confirm it is you* with the password.
+  - *Recovery codes first:* it is on only when the learner says they saved them. Turning it on signs out every other
+    browser and shows what else opens the account.
+  - *A learner who lost everything:* the operator checks who they are and starts a removal. It happens after 72 hours,
+    and whoever is signed in or reads the mailbox can stop it. Nobody can make it faster in the app, the operator
+    included: a hurried request is how such help is abused. An operator who lost everything uses the server.
+  - *No text messages and no "trust this browser":* the first is weak and needs another processor, the second would
+    leave a way in on a device nobody thinks about.
+  - *Guide:* docs/two-step-sign-in.md.
 
 ### 2. Deleting
 

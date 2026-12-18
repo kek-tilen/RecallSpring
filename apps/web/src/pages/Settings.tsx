@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { TimeZoneSelect, useSaveProfile } from "./Welcome";
 import { greeting } from "./Home";
-import { request } from "../api";
+import { ApiError, request } from "../api";
 import { Async, Card, Confirm, ErrorNote } from "../components/ui";
 import { Link, useLocation } from "react-router";
 import { bytes, dateLabel, dateTime, plural, relativeDay, timeOnly } from "../format";
@@ -916,6 +916,7 @@ const CARD_SECTION: Record<string, SectionId> = {
   "recently-deleted": "data",
   profile: "account",
   "sign-in": "account",
+  "two-step": "account",
   service: "account",
   transcription: "account",
   invitations: "server",
@@ -949,6 +950,8 @@ export function SettingsPage() {
   const assistants = useAssistants();
   const operator = useSession().data?.user.operator === true;
   const backup = useBackup(operator);
+  // The operator of a Cloud server first turns on two-step sign-in (ADR-016 §1): one sentence instead of refusals.
+  const closed = backup.error instanceof ApiError && backup.error.code === "second_step_required";
   const { hash } = useLocation();
   const current = sectionOf(hash, operator);
   const sections = SECTIONS.filter((x) => x.id !== "server" || operator);
@@ -1022,7 +1025,17 @@ export function SettingsPage() {
             <Section id="data">
               <div className="settings-rows">
                 <YourSpaceRow />
-                {operator ? (
+                {closed ? (
+                  <div className="settings-row" id="backups">
+                    <span>
+                      <h3 className="settings-row-title">Backups</h3>
+                      <span className="small muted">Closed until you turn on two-step sign-in, because they hold everyone&apos;s data</span>
+                    </span>
+                    <Link to="/settings#two-step" className="btn small">
+                      Set it up
+                    </Link>
+                  </div>
+                ) : operator ? (
                   <div id="backups">
                     <h3 className="sr-only">Backups</h3>
                     <Async q={backup}>{(b) => <BackupPanel b={b} />}</Async>
@@ -1105,10 +1118,12 @@ export function SettingsPage() {
                 <OperatorReminder />
               </div>
               <ServerSettings />
-              <div className="stack" style={{ marginTop: 16 }}>
-                <ServerRestoreRequests />
-                <ServerAlerts />
-              </div>
+              {!closed && (
+                <div className="stack" style={{ marginTop: 16 }}>
+                  <ServerRestoreRequests />
+                  <ServerAlerts />
+                </div>
+              )}
             </Section>
           )}
         </div>

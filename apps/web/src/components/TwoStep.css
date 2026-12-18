@@ -49,3 +49,16 @@
   border-radius: var(--radius-control);
   max-width: 460px;
 }
+
+/* The accounts list in Settings › Server: at most two rows of buttons, so that the table stays narrow. */
+.account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 264px;
+}
+
+.account-actions .btn {
+  white-space: nowrap;
+}

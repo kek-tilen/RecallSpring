@@ -15,8 +15,9 @@ with the password or a passkey, says it is theirs (``keep``) or confirms another
 
 **Notices** go to the confirmed address when the password, a passkey or the address changes, and when the operator
 makes a sign-in link (which can be cancelled from the message), suspends or deletes the account, and when two-step
-sign-in changes, a recovery code is used or somebody with the password types wrong codes. No address is ever
-written to the audit or a log.
+sign-in changes, a recovery code is used or somebody with the password types wrong codes. When the operator starts
+taking the second step off (second_step_removal.py), the message has a link that stops it. No address is ever written
+to the audit or a log.
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ from sqlalchemy.orm import Session
 from .. import clock
 from ..config import get_settings
 from ..errors import ApiError
-from ..models import AuthSession, Invitation, MailCode, SignInLink, User
+from ..models import AuthSession, Invitation, MailCode, SecondStepRemoval, SignInLink, User
 from . import account_notices, mail
 from .events import audit
 
@@ -308,13 +309,22 @@ def remove(db: Session, user: User, request_id: str | None) -> None:
 # ---------------------------------------------------------------- links in messages (no sign-in needed)
 
 
-def _link_code(db: Session, purpose: str, user: User, email: str, life: timedelta, link: SignInLink | None) -> str:
+def _link_code(
+    db: Session,
+    purpose: str,
+    user: User,
+    email: str,
+    life: timedelta,
+    link: SignInLink | None = None,
+    removal: SecondStepRemoval | None = None,
+) -> str:
     code, now = secrets.token_urlsafe(24), clock.now()
     db.add(
         MailCode(
             purpose=purpose,
             user_id=user.id,
             link_id=link.id if link else None,
+            removal_id=removal.id if removal else None,
             email=email,
             code_sha256=_digest(code),
             created_at=now,
@@ -327,7 +337,7 @@ def _link_code(db: Session, purpose: str, user: User, email: str, life: timedelt
 def _tell_old_address(db: Session, user: User, old: str, what: str) -> None:
     if not mail.ready():
         return
-    url = _link_code(db, "undo", user, old, timedelta(days=UNDO_DAYS), None)
+    url = _link_code(db, "undo", user, old, timedelta(days=UNDO_DAYS))
     mail.enqueue(
         db,
         "email_changed",
@@ -350,7 +360,7 @@ def _usable_link(db: Session, code: str, lock: bool = False) -> tuple[MailCode, 
         return None
     query = select(MailCode).where(
         MailCode.code_sha256 == _digest(code),
-        MailCode.purpose.in_(("undo", "cancel_link")),
+        MailCode.purpose.in_(("undo", "cancel_link", "cancel_removal")),
         MailCode.used_at.is_(None),
     )
     row = db.scalar(query.with_for_update() if lock else query)
@@ -376,14 +386,17 @@ def link_view(db: Session, code: str) -> dict[str, Any]:
 
 
 def use_link(db: Session, code: str) -> dict[str, Any]:
-    """Do what the message offered. ``done`` is false when it was too late (the sign-in link was already used);
-    ``cancelled`` is true when this is what stopped the sign-in link."""
+    """Do what the message offered. ``done`` is false when it was too late (the sign-in link was already used, the
+    second step is already off); ``cancelled`` is true when this is what stopped it."""
     found = _usable_link(db, code, lock=True)
     if found is None:
         raise ApiError(403, "mail_link_invalid", "This link no longer works: it was used or it expired.")
     row, user = found
     now = clock.now()
     row.used_at = now
+    if row.purpose == "cancel_removal":
+        outcome = account_notices.stop_removal(db, user, row.removal_id, "email", None)
+        return {"purpose": row.purpose, "done": outcome != "done", "cancelled": outcome == "stopped"}
     if row.purpose == "cancel_link":
         link = db.get(SignInLink, row.link_id, with_for_update=True) if row.link_id else None
         if link is None or link.used_at is not None:
@@ -518,6 +531,13 @@ NOTICES: dict[str, tuple[str, str, str]] = {  # kind: (subject, what happened, w
         "If it was not you, they know your password: sign in and change it in Settings › Account & system › Sign-in. "
         "If it was you, check that your phone sets its time automatically.",
     ),
+    "second_step_removed": (
+        "Two-step sign-in is off for your RecallSpring account",
+        "The operator turned off two-step sign-in for your RecallSpring account {name}. Everyone was signed out, and "
+        "your password alone opens it now.",
+        "Sign in, look through what else opens your account in Settings › Account & system › Sign-in, and turn "
+        "two-step sign-in on again. If you did not expect this, change your password too and write to the operator.",
+    ),
     "suspended": (
         "Your RecallSpring account is suspended",
         "The operator suspended your RecallSpring account {name}: you cannot sign in for now. Nothing was deleted.",
@@ -578,6 +598,32 @@ def tell_sign_in_link(db: Session, user: User, link: SignInLink, checked: str) -
         ],
         user_id=user.id,
         expires_at=link.expires_at,
+        notice=True,
+    )
+
+
+def tell_removal(db: Session, user: User, removal: SecondStepRemoval, checked: str) -> None:
+    """The operator started taking the second step off: whoever reads this mailbox can stop it."""
+    if not user.email or not mail.ready():
+        return
+    life = removal.due_at - clock.now()
+    # A day longer than it waits, so a late click learns that it already happened.
+    url = _link_code(db, "cancel_removal", user, user.email, life + timedelta(days=1), removal=removal)
+    mail.enqueue(
+        db,
+        "second_step_removal",
+        user.email,
+        "Two-step sign-in of your RecallSpring account will be turned off",
+        [
+            f"The operator is turning off two-step sign-in for your RecallSpring account {user.username}, because they "
+            f"were told that its app, passkeys and recovery codes are lost. {checked}",
+            f"It happens in {round(life.total_seconds() / 3600)} hours. Then your password alone opens your account, "
+            "and everyone is signed out of it.",
+            "If you asked for it, you do not need to do anything.",
+            f"If you did not ask for it, or you found a recovery code, stop it here:\n{url}",
+        ],
+        user_id=user.id,
+        expires_at=removal.due_at,
         notice=True,
     )
 

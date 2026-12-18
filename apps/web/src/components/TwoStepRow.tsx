@@ -1,9 +1,10 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useLocation } from "react-router";
 import { request } from "../api";
 import { dateLabel, plural } from "../format";
 import { passkeyAddress, passkeysSupported } from "../passkey";
-import { useSession } from "../queries";
+import { keys, useSession } from "../queries";
 import type { SecondStepView, SignInView } from "../types";
 import { CopyButton } from "./Copy";
 import { OpensAccount } from "./OpensAccount";
@@ -30,7 +31,7 @@ type Action = "app" | "codes" | "remove-app" | "turn-off";
 
 function summary(v: SignInView): string {
   const s = v.second_step;
-  if (!s?.on) return "Off · your password alone opens your account";
+  if (!s?.on) return s?.required ? "Off · needed before you can manage this server" : "Off · your password alone opens your account";
   const ways = [s.app_added_at && "authenticator app", v.passkeys.length > 0 && plural(v.passkeys.length, "passkey")].filter(Boolean).join(" and ");
   return `On${ways ? ` · ${ways}` : ""} · ${plural(s.codes_left, "recovery code")} left`;
 }
@@ -40,11 +41,17 @@ function summary(v: SignInView): string {
  * authenticator app, a passkey or a recovery code. Turned on only once the learner says the recovery codes are saved.
  */
 export function TwoStepRow({ v }: { v: SignInView }) {
-  const [open, setOpen] = useState(false);
+  // A link from Today or Settings › Server (/settings#two-step) comes before this row has loaded.
+  const linked = useLocation().hash === "#two-step";
+  const [open, setOpen] = useState(linked);
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (linked) row.current?.scrollIntoView?.({ block: "start" });
+  }, [linked]);
   const s = v.second_step;
   if (!s) return null;
   return (
-    <div id="two-step">
+    <div id="two-step" ref={row}>
       <div className="settings-row">
         <span>
           <h3 className="settings-row-title">Two-step sign-in</h3>
@@ -88,6 +95,9 @@ function TwoStep({ v, onClose }: { v: SignInView; onClose: () => void }) {
   const setView = (next: SignInView) => {
     qc.setQueryData(signInKey, next);
     void qc.invalidateQueries({ queryKey: ["dashboard"] });
+    // What was closed to the operator of a Cloud server opens now, without reloading the page.
+    void qc.invalidateQueries({ queryKey: keys.backup });
+    void qc.invalidateQueries({ queryKey: ["server"] });
   };
   const run = useMutation({
     mutationFn: async (what: Action) => {
@@ -259,7 +269,11 @@ function Manage({ v, s, busy, start, screen, setScreen }: {
           </div>
         </li>
       </ul>
-      {screen.at === "off" ? (
+      {s.required ? (
+        <p className="tiny muted" style={{ margin: 0 }}>
+          The operator of this server needs two-step sign-in, so it cannot be turned off here. If you lose everything, run <code>recallspring remove-second-step</code> on the server.
+        </p>
+      ) : screen.at === "off" ? (
         <div className="notice small stack" style={{ gap: 8 }} role="alertdialog" aria-label="Turn off two-step sign-in">
           <span>Turn it off? Your password alone then opens your account again. The app and the recovery codes stop working; passkeys stay.</span>
           <span className="row">
@@ -385,9 +399,11 @@ function SaveCodes({ codes, first, onCancel, onSaved }: { codes: string[]; first
     a.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => title.current?.scrollIntoView?.({ block: "nearest" }), []); // the QR code before it was taller
   return (
     <div className="assistant-steps stack" style={{ gap: 10 }} role="group" aria-labelledby="two-step-codes-h">
-      <h4 id="two-step-codes-h" className="backup-key-title">
+      <h4 id="two-step-codes-h" className="backup-key-title" ref={title}>
         Save your recovery codes
       </h4>
       <p className="small" style={{ margin: 0 }}>

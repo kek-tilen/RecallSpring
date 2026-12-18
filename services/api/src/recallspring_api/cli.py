@@ -2,6 +2,11 @@
 
 recallspring create-owner --username <name>      (password is prompted, never passed as an argument)
 recallspring reset-password --username <name>    (new password, prompted twice; signs out every session)
+recallspring remove-second-step --username <name>
+                                                 (the operator lost their app, passkeys and recovery codes: turns
+                                                 two-step sign-in off at once and signs out every session)
+recallspring server-key [--check -]              (where the key is that encrypts AI keys and app sign-in secrets;
+                                                 --check compares a saved copy from stdin, never prints it)
 recallspring seed-demo --username <name>         (adds a clearly labelled demo course)
 recallspring worker [--once]                     (processes source extraction jobs; no model calls)
 recallspring connector-token --username <name> [--client codex|antigravity]
@@ -147,6 +152,51 @@ def reset_password(username: str) -> int:
         addresses.tell(db, user, "password_on_server")  # the worker sends it
         db.commit()
     print(f"Password for {username!r} changed; {signed_out} session(s) signed out.")
+    return 0
+
+
+def remove_second_step(username: str) -> int:
+    """For an operator who lost their app, passkeys and recovery codes. Learners have Settings › Server and 72 hours."""
+    from .errors import ApiError
+    from .services import second_step_removal
+
+    try:
+        name, signed_out = second_step_removal.remove_for_operator(fold_username(username))
+    except ApiError as exc:
+        print(exc.message, file=sys.stderr)
+        return 1
+    print(f"Two-step sign-in is off for {name!r}; {signed_out} session(s) signed out. The password did not change.")
+    print("Sign in and turn it on again in Settings > Account & system > Sign-in.")
+    return 0
+
+
+def server_key(check: str | None) -> int:
+    """The server's own key is in no backup, so the operator keeps a copy (docs/two-step-sign-in.md). Only its public
+    part is ever printed; a copy is read from stdin, so it lands in no shell history."""
+    import pyrage
+
+    from .ai import keys
+    from .config import get_settings
+
+    public = str(keys._identity().to_public())  # noqa: SLF001 - same package
+    if check is None:
+        set_ = get_settings().secrets_key is not None
+        print(f"Key: {'RS_SECRETS_KEY in the settings' if set_ else keys._dir() / keys.SERVER_KEY_FILE}")  # noqa: SLF001
+        print(f"Public part: {public}")
+        print("Keep a copy of the key apart from the backups; check it with: recallspring server-key --check -")
+        return 0
+    if check != "-":
+        print("Usage: recallspring server-key --check - < copy.txt  (the copy on stdin)", file=sys.stderr)
+        return 2
+    try:
+        copy = pyrage.x25519.Identity.from_str(sys.stdin.read(4096).strip("\ufeff \r\n\t"))
+    except (pyrage.IdentityError, ValueError):
+        print("That is not a server key. Copy the whole line that starts with AGE-SECRET-KEY-1.", file=sys.stderr)
+        return 1
+    if str(copy.to_public()) != public:
+        print("That is a key, but not the one this server uses now.", file=sys.stderr)
+        return 1
+    print("The copy is the key this server uses.")
     return 0
 
 
@@ -771,11 +821,13 @@ def serve_api(host: str, port: int, log_file: Path | None) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="recallspring")
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("create-owner", "seed-demo", "reset-password"):
+    for name in ("create-owner", "seed-demo", "reset-password", "remove-second-step"):
         p = sub.add_parser(name)
         p.add_argument("--username", required=True)
         if name == "create-owner":
             p.add_argument("--timezone", help="IANA time zone, e.g. Europe/Ljubljana (default: RS_DEFAULT_TIMEZONE)")
+    sk = sub.add_parser("server-key", help="where the server's own key is, or check a saved copy of it")
+    sk.add_argument("--check", help="'-' reads the saved copy from stdin (never on the command line)")
     rn = sub.add_parser("rename-user", help="give an account another sign-in name (stored in small letters)")
     rn.add_argument("old")
     rn.add_argument("new")
@@ -872,6 +924,10 @@ def main(argv: list[str] | None = None) -> int:
         return rename_user(args.old, args.new)
     if args.command == "reset-password":
         return reset_password(args.username)
+    if args.command == "server-key":
+        return server_key(args.check)
+    if args.command == "remove-second-step":
+        return remove_second_step(args.username)
     if args.command == "connector-token":
         return connector_token(args.username, args.label, args.file or default_token_file(args.client), args.client)
     if args.command == "serve":

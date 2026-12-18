@@ -4,8 +4,8 @@ that takes a plain-text POST. Operator only (Settings › Server › Alerts).
 The address is a secret (anyone who knows an ntfy topic can read it): kept in ``secrets_dir/alerts.json`` (owner-only
 file, outside the database and the backups), never shown again (only its last four characters), never in the audit or
 a log. An alert never names a learner, a course or anything they wrote, and says where to look. Each kind is sent at
-most once an hour (``run_dir/alerts-state.json``), the two about sign-in links at most once a minute. Sending never
-raises: a failed alert is logged and the work goes on.
+most once an hour (``run_dir/alerts-state.json``), the four about control of an account at most once a minute. Sending
+never raises: a failed alert is logged and the work goes on.
 
 Kinds: a learner asks for a restore; a backup failed or none was made for ``alert_backup_days``; less than
 ``alert_disk_gb`` free where the files are kept; the off-site copy fails, none was made for 9 days, or its key ends
@@ -13,6 +13,7 @@ in 60, 30 or 7 days (each once, offsite.py); no transcriber seen for ``alert_tra
 home computer that transcribes is often off at night); an app RecallSpring does not know signs a learner in (OG6,
 2026-12-10: once per return host, so a look-alike of a known assistant is seen at once; block it in Settings ›
 Server › Apps that sign in); a sign-in link was made for a learner, or a learner cancelled one (2026-12-18);
+taking a learner's second step off was started, or the learner stopped it (second_step_removal.py, 2026-12-18);
 e-mail does not go out (mail.py, 2026-12-18).
 """
 
@@ -69,6 +70,17 @@ KINDS: dict[str, tuple[bool, str, str]] = {  # kind: (on by default, label in Se
         "A learner cancels a sign-in link they did not ask for",
         "A learner cancelled a sign-in link because they did not ask for it. Open Settings › Server.",
     ),
+    "second_step_removal": (
+        True,
+        "Two-step sign-in is being turned off for a learner (it takes 72 hours)",
+        "Two-step sign-in is being turned off for a learner. Not you? Someone may be using the operator's account: "
+        "change your password now in Settings › Account & system › Sign-in, then take it back in Settings › Server.",
+    ),
+    "second_step_removal_stopped": (
+        True,
+        "A learner stops turning off their two-step sign-in",
+        "A learner stopped turning off their two-step sign-in. Open Settings › Server.",
+    ),
     "mail": (
         True,
         "E-mail cannot be sent, or the day's limit of messages is reached",
@@ -83,7 +95,10 @@ KINDS: dict[str, tuple[bool, str, str]] = {  # kind: (on by default, label in Se
 TEST_MESSAGE = "Test alert from RecallSpring. Alerts reach this phone."
 EVERY = timedelta(hours=1)
 # About control of an account: each one matters, so only a burst within a minute is one alert.
-EVERY_KIND = {"sign_in_link": timedelta(minutes=1), "sign_in_link_cancelled": timedelta(minutes=1)}
+EVERY_KIND = dict.fromkeys(
+    ("sign_in_link", "sign_in_link_cancelled", "second_step_removal", "second_step_removal_stopped"),
+    timedelta(minutes=1),
+)
 MAX_URL = 500
 TIMEOUT = 10.0
 TRANSPORT: httpx.BaseTransport | None = None  # tests put a fake here

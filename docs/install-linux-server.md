@@ -76,6 +76,9 @@ their data. Until both are set, Settings › Server reminds you and the join pag
 
 To email invitations, sign-in notices and links for a forgotten password, set up a mail server: [docs/email.md](email.md) (optional).
 
+Turn on two-step sign-in for your own account, and keep a copy of the server's key:
+[docs/two-step-sign-in.md](two-step-sign-in.md).
+
 ### Firewall and SELinux
 
 - Docker opens its published ports itself, past firewalld's zones. Listening on the VPN address is what keeps

@@ -1,14 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
-import { get, request } from "../api";
+import { ApiError, get, request } from "../api";
 import { bytes, dateLabel, dateTime, plural, relativeDay, timeOnly } from "../format";
 import type { ServerAccount, ServerInvitation, ServerMail, ServerStatus } from "../types";
 import { CopyButton } from "./Copy";
 import { DeleteAccountDialog } from "./DeleteForGood";
-import { SignInLinkDialog } from "./SignInLinkDialog";
+import { RemoveSecondStepDialog, SignInLinkDialog } from "./SignInLinkDialog";
 import { OAuthApps } from "./OAuthApps";
 import { Async, Card, Confirm, ErrorNote, Modal } from "./ui";
+import "./TwoStep.css";
 
 /**
  * Settings › Server (ADR-016 §1 and §3a, 2026-12-06): only the operator sees it. How full the learners' disk is,
@@ -30,6 +31,21 @@ export function ServerSettings() {
   const accounts = useQuery({ queryKey: ACCOUNTS, queryFn: () => get<{ items: ServerAccount[] }>("/server/accounts") });
   const [inviting, setInviting] = useState<Invited | null>(null);
   const mail = !!status.data?.mail?.set;
+  if (status.error instanceof ApiError && status.error.code === "second_step_required") {
+    return (
+      <Card title="First turn on two-step sign-in" id="server-space" level={3}>
+        <p className="small" style={{ marginTop: 0 }}>
+          From here you manage other people&apos;s accounts, so a stolen password must not be enough. You need a passkey or an authenticator app, and two minutes. Until then this page and the
+          backups stay closed; your studying goes on as usual.
+        </p>
+        <div style={{ marginTop: 12 }}>
+          <Link className="btn primary small" to="/settings#two-step">
+            Set it up
+          </Link>
+        </div>
+      </Card>
+    );
+  }
   return (
     <div className="stack">
       <Card title="Space and accounts" id="server-space" level={3}>
@@ -441,6 +457,7 @@ function Accounts({ items }: { items: ServerAccount[] }) {
   const [deleting, setDeleting] = useState<ServerAccount | null>(null);
   const [deleted, setDeleted] = useState<string | null>(null);
   const [linking, setLinking] = useState<ServerAccount | null>(null);
+  const [removing, setRemoving] = useState<ServerAccount | null>(null);
   const [link, setLink] = useState<{ account: ServerAccount; url: string } | null>(null);
   const refresh = () => void qc.invalidateQueries({ queryKey: KEY });
   const suspend = useMutation({
@@ -451,6 +468,7 @@ function Accounts({ items }: { items: ServerAccount[] }) {
     },
   });
   const resume = useMutation({ mutationFn: (id: string) => request(`/server/accounts/${id}/resume`, { method: "POST" }), onSuccess: refresh });
+  const keep = useMutation({ mutationFn: (id: string) => request(`/server/accounts/${id}/second-step-removal/withdraw`, { method: "POST" }), onSettled: refresh });
   const shown = items.filter((a) => a.username.toLowerCase().includes(search.trim().toLowerCase()));
   return (
     <div className="stack">
@@ -486,8 +504,21 @@ function Accounts({ items }: { items: ServerAccount[] }) {
                 <td>
                   {bytes(a.bytes)} {a.near_limit && <span className="chip warn">near limit</span>}
                 </td>
-                <td>{a.suspended_at ? <span className="chip bad">Suspended</span> : <span className="chip good">Active</span>}</td>
-                <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                <td>{a.suspended_at ? <span className="chip bad">Suspended</span> : <span className="chip good">Active</span>}
+                  {a.second_step && (
+                    <div className="tiny muted" style={{ whiteSpace: "nowrap" }}>
+                      Two-step sign-in
+                      {a.second_step_removal_at && (
+                        <>
+                          <br />
+                          off on {dateTime(a.second_step_removal_at)}
+                        </>
+                      )}
+                    </div>
+                  )}
+                </td>
+                <td>
+                  <div className="account-actions">
                   {!a.operator &&
                     (a.suspended_at ? (
                       <button type="button" className="btn small" disabled={resume.isPending} onClick={() => resume.mutate(a.id)} aria-label={`Resume ${a.username}`}>
@@ -498,6 +529,20 @@ function Accounts({ items }: { items: ServerAccount[] }) {
                         <button type="button" className="btn small" onClick={() => setLinking(a)} aria-label={`Sign-in link for ${a.username}`}>
                           Sign-in link…
                         </button>{" "}
+                        {a.second_step && !a.second_step_removal_at && (
+                          <>
+                            <button type="button" className="btn small" onClick={() => setRemoving(a)} aria-label={`Turn off two-step sign-in for ${a.username}`}>
+                              Lost second step…
+                            </button>{" "}
+                          </>
+                        )}
+                        {a.second_step_removal_at && (
+                          <>
+                            <button type="button" className="btn small" disabled={keep.isPending} onClick={() => keep.mutate(a.id)} aria-label={`Keep two-step sign-in on for ${a.username}`}>
+                              Keep second step
+                            </button>{" "}
+                          </>
+                        )}
                         <button type="button" className="btn small danger" onClick={() => setSuspending(a)} aria-label={`Suspend ${a.username}`}>
                           Suspend
                         </button>
@@ -511,6 +556,7 @@ function Accounts({ items }: { items: ServerAccount[] }) {
                       </button>
                     </>
                   )}
+                  </div>
                 </td>
               </tr>
             ))}
@@ -526,6 +572,17 @@ function Accounts({ items }: { items: ServerAccount[] }) {
         </div>
       )}
       {resume.error && <ErrorNote error={resume.error} />}
+      {keep.error && <ErrorNote error={keep.error} />}
+      {removing && (
+        <RemoveSecondStepDialog
+          account={removing}
+          onClose={() => setRemoving(null)}
+          onDone={() => {
+            setRemoving(null);
+            refresh();
+          }}
+        />
+      )}
       {linking && (
         <SignInLinkDialog
           account={linking}

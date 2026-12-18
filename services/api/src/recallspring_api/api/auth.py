@@ -401,6 +401,18 @@ def cancel_sign_in_link(
     return _sign_in_view(db, ctx)
 
 
+@router.post("/notices/{notice_id}/stop-removal")
+def stop_second_step_removal(
+    notice_id: uuid.UUID, background: BackgroundTasks, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """The learner keeps two-step sign-in: the operator's removal stops. Any signed-in browser may do it."""
+    stopped = account_notices.stop_removal_here(db, ctx.user, notice_id, ctx.request_id)
+    db.commit()
+    if stopped:
+        background.add_task(alerts.send, "second_step_removal_stopped")
+    return _sign_in_view(db, ctx)
+
+
 @router.post("/passkey/login/options")
 def passkey_login_options(request: Request, origin: str | None = Header(default=None)) -> JSONResponse:
     if _limiter(request).blocked(f"{_client(request)}|passkey"):
@@ -985,7 +997,8 @@ def use_mail_link(
         raise
     db.commit()
     if result["cancelled"]:
-        background.add_task(alerts.send, "sign_in_link_cancelled")
+        removal = result["purpose"] == "cancel_removal"
+        background.add_task(alerts.send, "second_step_removal_stopped" if removal else "sign_in_link_cancelled")
     background.add_task(mail.deliver)
     return result
 

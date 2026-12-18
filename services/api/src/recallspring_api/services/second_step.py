@@ -40,10 +40,11 @@ from sqlalchemy.orm import Session
 from .. import clock, totp
 from ..ai import keys
 from ..errors import ApiError
-from ..models import AuthSession, Passkey, RecoveryCode, SecondStep, User
+from ..models import AuthSession, Passkey, RecoveryCode, SecondStep, SecondStepRemoval, User
 from ..security import LoginRateLimiter
 from . import account_notices, addresses
 from .events import audit
+from .operators import needs_second_step
 
 CODES = 10
 FEW_CODES = 3  # at this many left, Today suggests a new set
@@ -53,6 +54,7 @@ SETUP_MINUTES = 30
 STARTED_MINUTES = 5
 MAX_WRONG = 5  # in one started sign-in
 PER_ACCOUNT, WINDOW_SECONDS = 10, 15 * 60
+REMOVAL_WAITS = SecondStepRemoval.cancelled_at.is_(None) & SecondStepRemoval.done_at.is_(None)
 STOP_AFTER = 50  # wrong app codes in a row
 TELL_EVERY = timedelta(hours=24)
 
@@ -133,9 +135,10 @@ def view(db: Session, user: User) -> dict[str, Any]:
     """Settings › Sign-in › Two-step sign-in."""
     row = find(db, user.id)
     if row is None:
-        return {"on": False}
+        return {"on": False, "required": needs_second_step(user)}
     return {
         "on": True,
+        "required": needs_second_step(user),
         "turned_on_at": row.turned_on_at.isoformat(),
         "app_added_at": row.app_added_at.isoformat() if row.app_secret is not None and row.app_added_at else None,
         "app_readable": row.app_secret is None or _open(row) is not None,
@@ -149,10 +152,15 @@ def view(db: Session, user: User) -> dict[str, Any]:
 
 
 def attention_item(db: Session, user: User) -> dict[str, Any] | None:
-    """Today: new recovery codes are needed, or the app's codes do not work here."""
+    """Today: the operator of a Cloud server has to turn it on, new recovery codes are needed, or the app's codes do
+    not work here."""
     row = find(db, user.id)
     if row is None:
-        return None
+        if not needs_second_step(user):
+            return None
+        title = "Turn on two-step sign-in"
+        text = f"The operator of this server needs it: until then Settings › Server and backups stay closed. {WHERE}."
+        return {"kind": "account", "id": "second_step", "course_id": None, "title": title, "text": text}
     left = codes_left(db, user.id)
     if row.app_secret is not None and _open(row) is None:
         title = "Your authenticator app does not work here any more"
@@ -347,6 +355,13 @@ def _changed(
 
 
 def turn_off(db: Session, user: User, request_id: str | None) -> None:
+    if needs_second_step(user):
+        raise ApiError(
+            409,
+            "second_step_required",
+            "The operator of this server needs two-step sign-in. You can replace the app, the passkeys and the "
+            "recovery codes, but not turn it off.",
+        )
     _lock_user(db, user.id)
     if find(db, user.id, lock=True) is None:
         return
@@ -354,7 +369,25 @@ def turn_off(db: Session, user: User, request_id: str | None) -> None:
     _changed(db, user, account_notices.STEP_OFF, "auth.second_step_off", None, request_id)
 
 
+def remove(db: Session, user: User) -> int:
+    """Without the learner's own second step: after the 72 hours, or on the server (second_step_removal.py). Every
+    session ends. The caller holds the account's lock, records it and tells the learner."""
+    _erase(db, user.id)
+    return end_other_sessions(db, user.id, None)
+
+
+def stop_removal(db: Session, user_id: uuid.UUID, now: datetime) -> None:
+    """A removal that waits has nothing left to do."""
+    db.execute(
+        update(SecondStepRemoval)
+        .where(SecondStepRemoval.user_id == user_id, REMOVAL_WAITS)
+        .values(cancelled_at=now)
+        .execution_options(synchronize_session=False)
+    )
+
+
 def _erase(db: Session, user_id: uuid.UUID) -> None:
+    stop_removal(db, user_id, clock.now())
     db.execute(delete(RecoveryCode).where(RecoveryCode.user_id == user_id))
     db.execute(delete(SecondStep).where(SecondStep.user_id == user_id).execution_options(synchronize_session=False))
 
@@ -365,7 +398,7 @@ def remove_app(db: Session, user: User, request_id: str | None) -> None:
     if row is None or row.app_secret is None:
         return
     if _passkeys(db, user.id) == 0:
-        raise _last_way("The app")
+        raise _last_way("The app", user)
     row.app_secret, row.app_added_at, row.app_failures = None, None, 0
     _changed(db, user, account_notices.STEP_APP, "auth.second_step_app_removed", None, request_id)
 
@@ -375,15 +408,13 @@ def keep_one_way(db: Session, user: User) -> None:
     _lock_user(db, user.id)
     row = find(db, user.id, lock=True)
     if row is not None and row.app_secret is None and _passkeys(db, user.id) <= 1:
-        raise _last_way("This passkey")
+        raise _last_way("This passkey", user)
 
 
-def _last_way(what: str) -> ApiError:
+def _last_way(what: str, user: User) -> ApiError:
+    first = f"{what} is your only second step. Add another passkey or an authenticator app first"
     return ApiError(
-        409,
-        "last_second_step",
-        f"{what} is your only second step. Add another passkey or an authenticator app first, or turn two-step sign-in "
-        "off.",
+        409, "last_second_step", first + ("." if needs_second_step(user) else ", or turn two-step sign-in off.")
     )
 
 

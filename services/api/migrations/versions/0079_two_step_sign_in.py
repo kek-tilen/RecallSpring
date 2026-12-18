@@ -3,7 +3,7 @@ it off an account whose learner lost everything (72 hours, can be cancelled).
 
 Rollback: **two-step sign-in is turned off for everyone**, since the version before does not ask for it; passwords,
 passkeys and addresses stay. Signed-in sessions go on. So a script goes back only when it was told to
-(docs/update-and-rollback.md).
+(docs/two-step-sign-in.md).
 
 Revision ID: 0079
 Revises: 0078

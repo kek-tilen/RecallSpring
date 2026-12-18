@@ -3,12 +3,15 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { secondCodeReady } from "./components/SecondCode";
+import { ServerSettings } from "./components/ServerSettings";
 import { SignInLinkDialog } from "./components/SignInLinkDialog";
 import { SignInRows } from "./components/SignInRows";
 import { codesFile, Qr } from "./components/TwoStepRow";
+import { FromEmailPage } from "./pages/FromEmail";
 import { SignInLinkPage } from "./pages/Join";
 import { LoginPage } from "./pages/Login";
 import { NewPasswordPage } from "./pages/NewPassword";
+import { SettingsPage } from "./pages/Settings";
 import type { SecondStepView, ServerAccount, SignInView } from "./types";
 
 const bytes = (...n: number[]) => new Uint8Array(n).buffer;
@@ -57,15 +60,15 @@ function serve(routes: Record<string, Answer>) {
   return calls;
 }
 
-function show(node: React.ReactNode, path = "/settings", hash = "") {
+function show(node: React.ReactNode, path = "/settings", hash = "", operator = false) {
   window.location.hash = hash;
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  qc.setQueryData(["session"], { user: { username: "ana", operator: false }, expires_at: "2027-01-01T00:00:00Z" });
+  qc.setQueryData(["session"], { user: { username: "ana", operator }, expires_at: "2027-01-01T00:00:00Z" });
   render(
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={[path]}>
         <Routes>
-          <Route path={path.split("?")[0]} element={node} />
+          <Route path={path.split(/[?#]/)[0]} element={node} />
           <Route path="*" element={<p>Elsewhere</p>} />
         </Routes>
       </MemoryRouter>
@@ -341,6 +344,127 @@ describe("Settings › Two-step sign-in", () => {
     expect(await screen.findByRole("heading", { name: "Two-step sign-in was turned on" })).toBeTruthy();
     expect(screen.getByText(/They did not get in/)).toBeTruthy();
     expect(screen.getAllByRole("button", { name: "It was me" })).toHaveLength(2);
+  });
+});
+
+describe("The operator's side", () => {
+  const ana = {
+    id: "u3",
+    username: "ana",
+    operator: false,
+    created_at: "2026-11-27T09:00:00Z",
+    last_active_at: null,
+    bytes: 0,
+    near_limit: false,
+    suspended_at: null,
+    invited: false,
+    invitation_note: null,
+    second_step: true,
+    second_step_removal_at: null,
+  } as ServerAccount;
+  const closed = () => refused("second_step_required", "First turn on two-step sign-in.");
+
+  it("closes the server page until it is on", async () => {
+    serve({ "GET /server": closed, "GET /server/invitations": closed, "GET /server/accounts": closed });
+    show(<ServerSettings />);
+    expect((await screen.findByRole("link", { name: "Set it up" })).getAttribute("href")).toBe("/settings#two-step");
+    expect(screen.queryByText("Invitations")).toBeNull();
+  });
+
+  it("says why the backups are closed instead of showing refusals", async () => {
+    serve({
+      "GET /settings/backup": closed,
+      "GET /server": closed,
+      "GET /server/invitations": closed,
+      "GET /server/accounts": closed,
+      "GET /server/restore-requests": closed,
+      "GET /server/alerts": closed,
+    });
+    show(<SettingsPage />, "/settings#data", "", true);
+    expect(await screen.findByText(/Closed until you turn on two-step sign-in/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Set it up" }).getAttribute("href")).toBe("/settings#two-step");
+    fireEvent.click(screen.getByRole("link", { name: "Server" }));
+    expect(await screen.findByText("First turn on two-step sign-in")).toBeTruthy();
+    expect(screen.queryByText("Restore requests")).toBeNull();
+    expect(screen.queryByText("Alerts to your phone")).toBeNull();
+  });
+
+  it("says that it is needed and gives no way to turn it off", async () => {
+    let now = view({ on: false, required: true });
+    serve({ "GET /auth/passkeys": () => now });
+    show(<SignInRows />);
+    expect(await screen.findByText("Off · needed before you can manage this server")).toBeTruthy();
+    cleanup();
+    now = view({ ...on, required: true });
+    show(<SignInRows />);
+    fireEvent.click(await screen.findByRole("button", { name: "Manage two-step sign-in" }));
+    expect(screen.getByText("recallspring remove-second-step")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Turn off…" })).toBeNull();
+  });
+
+  it("starts the 72 hours for a learner who lost everything, and takes it back", async () => {
+    let account = ana;
+    const calls = serve({
+      "GET /server": refused("later", "Not needed here."),
+      "GET /server/invitations": { items: [] },
+      "GET /server/accounts": () => ({ items: [account] }),
+      "GET /auth/passkeys": view(on),
+      "POST /auth/confirm": view(on),
+      "POST /server/accounts/u3/second-step-removal": () => {
+        account = { ...ana, second_step_removal_at: "2026-12-21T09:00:00Z" };
+        return { user_id: "u3", due_at: "2026-12-21T09:00:00Z" };
+      },
+      "POST /server/accounts/u3/second-step-removal/withdraw": () => {
+        account = ana;
+        return new Response(null, { status: 204 });
+      },
+    });
+    show(<ServerSettings />);
+    fireEvent.click(await screen.findByRole("button", { name: "Turn off two-step sign-in for ana" }));
+    expect(screen.getByText(/cannot be made faster/)).toBeTruthy();
+    await screen.findByLabelText("Code from your authenticator app");
+    fireEvent.click(screen.getByRole("radio", { name: "In person" }));
+    type("Your password", "a long password");
+    type("Code from your authenticator app", "123456");
+    click("Start the 72 hours");
+    fireEvent.click(await screen.findByRole("button", { name: "Keep two-step sign-in on for ana" }));
+    expect(calls.find((c) => c.path.endsWith("second-step-removal"))!.body).toEqual({ checked: "in_person" });
+    expect(await screen.findByRole("button", { name: "Turn off two-step sign-in for ana" })).toBeTruthy();
+  });
+});
+
+describe("The learner hears about it", () => {
+  const notice = (state: "removal_waiting" | "removal_done") => ({ id: "n1", state, at: "2026-12-18T09:00:00Z", expires_at: state === "removal_waiting" ? "2026-12-21T09:00:00Z" : null, checked: "in person" });
+
+  it("and stops it in Settings", async () => {
+    const calls = serve({ "GET /auth/passkeys": view(on, { notices: [notice("removal_waiting")] }), "POST /auth/notices/n1/stop-removal": view(on) });
+    show(<SignInRows />);
+    fireEvent.click(await screen.findByRole("button", { name: "Stop it" }));
+    expect(await screen.findByText(/Two-step sign-in stays on/)).toBeTruthy();
+    expect(calls.at(-1)!.path).toBe("/auth/notices/n1/stop-removal");
+  });
+
+  it("and sees what still opens the account once it is off", async () => {
+    serve({ "GET /auth/passkeys": view({ on: false }, { passkeys: [passkey], notices: [notice("removal_done")] }), "GET /settings/connector": { tokens: [] } });
+    show(<SignInRows />);
+    expect(await screen.findByText(/Turn two-step sign-in on again below/)).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Remove Laptop" })).toBeTruthy();
+  });
+
+  it("and stops it from the message, signed out", async () => {
+    let done = true;
+    serve({
+      "POST /auth/mail-link": { valid: true, purpose: "cancel_removal", username: "ana", address: null },
+      "POST /auth/mail-link/use": () => ({ purpose: "cancel_removal", done, cancelled: done }),
+    });
+    show(<FromEmailPage />, "/from-email", "#code=abc");
+    fireEvent.click(await screen.findByRole("button", { name: "Stop it" }));
+    expect(await screen.findByRole("heading", { name: "Two-step sign-in stays on" })).toBeTruthy();
+    cleanup();
+    done = false;
+    show(<FromEmailPage />, "/from-email", "#code=abc");
+    fireEvent.click(await screen.findByRole("button", { name: "Stop it" }));
+    expect(await screen.findByRole("heading", { name: "It was already turned off" })).toBeTruthy();
   });
 });
 

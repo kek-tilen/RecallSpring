@@ -132,6 +132,17 @@ def no_real_dns(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def operator_ready(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """On a Cloud server the operator needs two-step sign-in for the server's pages (services/operators.py). Tests about
+    other things start with an operator who has it; ``test_second_step_operator.py`` sets ``REAL_OPERATOR`` and tests
+    the rule itself."""
+    if not getattr(request.module, "REAL_OPERATOR", False):
+        from recallspring_api.services import operators
+
+        monkeypatch.setattr(operators, "_has_second_step", lambda user: True)
+
+
+@pytest.fixture(autouse=True)
 def clean_tables() -> Iterator[None]:
     yield
     names = ", ".join(f'"{t.name}"' for t in Base.metadata.sorted_tables)

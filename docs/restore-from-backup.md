@@ -37,7 +37,9 @@ Before opening the restored
 database, RecallSpring checks that the journal is the same one it used during recovery. If it has changed, restore
 again to a fresh target.
 
-Users sign in again and set up their passkeys again. Assistants and transcription nodes reconnect with fresh
+Users sign in again and set up their passkeys again. Two-step sign-in stays on: recovery codes work, and authenticator
+apps do if the server's key is the same (put a saved `server.agekey` in the new `secrets` folder before the first
+start). Everyone who uses it is asked to make new recovery codes ([two-step-sign-in.md](two-step-sign-in.md)). Assistants and transcription nodes reconnect with fresh
 credentials. Old invitation and password reset links are invalidated. Password hashes are restored as of the snapshot.
 
 ## What comes back
@@ -49,7 +51,7 @@ credentials. Old invitation and password reset links are invalidated. Password h
 - Never what the learner removed with *Delete now*, unless they ticked "I removed it myself with Delete now" in the
   request **and** you pass `--include-deleted-on-purpose`. That is your decision: they deleted it on purpose, so ask
   yourself whether bringing it back is what they want.
-- Never a deleted account, sign-ins, connector tokens, passkeys, keys, grading connections, usage, jobs, the audit,
+- Never a deleted account, sign-ins, two-step sign-in, connector tokens, passkeys, keys, grading connections, usage, jobs, the audit,
   exports or caches.
 - Review dates and fact schedules are worked out again from what came back (no model calls).
 

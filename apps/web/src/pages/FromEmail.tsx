@@ -7,7 +7,7 @@ import { Frame, takeHashCode } from "./Join";
 
 interface MailLink {
   valid: boolean;
-  purpose: "undo" | "cancel_link" | null;
+  purpose: "undo" | "cancel_link" | "cancel_removal" | null;
   username: string | null;
   address: string | null;
 }
@@ -54,6 +54,37 @@ export function FromEmailPage() {
         <p className="small">
           <Link to="/login">Sign in</Link>
         </p>
+      </Frame>
+    );
+  }
+  if (link.purpose === "cancel_removal") {
+    if (use.data) {
+      return use.data.done ? (
+        <Frame title="Two-step sign-in stays on">
+          <p className="small">Nobody turns it off for {link.username}. The operator is told.</p>
+        </Frame>
+      ) : (
+        <Frame title="It was already turned off">
+          <p className="small">
+            The password alone opens the account {link.username} now. If you did not ask for this, sign in, change the password and turn two-step sign-in on again in Settings, and write
+            to the operator of this RecallSpring.
+          </p>
+          <p className="small">
+            <Link to="/login">Sign in</Link>
+          </p>
+        </Frame>
+      );
+    }
+    return (
+      <Frame title="Keep two-step sign-in on?" sub={`For ${link.username}.`}>
+        <p className="small">
+          The operator is turning it off because they were told that the app, passkeys and recovery codes are lost. Stop it if you did not ask for it, or if you found a recovery code.
+        </p>
+        {use.error && <ErrorNote error={use.error} />}
+        <button type="button" className="btn danger" disabled={use.isPending} onClick={() => use.mutate()}>
+          {use.isPending ? "Stopping…" : "Stop it"}
+        </button>
+        <p className="tiny muted">If you asked for it, close this page.</p>
       </Frame>
     );
   }

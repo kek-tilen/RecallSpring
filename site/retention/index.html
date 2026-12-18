@@ -27,7 +27,7 @@
 
 <main id="main">
   <h1>Data Retention &amp; Deletion Policy</h1>
-  <p class="meta">Version 5 · 18 December 2026 · defaults of RecallSpring 1.x</p>
+  <p class="meta">Version 6 · 19 December 2026 · defaults of RecallSpring 1.x</p>
 
   <p>How long a RecallSpring server keeps each kind of data, and what deleting does. These are the
     <strong>defaults</strong>. An operator can change the backup schedule; your server shows its own in
@@ -59,6 +59,8 @@
       <tr><td>An export (ZIP) you made</td><td>24 hours</td><td>Deleted; at once with <em>Delete it now</em></td></tr>
       <tr><td>An import waiting for your OK</td><td>7 days</td><td>Deleted</td></tr>
       <tr><td>Your AI keys</td><td>Until you remove them</td><td>Deleted at once; stored outside backups</td></tr>
+      <tr><td>Two-step sign-in: the secret of your authenticator app (encrypted) and hashes of your recovery codes</td><td>Until you turn it off, replace them or delete your account</td><td>Deleted at once; leaves backups as they expire</td></tr>
+      <tr><td>The operator's request to turn off your two-step sign-in (when, and how they checked it was you)</td><td>As long as your account</td><td>Deleted with it; leaves backups as they expire</td></tr>
       <tr><td>Connector credentials</td><td>Until revoked or expired</td><td>Invalidated at once. Hashes in database backups expire with the backup and are cleared on restore.</td></tr>
       <tr><td>An assistant's sign-in you no longer use</td><td>30 days</td><td>Ended; the record is kept 30 days for History</td></tr>
       <tr><td>Sign-in records (which account, when)</td><td>24 hours while signed in</td><td>Deleted 30 days after they ended</td></tr>
@@ -89,6 +91,7 @@
     After recovery, you sign in again and reconnect your assistants.</p>
 
   <h2>Changes</h2>
+  <p>Version 6, 19 December 2026: two-step sign-in.</p>
   <p>Version 5, 18 December 2026: links for a forgotten password.</p>
   <p>Version 4, 18 December 2026: email addresses and messages.</p>
   <p>Version 3, 17 December 2026: exact backup deadlines (including the storage service's daily clean-up), the last

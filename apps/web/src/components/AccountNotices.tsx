@@ -3,6 +3,7 @@ import { useState } from "react";
 import { request } from "../api";
 import { dateTime } from "../format";
 import type { AccountNotice, SignInView } from "../types";
+import { OpensAccount } from "./OpensAccount";
 import { signInKey } from "./SignInRows";
 import { ErrorNote } from "./ui";
 
@@ -11,17 +12,18 @@ import { ErrorNote } from "./ui";
  * stop the operator's link while it waits; closing a notice hides it here and on Today, History keeps it.
  */
 export function AccountNotices({ notices }: { notices: AccountNotice[] }) {
-  const [cancelled, setCancelled] = useState(false);
+  const [cancelled, setCancelled] = useState<"link" | "removal" | null>(null);
   if (notices.length === 0 && !cancelled) return null;
   return (
     <div className="stack" style={{ gap: 10, marginBottom: 12 }}>
       {cancelled && (
         <div className="notice small" role="status">
-          The link no longer works and your password stays as it was. Tell the operator of this server that you did not ask for it.
+          {cancelled === "link" ? "The link no longer works and your password stays as it was." : "Two-step sign-in stays on."} Tell the operator of this server that you did not
+          ask for it.
         </div>
       )}
       {notices.map((n) => (
-        <Notice key={n.id} n={n} onCancelled={() => setCancelled(true)} />
+        <Notice key={n.id} n={n} onCancelled={setCancelled} />
       ))}
     </div>
   );
@@ -39,14 +41,16 @@ const TITLE: Record<AccountNotice["state"], string> = {
   second_step_codes: "New recovery codes were made",
   second_step_used: "A recovery code was used to open your account",
   second_step_guess: "Someone with your password typed wrong sign-in codes",
+  removal_waiting: "The operator is turning off two-step sign-in for your account",
+  removal_done: "Two-step sign-in was turned off by the operator",
 };
 
-function Notice({ n, onCancelled }: { n: AccountNotice; onCancelled: () => void }) {
+function Notice({ n, onCancelled }: { n: AccountNotice; onCancelled: (what: "link" | "removal") => void }) {
   const qc = useQueryClient();
   const act = useMutation({
-    mutationFn: (what: "close" | "cancel-link") => request<SignInView>(`/auth/notices/${n.id}/${what}`, { method: "POST" }),
+    mutationFn: (what: "close" | "cancel-link" | "stop-removal") => request<SignInView>(`/auth/notices/${n.id}/${what}`, { method: "POST" }),
     onSuccess: (v, what) => {
-      if (what === "cancel-link") onCancelled();
+      if (what !== "close") onCancelled(what === "cancel-link" ? "link" : "removal");
       qc.setQueryData(signInKey, v);
       void qc.invalidateQueries({ queryKey: ["dashboard"] });
     },
@@ -54,6 +58,7 @@ function Notice({ n, onCancelled }: { n: AccountNotice; onCancelled: () => void 
     onError: () => void qc.invalidateQueries({ queryKey: signInKey }),
   });
   const waiting = n.state === "waiting";
+  const removing = n.state === "removal_waiting";
   return (
     <section className="notice warn small stack" style={{ gap: 8 }} aria-labelledby={`notice-${n.id}`}>
       <h3 id={`notice-${n.id}`} className="settings-row-title" style={{ fontWeight: 600 }}>
@@ -62,10 +67,21 @@ function Notice({ n, onCancelled }: { n: AccountNotice; onCancelled: () => void 
       <p style={{ margin: 0 }}>
         {dateTime(n.at)}
         {waiting && n.expires_at && ` · works once, until ${dateTime(n.expires_at)}`}
+        {removing && n.expires_at && ` · happens on ${dateTime(n.expires_at)}`}
         {n.checked && ` · the operator's check that it was you: ${n.checked}`}
       </p>
       {waiting ? (
         <p style={{ margin: 0 }}>Whoever opens the link can sign in as you. If you did not ask for it, cancel it.</p>
+      ) : removing ? (
+        <p style={{ margin: 0 }}>
+          They were told that you lost your app, passkeys and recovery codes. After that your password alone opens your account and everyone is
+          signed out. If you did not ask for it, or you found a recovery code, stop it.
+        </p>
+      ) : n.state === "removal_done" ? (
+        <>
+          <p style={{ margin: 0 }}>Your password alone opens your account now. Turn two-step sign-in on again below.</p>
+          <OpensAccount lead="These also open your account. Remove what you lost or do not know." none="No passkeys or assistants' tokens open your account." />
+        </>
       ) : n.state === "put_back" ? (
         <p style={{ margin: 0 }}>
           Someone used the link in the message to that mailbox. If it was you, confirm the address below and change your password. If not, someone
@@ -94,8 +110,13 @@ function Notice({ n, onCancelled }: { n: AccountNotice; onCancelled: () => void 
             Cancel the link
           </button>
         )}
+        {removing && (
+          <button type="button" className="btn small danger" disabled={act.isPending} onClick={() => act.mutate("stop-removal")}>
+            Stop it
+          </button>
+        )}
         <button type="button" className="btn small" disabled={act.isPending} onClick={() => act.mutate("close")}>
-          {waiting ? "I asked for it" : n.state === "put_back" ? "Close" : "It was me"}
+          {waiting || removing ? "I asked for it" : n.state === "put_back" || n.state === "removal_done" ? "Close" : "It was me"}
         </button>
       </div>
     </section>

@@ -267,5 +267,12 @@ and confirmed 33 of 38 earlier findings fixed (5 partly). Fixed from its list:
   until a signed-in learner confirms it; a 7-day wait was rejected, because someone in an old mailbox can wait. Risks
   accepted: whoever reads the current mailbox can take the account, and a learner whose address was put back and who
   has neither password nor passkey needs the operator.
-- Open before open sign-up (ADR-016): a second factor; an off-site copy
+- Two-step sign-in (2026-12-18, ADR-016 §1, migration 0079): an authenticator app or a passkey, with ten recovery
+  codes, behind one door for every session. Needed for the operator of a Cloud server, with no transition period;
+  everyone else chooses. Rejected: text messages (SIM swaps, a cost, one more processor) and "trust this browser for
+  30 days" (sessions last a day, and a passkey is one tap). A learner who lost everything waits 72 hours and can stop
+  it; the operator uses the server. Risks accepted: a code typed into a fake page can be passed on at once (passkeys
+  are offered first); someone with the mailbox can keep stopping a removal the learner asked for; after a restore
+  without the server's key the app has to be set up again.
+- Open before open sign-up (ADR-016): an off-site copy
   of the deletion journal; a complete export (chats, Focus, History).

@@ -27,7 +27,7 @@
 
 <main id="main">
   <h1>Privacy Notice</h1>
-  <p class="meta">Version 7 · 18 December 2026 · RecallSpring 1.x</p>
+  <p class="meta">Version 8 · 19 December 2026 · RecallSpring 1.x</p>
 
   <p>RecallSpring is open-source study software, and anyone can run it on their own server. This notice says what
     RecallSpring does with your data on <strong>any</strong> server that runs it unchanged. Where a choice is the
@@ -45,10 +45,12 @@
     <li><strong>Your account:</strong> your sign-in name, a hash of your password or your passkey's public key, your
       time zone and settings. On RecallSpring Cloud also your email address, which you confirm when you join (an
       account made earlier is asked for one). On any other server an address is optional, and RecallSpring sends email
-      only if the operator set up a mail server.</li>
+      only if the operator set up a mail server. If you turn on two-step sign-in: the secret your authenticator app
+      shares with the server, encrypted with a key that is in no backup, and hashes of your recovery codes.</li>
     <li><strong>Messages to you:</strong> RecallSpring writes to your address only about your account: a code to
-      confirm it, your invitation, a link for a new password when someone asks for one with your address, and a notice when your password, a passkey or the address itself changes, when the
-      operator makes a sign-in link for you, or suspends, resumes or deletes your account. No news, and nothing about
+      confirm it, your invitation, a link for a new password when someone asks for one with your address, and a notice when your password, a passkey, two-step sign-in or the address itself changes, when a recovery code is
+      used or someone with your password types wrong codes, when the
+      operator makes a sign-in link for you, starts turning off your two-step sign-in, or suspends, resumes or deletes your account. No news, and nothing about
       your studies. A message may name your account, never your courses or anything you wrote, and it has no tracking.
       Its text and address are deleted from RecallSpring once it was sent or given up, the rest of its record after 7
       days. When your address changes, the old one is told and can undo that for 7 days.</li>
@@ -70,18 +72,22 @@
     <li><strong>Who can see your material:</strong> your courses, files and answers are visible only to you in
       RecallSpring. The operator, like anyone who runs a server, has technical access to its storage, and uses it only
       to keep the service running: restoring a backup you ask for, or fixing a fault. In the app the operator sees
-      accounts (sign-in name, when last active, space used), not their content, and the address an invitation was
+      accounts (sign-in name, when last active, space used, whether two-step sign-in is on), not their content, and the address an invitation was
       sent to until it is used; they can suspend or delete an account.</li>
     <li><strong>If you forget your password</strong> and your server sends email, the sign-in page sends a link to your
       confirmed address. It works once, within 1 hour, and whoever can read that mailbox can use it, so keep the mailbox
-      safe. The page never tells anyone whether an address has an account. The link is not sent to the operator's own
-      account, nor to an address that was put back from a message until you confirm it again in Settings.</li>
+      safe. With two-step sign-in on, the link also needs your second step. The page never tells anyone whether an address
+      has an account. The link is not sent to an operator without two-step sign-in, nor to an address that was put back from a message until you confirm it again in Settings.</li>
     <li><strong>If that is not possible</strong> and you have no passkey, the operator can help: after checking that
       the request comes from you, they make a link that works once, within 24 hours, and lets its holder set a new
       password. RecallSpring tells you on Today and in Settings › Account &amp; system › Sign-in, with the time and how they say they checked,
       and you can cancel a link you did not ask for. If your password was set that way and it was not you, change it and
       write to the operator. If your account has a confirmed email address, you are also told there and can cancel the
       link from the message.</li>
+    <li><strong>If you use two-step sign-in and lose everything for it</strong> (the app, your passkeys and the recovery
+      codes), the operator can turn it off after checking that the request comes from you. It happens only after 72
+      hours. You are told at once, on Today and at your confirmed address, with how they say they checked, and you can
+      stop it from either place.</li>
   </ul>
 
   <h2>What it does not do</h2>
@@ -109,7 +115,7 @@
       an EU region). Whoever stores encrypted copies cannot read them.</li>
     <li><strong>Operator alerts:</strong> if the operator turns on phone alerts, short notices go through the alert
       service they chose: that someone asked for an invitation or for a restore, that backups failed, that a
-      sign-in link was made or cancelled, or that an unfamiliar app signed in (with the app's name and address). They never contain your material, name or email.</li>
+      sign-in link was made or cancelled, that someone's two-step sign-in is being turned off or was kept, or that an unfamiliar app signed in (with the app's name and address). They never contain your material, name or email.</li>
     <li><strong>Email delivery:</strong> messages go through the mail service the operator chose. For RecallSpring
       Cloud that is Scaleway Transactional Email (Scaleway SAS, France), which processes your address and the message
       in France to deliver it. Scaleway deletes the text once the message was delivered or given up (from its own
@@ -147,6 +153,7 @@
     it serves a page, under GitHub's own privacy statement.</p>
 
   <h2>Changes</h2>
+  <p>Version 8, 19 December 2026: two-step sign-in: what is kept for it, and how it is turned off when you lost everything.</p>
   <p>Version 7, 18 December 2026: a forgotten password can be replaced with a link sent to your address.</p>
   <p>Version 6, 18 December 2026: email addresses, the messages RecallSpring sends and who delivers them.</p>
   <p>Version 5, 18 December 2026: who can give you back access to your account, how you are told and how you stop it.</p>

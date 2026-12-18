@@ -91,6 +91,10 @@ to the [Privacy Notice](https://recallspring.org/privacy/) and the
 [Data Retention & Deletion Policy](https://recallspring.org/retention/). Under the GDPR you are the controller of
 their data. Until both are set, Settings › Server reminds you and the join page says the operator is not named.
 
+Turn on two-step sign-in for your own account before others use the server: your password then does not open their
+accounts by itself. On a server with `RS_DEPLOYMENT=cloud` the operator's pages need it. How, what to do when you lose
+something, and how to keep a copy of the server's key: [docs/two-step-sign-in.md](two-step-sign-in.md).
+
 ## 4. Every day
 
 The `recallspring` command lives in the install folder (on Windows `recallspring.cmd`, which runs `recallspring.ps1`
@@ -104,7 +108,7 @@ for that command only, whatever the execution policy). It only talks to Docker's
 | `recallspring stop`, `recallspring start` | stop it, start it again |
 | `recallspring backup` | back up now (it also runs every night) |
 | `recallspring setup-link` | a new one-time link for the first account |
-| `recallspring admin <command>` | an admin command, e.g. `admin reset-password --username ana` |
+| `recallspring admin <command>` | an admin command, e.g. `admin reset-password --username ana`, or `admin remove-second-step --username <operator>` when you lost your app, passkeys and recovery codes |
 | `recallspring uninstall` | remove the containers (section 8) |
 
 RecallSpring starts again by itself when Docker starts (after a restart of the computer, start Docker Desktop).

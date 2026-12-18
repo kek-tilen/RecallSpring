@@ -218,7 +218,7 @@ def test_recovery_codes_are_random_and_forgive_how_they_are_typed() -> None:
 
 
 def test_nothing_is_on_until_the_codes_are_saved(owner_api: Api, frozen: FrozenClock) -> None:
-    assert _state(owner_api) == {"on": False}
+    assert _state(owner_api) == {"on": False, "required": False}
     refused = owner_api.post("/auth/second-step/app")
     assert refused.status_code == 403 and refused.json()["code"] == "confirm_required"
     _confirm(owner_api)
@@ -322,7 +322,7 @@ def test_turning_it_off_needs_the_second_step_and_removes_everything(owner_api: 
     assert half.status_code == 403 and half.json()["code"] == "second_step_needed"
     assert _confirm(owner_api, phone.next()).status_code == 200
     off = _delete(owner_api, "/auth/second-step")
-    assert off.status_code == 200 and off.json()["second_step"] == {"on": False}
+    assert off.status_code == 200 and off.json()["second_step"] == {"on": False, "required": False}
     with new_session() as db:
         assert db.scalar(select(RecoveryCode.id).limit(1)) is None and db.scalar(select(SecondStep.id)) is None
     c, api = _browser()
@@ -617,7 +617,7 @@ def test_the_operator_gets_a_link_by_email_only_with_the_second_step_on(
     with new_session() as db:
         user = db.scalar(select(User))
         assert user is not None
-        second_step.turn_off(db, user, None)
+        second_step.remove(db, user)
         db.commit()
     assert _post(c, "/auth/new-password", code=code).json()["valid"] is False
 
