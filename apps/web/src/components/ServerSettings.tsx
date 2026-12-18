@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
+import { Link } from "react-router";
 import { get, request } from "../api";
 import { bytes, dateLabel, dateTime, plural, relativeDay, timeOnly } from "../format";
 import type { ServerAccount, ServerInvitation, ServerMail, ServerStatus } from "../types";
@@ -121,7 +122,11 @@ function MailCard({ m }: { m: ServerMail }) {
         <button type="button" className="btn small" disabled={!m.test_to_you || test.isPending} onClick={() => test.mutate()}>
           {test.isPending ? "Sending…" : "Send me a test"}
         </button>
-        {!m.test_to_you && <span className="tiny muted">Add your own address first, in Settings › Sign-in.</span>}
+        {!m.test_to_you && (
+          <span className="small">
+            <Link to="/settings#sign-in">Add your own address first</Link>, in Account &amp; system › Sign-in › Email.
+          </span>
+        )}
         {test.isSuccess && (
           <span className="small" role="status">
             Sent. Check your mailbox, and spam.

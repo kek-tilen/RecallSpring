@@ -275,6 +275,13 @@ describe("Settings › Server with email", () => {
     expect(screen.getByText(/4 messages sent of at most 300/)).toBeTruthy();
   });
 
+  it("takes the operator to their own address first", async () => {
+    server({ ...mail, test_to_you: false });
+    const link = await screen.findByRole("link", { name: "Add your own address first" });
+    expect(link.getAttribute("href")).toBe("/settings#sign-in");
+    expect((screen.getByRole("button", { name: "Send me a test" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("says when email is off, half set up or stuck", async () => {
     server({ ...mail, set: false, host: null, from: null });
     expect(await screen.findByText(/This RecallSpring sends no email; everything else works/)).toBeTruthy();

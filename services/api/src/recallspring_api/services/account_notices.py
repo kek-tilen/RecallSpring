@@ -79,15 +79,15 @@ def open_notices(db: Session, user: User) -> list[dict[str, Any]]:
 TODAY = {
     "waiting": (
         "The operator made a link that can set a new password for your account",
-        "If you did not ask for it, cancel the link in Settings › Sign-in.",
+        "If you did not ask for it, cancel the link in Settings › Account & system › Sign-in.",
     ),
     "used": (
         "Your password was set with a link from the operator",
-        "If that was not you, see what to do in Settings › Sign-in.",
+        "If that was not you, see what to do in Settings › Account & system › Sign-in.",
     ),
     "reset": (
         "Your password was reset on the server",
-        "If you did not ask for it, see what to do in Settings › Sign-in.",
+        "If you did not ask for it, see what to do in Settings › Account & system › Sign-in.",
     ),
 }
 

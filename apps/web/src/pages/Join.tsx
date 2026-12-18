@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent, type ReactNode } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { request } from "../api";
 import { BrandMark } from "../components/BrandMark";
 import { CodeField } from "../components/EmailRow";
@@ -8,6 +8,7 @@ import { ErrorNote, Loading } from "../components/ui";
 import { keys } from "../queries";
 import { leaveTyping } from "../typing";
 import type { SessionInfo } from "../types";
+import { nextParam } from "./Login";
 import { TimeZoneSelect, browserZone } from "./Welcome";
 import { OperatorNote } from "../components/Privacy";
 import "./Join.css";
@@ -57,6 +58,8 @@ export function Frame({ title, sub, children, onSubmit }: { title: string; sub?:
 
 export function RequestInvitationPage() {
   const [email, setEmail] = useState("");
+  const [params] = useSearchParams();
+  const back = `/login${nextParam(params)}`;
   const send = useMutation({
     mutationFn: () => request("/auth/invitation-request", { json: { email: email.trim() } }),
     onSuccess: () => setEmail(""),
@@ -64,7 +67,9 @@ export function RequestInvitationPage() {
   if (send.isSuccess) {
     return (
       <Frame title="Invitation requested" sub="The operator will email you if a place is available.">
-        <p className="small"><Link to="/login">Already have an account? Sign in</Link></p>
+        <p className="small">
+          <Link to={back}>Back to sign in</Link>
+        </p>
       </Frame>
     );
   }
@@ -85,6 +90,9 @@ export function RequestInvitationPage() {
       <button type="submit" className="btn primary" disabled={send.isPending}>
         {send.isPending ? "Sending…" : "Request invitation"}
       </button>
+      <p className="small" style={{ margin: 0 }}>
+        Already have an account? <Link to={back}>Back to sign in</Link>
+      </p>
       <OperatorNote />
     </Frame>
   );

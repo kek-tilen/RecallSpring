@@ -202,10 +202,13 @@ it("sends just the contact email and confirms the Cloud invitation request", asy
   const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
     String(input).endsWith("/auth/invitation-request") ? json({ accepted: true }, 202) : json({}, 404),
   );
-  page(<RequestInvitationPage />, "/request-invitation", "");
+  page(<RequestInvitationPage />, "/request-invitation?next=%2Foauth%2Fconsent%3Frequest%3Dr1", "");
+  const back = () => screen.getByRole("link", { name: "Back to sign in" }).getAttribute("href");
+  expect(back()).toBe("/login?next=%2Foauth%2Fconsent%3Frequest%3Dr1");
   fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "learner@example.org" } });
   fireEvent.click(screen.getByRole("button", { name: "Request invitation" }));
   expect(await screen.findByRole("heading", { name: "Invitation requested" })).toBeTruthy();
+  expect(back()).toBe("/login?next=%2Foauth%2Fconsent%3Frequest%3Dr1");
   const post = fetch.mock.calls.find(([url]) => String(url).endsWith("/auth/invitation-request"));
   expect(JSON.parse(String(post?.[1]?.body))).toEqual({ email: "learner@example.org" });
 });
@@ -216,7 +219,7 @@ function page(element: React.ReactElement, path: string, hash: string) {
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter initialEntries={[path]}>
         <Routes>
-          <Route path={path} element={element} />
+          <Route path={path.split("?")[0]} element={element} />
           <Route path="*" element={<p>Elsewhere</p>} />
         </Routes>
       </MemoryRouter>

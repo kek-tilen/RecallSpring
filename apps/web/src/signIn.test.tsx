@@ -149,7 +149,7 @@ describe("Login without an account (2026-12-17)", () => {
     serve({ "/auth/setup": () => ({ needs_setup: false, refusal: null, invitation_requests: true }) });
     renderWith(<LoginPage />, `/login?next=${encodeURIComponent("/oauth/consent?request=r1")}`);
     const link = await screen.findByRole("link", { name: "Request an invitation" });
-    expect(link.getAttribute("href")).toBe("/request-invitation");
+    expect(link.getAttribute("href")).toBe(`/request-invitation?next=${encodeURIComponent("/oauth/consent?request=r1")}`);
     expect(screen.getByText(/connect your assistant again/)).toBeTruthy();
   });
 

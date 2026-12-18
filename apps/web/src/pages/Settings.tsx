@@ -912,6 +912,8 @@ const CARD_SECTION: Record<string, SectionId> = {
   history: "data",
   export: "data",
   drive: "data",
+  "offsite-copy": "data",
+  "recently-deleted": "data",
   profile: "account",
   "sign-in": "account",
   service: "account",

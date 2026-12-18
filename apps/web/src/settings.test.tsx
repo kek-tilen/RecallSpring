@@ -50,6 +50,12 @@ describe("Settings", () => {
     show("/settings#service");
     expect(where("Profile")).toBe("account");
     expect(document.getElementById("service")).toBeTruthy();
+    cleanup();
+    show("/settings#recently-deleted");
+    expect(where("Recently deleted")).toBe("data");
+    cleanup();
+    show("/settings#offsite-copy");
+    expect(where("Backups")).toBe("data");
   });
 
   it("keeps Backups, History and Recently deleted under Data & backups", () => {

@@ -64,7 +64,7 @@ def test_mail(ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)) -> di
     _operator(ctx)
     mail.require_ready()
     if ctx.user.email is None:
-        raise ApiError(409, "email_needed", "Add your own email address first: Settings › Sign-in.")
+        raise ApiError(409, "email_needed", "Add your own email address first: Settings › Account & system › Sign-in.")
     mail.send_test(ctx.user.email)
     return {"sent": True}
 

@@ -40,7 +40,7 @@ RS_MAIL_FROM=account@mail.example.org
 
 Replies go to `RS_OPERATOR_CONTACT` when it is an email address.
 
-Then add your own address in **Settings › Sign-in › Email** and press **Send me a test** in **Settings › Server ›
+Then add your own address in **Settings › Account & system › Sign-in › Email** and press **Send me a test** in **Settings › Server ›
 Email**. If it fails, the page says what to check.
 
 The connection is always encrypted and the server's certificate is checked. If the mail server offers no encryption,
@@ -48,7 +48,7 @@ nothing is sent.
 
 ## What changes for learners
 
-- **Your own server:** an address is optional. Learners add or remove it in Settings › Sign-in.
+- **Your own server:** an address is optional. Learners add or remove it in Settings › Account & system › Sign-in.
 - **`RS_DEPLOYMENT=cloud`:** a new account needs a confirmed address. An invitation sent by email has already confirmed
   it; with a link you copied, the join page asks for an address and the code sent to it. Accounts that already exist
   keep working and are asked for an address on Today.

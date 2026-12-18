@@ -406,8 +406,8 @@ def use_link(db: Session, code: str) -> dict[str, Any]:
 # ---------------------------------------------------------------- notices to the confirmed address
 
 NOT_YOU = (
-    "If it was not you, sign in, change your password in Settings › Sign-in, remove passkeys and connections you do "
-    "not know, and write to the operator."
+    "If it was not you, sign in, change your password in Settings › Account & system › Sign-in, remove passkeys and "
+    "connections you do not know, and write to the operator."
 )
 NOTICES: dict[str, tuple[str, str, str]] = {  # kind: (subject, what happened, what to do)
     "password_changed": (

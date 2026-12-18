@@ -34,6 +34,12 @@ export function safeNext(next: string | null): string {
   return next && /^\/(?![/\\])/.test(next) && !next.startsWith("/login") ? next : "/";
 }
 
+/** Where the visitor was going, kept between the sign-in and the request for an invitation. */
+export function nextParam(params: URLSearchParams): string {
+  const next = safeNext(params.get("next"));
+  return next === "/" ? "" : `?next=${encodeURIComponent(next)}`;
+}
+
 export function LoginPage() {
   // A new install has no account yet: the first visit (on this computer, or with a setup link) creates it.
   const [setupCode] = useState(takeSetupCode);
@@ -207,7 +213,7 @@ function SignIn({ invitations }: { invitations: boolean }) {
         <p className="muted tiny">This sign-in is RecallSpring's own. It is separate from any AI assistant or provider.</p>
         {invitations && (
           <p className="small no-account" style={{ margin: 0 }}>
-            No account yet? <Link to="/request-invitation">Request an invitation</Link>
+            No account yet? <Link to={`/request-invitation${nextParam(params)}`}>Request an invitation</Link>
             {fromAssistant ? ". Once you have an account, connect your assistant again." : "."}
           </p>
         )}

@@ -62,7 +62,7 @@ KINDS: dict[str, tuple[bool, str, str]] = {  # kind: (on by default, label in Se
         True,
         "A sign-in link is made for a learner (it can set their password)",
         "A sign-in link was made for a learner. Not you? Someone may be using the operator's account: change your "
-        "password now in Settings › Sign-in (it signs everyone else out).",
+        "password now in Settings › Account & system › Sign-in (it signs everyone else out).",
     ),
     "sign_in_link_cancelled": (
         True,
