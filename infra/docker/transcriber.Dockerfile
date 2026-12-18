@@ -28,6 +28,8 @@ RUN set -eux; \
       /opt/node/bin/pip install --only-binary=:all: --require-hashes --no-deps -r /tmp/requirements-cuda.lock; \
     fi; \
     rm -rf /tmp/requirements.lock /tmp/requirements-cuda.lock /tmp/linux.lock /tmp/linux_lock.py; \
+    /opt/node/bin/python -m pip uninstall -y -q pip; \
+    python -m pip uninstall -y -q pip; \
     useradd --system --uid 10001 --home-dir /models --no-create-home transcriber; \
     mkdir -p /models && chown transcriber /models
 

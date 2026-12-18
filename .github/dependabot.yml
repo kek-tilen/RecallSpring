@@ -1,0 +1,21 @@
+# Version and security updates for the web app's npm packages and for the pinned GitHub Actions. The Python locks are
+# checked by .github/workflows/audit.yml instead (Dependabot does not read *.lock files); they are updated by hand
+# with pip-compile (2026-12-17).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /apps/web
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 5
+    groups:
+      web:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 5
+    groups:
+      actions:
+        patterns: ["*"]

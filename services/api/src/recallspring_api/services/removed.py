@@ -154,7 +154,8 @@ def start_backup_coverage(started: datetime) -> None:
 
 def copy_to(dest: Path) -> bool:
     """Keep a copy of the journal with the backups (2026-12-17): when the disk with the data and the journal is
-    lost, the whole server can still be recovered with what was removed until the last backup. IDs only."""
+    lost, the whole server can still be recovered with what was removed until then. Written by every backup and
+    every removal for good (mirror), always replaced whole. IDs only."""
     target = path()
     if dest.resolve() == target.resolve():  # the journal itself is kept in the backup folder
         return target.exists()
@@ -236,10 +237,15 @@ def current() -> dict[tuple[str, uuid.UUID], Entry]:
 
 
 def for_recovery(snapshot: datetime, source: Path | None = None) -> tuple[dict[tuple[str, uuid.UUID], Entry], str]:
-    """Read the complete journal from the original instance or its independently kept copy."""
+    """Read the complete journal from the original instance or its independently kept copy. A copy is read without
+    the journal's lock: it is only ever replaced whole, and it may be on a disk mounted read-only, where the lock
+    file cannot be made (found in a restore rehearsal, 2026-12-17)."""
     target = source or path()
     try:
-        with _locked(target):
+        if source is None or source.resolve() == path().resolve():
+            with _locked(target):
+                raw = target.read_bytes()
+        else:
             raw = target.read_bytes()
     except OSError as exc:
         raise backup.BackupError(

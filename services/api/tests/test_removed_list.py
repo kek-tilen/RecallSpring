@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import json
 import uuid
+from datetime import timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -155,3 +157,14 @@ def test_each_removal_refreshes_the_copy_on_the_backup_disk(
     before = copy.read_bytes()
     removed.record("expired", "sources", [(uuid.uuid4(), None)])
     assert copy.read_bytes() == before
+
+
+def test_a_recovered_copy_is_read_without_making_a_lock_file_beside_it(tmp_path: Path, frozen: FrozenClock) -> None:
+    """2026-12-17, from a restore rehearsal: the copy on the backup disk is read for a restore on a disk mounted
+    read-only. Reading it must not need to write anything next to it."""
+    removed.record("delete_now", "courses", [(uuid.uuid4(), None)])
+    copy = tmp_path / "recovery" / "removed-for-good.jsonl"
+    assert removed.copy_to(copy)
+    entries, _ = removed.for_recovery(frozen.current + timedelta(minutes=1), copy)
+    assert len(entries) == 1
+    assert sorted(p.name for p in copy.parent.iterdir()) == ["removed-for-good.jsonl"]

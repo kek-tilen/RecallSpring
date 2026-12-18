@@ -83,7 +83,7 @@ def megabytes(n: int) -> str:
     return f"{n / 1024**2:.0f} MB" if n < 1024**3 else f"{n / 1024**3:.1f} GB".replace(".0 GB", " GB")
 
 
-SPACE_LOCK = 727_170_002  # pg advisory lock class: one space check at a time per learner (backup.py uses ..001)
+SPACE_LOCK = 727_170_004  # pg advisory lock class, with the learner as second key: one space check at a time each
 
 
 def _wait_for_turn(db: Session, user_id: uuid.UUID) -> None:

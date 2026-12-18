@@ -1,0 +1,47 @@
+# Checks every pinned dependency for known vulnerabilities: the Python locks with pip-audit (PyPI advisories and OSV)
+# and the web app's npm lock with npm audit. Runs every Monday, when a lock changes, and by hand. A finding fails the
+# run, which GitHub e-mails to the maintainers. Dependabot (dependabot.yml) cannot read the Python locks (*.lock), so
+# they are covered here (2026-12-17).
+name: Audit
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  push:
+    branches: [main]
+    paths: ["services/*/requirements*.lock", "apps/web/package-lock.json", ".github/workflows/audit.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: pip-audit
+        run: |
+          python3 -m venv /tmp/audit
+          /tmp/audit/bin/pip install --quiet --disable-pip-version-check pip-audit==2.10.1
+          status=0
+          for lock in services/*/requirements*.lock; do
+            echo "::group::$lock"
+            /tmp/audit/bin/pip-audit --requirement "$lock" --no-deps --disable-pip --progress-spinner off || status=1
+            echo "::endgroup::"
+          done
+          exit $status
+
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: npm audit
+        working-directory: apps/web
+        run: npm audit --audit-level=low

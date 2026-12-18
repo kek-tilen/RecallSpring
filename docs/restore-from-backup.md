@@ -20,7 +20,14 @@ lost data disk can be recovered with everything removed until that moment. If th
 copy is only as new as the last removal while it was connected. Losing the data disk and the backup disk together
 (the whole site) needs a journal copy kept elsewhere. To keep the journal itself on another disk, stop RecallSpring, move its complete file, then set the new path.
 Supply a recovered copy with `--removed-list <file>` and make it available as `RS_REMOVED_LIST_FILE` on the
-recovered instance before starting it.
+recovered instance before starting it. The backup folder and the copy can be on a disk mounted read-only: recovery
+only reads them (2026-12-17).
+
+Rehearsed 2026-12-17 on an isolated instance with the release image: an encrypted backup, then *Delete now* on a
+course and a deleted account; the database and the data disk (with the live journal) were then discarded. A new
+database server recovered from the read-only backup folder with the recovery key and
+`recovery/removed-for-good.jsonl`: only the kept course and its file came back, the deleted account could not sign
+in, and the first start confirmed the journal.
 
 Recovery refuses a missing or invalid journal and snapshots older than its coverage. If an older installation has
 no journal and you can verify no permanent deletions occurred after the backup, you can supply a journal with a

@@ -67,7 +67,12 @@ RUN set -eux; \
     /opt/mcp/bin/pip install --only-binary=:all: --require-hashes -r /tmp/wheels/mcp-requirements.lock; \
     /opt/mcp/bin/pip install --no-deps /tmp/wheels/recallspring_mcp-*.whl; \
     ln -s /opt/mcp/bin/recallspring-mcp /usr/local/bin/recallspring-mcp; \
-    rm -rf /tmp/wheels /tmp/api.lock
+    rm -rf /tmp/wheels /tmp/api.lock; \
+    /opt/api/bin/python -m pip uninstall -y -q pip; \
+    /opt/mcp/bin/python -m pip uninstall -y -q pip; \
+    python -m pip uninstall -y -q pip
+# pip is gone from the running image (2026-12-17): nothing installs packages at run time, and pip-audit found known
+# issues in the copies the base image and the two environments carried.
 
 COPY services/api/alembic.ini /app/api/alembic.ini
 COPY services/api/migrations /app/api/migrations
