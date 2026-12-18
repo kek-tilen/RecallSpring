@@ -262,5 +262,10 @@ and confirmed 33 of 38 earlier findings fixed (5 partly). Fixed from its list:
   through any SMTP server, off until set. Required for new accounts on Cloud, optional on a self-hosted server. Risks
   accepted: a mail server that is down delays joining with a copied link (nobody is locked out), and an address is new
   personal data, so it is deleted with the account and the Privacy Notice must name it before email is turned on.
-- Open before open sign-up (ADR-016): self-service recovery and a second factor; an off-site copy
+- Forgotten password by email (2026-12-18, ADR-016 §1, migration 0078): a link to the confirmed address, once, 1 hour.
+  The operator's account is left out until there is a second factor. An address put back from a message gets no link
+  until a signed-in learner confirms it; a 7-day wait was rejected, because someone in an old mailbox can wait. Risks
+  accepted: whoever reads the current mailbox can take the account, and a learner whose address was put back and who
+  has neither password nor passkey needs the operator.
+- Open before open sign-up (ADR-016): a second factor; an off-site copy
   of the deletion journal; a complete export (chats, Focus, History).

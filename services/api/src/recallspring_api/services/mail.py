@@ -40,6 +40,7 @@ CODES_KEEP = timedelta(days=1)  # the limits per address look a day back; an old
 TIMEOUT = 15.0
 RETRY_AFTER = [timedelta(minutes=m) for m in (1, 5, 15, 60, 240)]  # then it is given up
 BATCH = 25
+PASSWORD_LINK = "password_link"  # the kinds of message anybody can cause without signing in start with this
 _ONE_AT_A_TIME = threading.Lock()  # in this process; a mail server that hangs holds one thread, not many
 TELL_AFTER = 3  # failed tries of one message before the operator's phone gets an alert (alerts.py)
 
@@ -101,6 +102,17 @@ def link(path: str, name: str, code: str) -> str:
 def _today(db: Session, now: datetime) -> int:
     since = now - timedelta(days=1)
     return int(db.scalar(select(func.count(MailMessage.id)).where(MailMessage.created_at > since)) or 0)
+
+
+def password_link_limit() -> int:
+    """Their share of the day's limit, so that nobody can use up what codes and invitations need."""
+    return max(1, get_settings().mail_daily_limit // 3)
+
+
+def password_links_today(db: Session) -> int:
+    since = clock.now() - timedelta(days=1)
+    mine = MailMessage.kind.startswith(PASSWORD_LINK, autoescape=True)
+    return int(db.scalar(select(func.count(MailMessage.id)).where(MailMessage.created_at > since, mine)) or 0)
 
 
 def enqueue(
@@ -275,6 +287,8 @@ def trouble(db: Session) -> str | None:
     now = clock.now()
     if _today(db, now) >= get_settings().mail_daily_limit:
         return "Today's limit of e-mail messages is reached; codes and invitations wait until tomorrow."
+    if password_links_today(db) >= password_link_limit():
+        return "Today's share of e-mail for forgotten passwords is used up. Someone may be asking for them in bulk."
     stuck = select(func.count(MailMessage.id)).where(
         MailMessage.sent_at.is_(None),
         MailMessage.attempts >= TELL_AFTER,

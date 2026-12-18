@@ -21,8 +21,8 @@ from .conftest import Api, FrozenClock, make_user
 
 FIRST = {"username": "ana.k", "password": "a long local password", "timezone": "America/New_York"}
 
-SETUP_NEEDED = {"needs_setup": True, "refusal": None, "invitation_requests": False}
-SET_UP = {"needs_setup": False, "refusal": None, "invitation_requests": False}
+SETUP_NEEDED = {"needs_setup": True, "refusal": None, "invitation_requests": False, "password_by_email": False}
+SET_UP = {"needs_setup": False, "refusal": None, "invitation_requests": False, "password_by_email": False}
 
 
 @pytest.fixture
@@ -74,6 +74,7 @@ def test_only_on_this_computer_and_never_in_production(client: TestClient, monke
         "needs_setup": True,
         "refusal": "not_local",
         "invitation_requests": False,
+        "password_by_email": False,
     }
     r = setup(client)
     assert r.status_code == 403 and r.json()["code"] == "first_run_not_local"
@@ -108,6 +109,7 @@ def test_a_setup_link_creates_the_first_account_from_docker(
         "needs_setup": True,
         "refusal": "needs_code",
         "invitation_requests": False,
+        "password_by_email": False,
     }
 
     r = setup(client)
@@ -196,4 +198,5 @@ def test_a_cloud_server_tells_the_sign_in_page_that_invitations_can_be_requested
         "needs_setup": False,
         "refusal": None,
         "invitation_requests": True,
+        "password_by_email": False,
     }

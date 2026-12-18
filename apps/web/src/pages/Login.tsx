@@ -18,6 +18,8 @@ interface SetupStatus {
   refusal: Refusal | null;
   /** Cloud: a visitor without an account may ask for an invitation (2026-12-17). */
   invitation_requests?: boolean;
+  /** This server sends email, so it can send a link to someone who forgot their password (2026-12-18). */
+  password_by_email?: boolean;
 }
 
 /** The code of a setup link (`/login#setup=K7QF-2MXD-91PA`, printed by the Docker install). It is read once and taken
@@ -55,7 +57,7 @@ export function LoginPage() {
     const refusal = setupCode && setup.data.refusal === "needs_code" ? null : setup.data.refusal;
     return <main className="login">{refusal ? <SetupElsewhere refusal={refusal} /> : <FirstRunForm setupCode={setupCode} />}</main>;
   }
-  return <SignIn invitations={setup.data?.invitation_requests === true} />;
+  return <SignIn invitations={setup.data?.invitation_requests === true} forgot={setup.data?.password_by_email === true} />;
 }
 
 interface PasskeyOptions {
@@ -140,7 +142,7 @@ function SetupElsewhere({ refusal }: { refusal: Refusal }) {
   );
 }
 
-function SignIn({ invitations }: { invitations: boolean }) {
+function SignIn({ invitations, forgot }: { invitations: boolean; forgot: boolean }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [params] = useSearchParams();
@@ -193,6 +195,11 @@ function SignIn({ invitations }: { invitations: boolean }) {
         <button type="submit" className="btn primary" disabled={login.isPending}>
           {login.isPending ? "Signing in…" : "Sign in"}
         </button>
+        {forgot && (
+          <p className="small" style={{ margin: 0 }}>
+            <Link to={`/forgot-password${nextParam(params)}`}>Forgot your password?</Link>
+          </p>
+        )}
         {passkey.where === "here" && (
           <>
             <div className="or-line" aria-hidden="true">

@@ -121,7 +121,14 @@ def _ana(box: Box, address: str = "ana@example.org") -> tuple[TestClient, Api, U
 
 def test_without_a_mail_server_everything_works_as_before(owner_api: Api) -> None:
     view = owner_api.get("/auth/passkeys").json()["email"]
-    assert view == {"offered": False, "required": False, "address": None, "confirmed_at": None, "pending": None}
+    assert view == {
+        "offered": False,
+        "required": False,
+        "address": None,
+        "confirmed_at": None,
+        "pending": None,
+        "put_back": False,
+    }
     assert owner_api.get("/server").json()["mail"]["set"] is False
     code = _invite(owner_api, note="Ana")["code"]
     c = _visitor()

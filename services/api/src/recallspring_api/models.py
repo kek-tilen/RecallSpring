@@ -80,6 +80,8 @@ class User(Base):
     # The learner's confirmed address (ADR-016 §1, migration 0077); only confirmed ones are stored here. NULL = none.
     email: Mapped[str | None] = mapped_column(String(254))
     email_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Put back from a message and not confirmed from inside the account since: no new password by e-mail (0078).
+    email_put_back_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Set by Change password and `recallspring reset-password` (migration 0038); NULL = unchanged since set-up.
     password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     timezone: Mapped[str] = mapped_column(String(64), nullable=False, server_default="Europe/Ljubljana")
@@ -229,8 +231,8 @@ class SignInLink(Base):
 
 
 class AccountNotice(Base):
-    """Shown to a learner until they close it: the operator made a sign-in link for them, or their password was
-    reset on the server (services/account_notices.py, migration 0076)."""
+    """Shown to a learner until they close it: the operator made a sign-in link for them, their password was reset on
+    the server or by e-mail, or an earlier address was put back (services/account_notices.py, migrations 0076, 0078)."""
 
     __tablename__ = "account_notices"
 
@@ -249,8 +251,9 @@ class AccountNotice(Base):
 
 class MailCode(Base):
     """A code sent to an e-mail address (ADR-016 §1, migration 0077): ``join`` and ``confirm`` are six digits typed into
-    the page (30 minutes, 5 tries); ``undo`` and ``cancel_link`` are long codes in a link. Only hashes are kept.
-    ``email`` is the address being confirmed, or for ``undo`` the one to put back."""
+    the page (30 minutes, 5 tries); ``undo``, ``cancel_link`` and ``new_password`` (0078) are long codes in a link.
+    Only hashes are kept. ``email`` is the address being confirmed or written to, or for ``undo`` the one to put
+    back."""
 
     __tablename__ = "mail_codes"
 
@@ -273,7 +276,7 @@ class MailCode(Base):
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
-        CheckConstraint("purpose IN ('join','confirm','undo','cancel_link')", name="purpose"),
+        CheckConstraint("purpose IN ('join','confirm','undo','cancel_link','new_password')", name="purpose"),
         Index("ix_mail_codes_email_folded", func.lower(email)),
     )
 

@@ -57,7 +57,7 @@ export function SignInRows() {
               {step === "password" ? "Close" : "Change"}
             </button>
           </div>
-          {step === "password" && <ChangePassword onDone={() => setStep(null)} />}
+          {step === "password" && <ChangePassword v={v} onDone={() => setStep(null)} />}
         </div>
         {v && <EmailRow v={v} />}
         <div id="passkeys">
@@ -104,15 +104,30 @@ function SignOutRow() {
   );
 }
 
-function ChangePassword({ onDone }: { onDone: () => void }) {
+/** The proof that it is the learner: their current password, or a passkey used for exactly this when they forgot it. */
+async function changePassword(current: string | null, next: string): Promise<SignInView> {
+  let proof: Record<string, unknown> = { current_password: current };
+  if (current === null) {
+    const opts = await request<Options>("/auth/confirm/passkey/options", { method: "POST" });
+    try {
+      proof = { passkey: { challenge_id: opts.challenge_id, credential: await getPasskey(opts.options) } };
+    } catch (e) {
+      throw browserError(e);
+    }
+  }
+  return request<SignInView>("/auth/password", { method: "POST", json: { ...proof, new_password: next } });
+}
+
+function ChangePassword({ v, onDone }: { v: SignInView | undefined; onDone: () => void }) {
   const qc = useQueryClient();
   const [current, setCurrent] = useState("");
+  const [forgot, setForgot] = useState(false); // the current password; a passkey stands in for it
   const [next, setNext] = useState("");
   const [again, setAgain] = useState("");
   const [local, setLocal] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const save = useMutation({
-    mutationFn: () => request<SignInView>("/auth/password", { method: "POST", json: { current_password: current, new_password: next } }),
+    mutationFn: () => changePassword(forgot ? null : current, next),
     onSuccess: (v) => {
       qc.setQueryData(KEY, v);
       setSaved(true);
@@ -144,10 +159,28 @@ function ChangePassword({ onDone }: { onDone: () => void }) {
   }
   return (
     <form className="assistant-steps stack" style={{ gap: 10 }} onSubmit={submit} aria-label="Change password">
-      <label className="field">
-        Current password
-        <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
-      </label>
+      {forgot ? (
+        <p className="small" style={{ margin: 0 }}>
+          Your passkey stands in for the current password; the browser asks for it when you save.{" "}
+          <button type="button" className="btn small" onClick={() => setForgot(false)}>
+            Use the password
+          </button>
+        </p>
+      ) : (
+        <>
+          <label className="field">
+            Current password
+            <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
+          </label>
+          {passkeyHere(v) && (
+            <div className="row">
+              <button type="button" className="btn small" onClick={() => setForgot(true)}>
+                Forgot it? Use a passkey
+              </button>
+            </div>
+          )}
+        </>
+      )}
       <label className="field">
         New password
         <input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} minLength={12} required />

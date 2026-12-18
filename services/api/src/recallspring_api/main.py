@@ -73,6 +73,7 @@ def create_app() -> FastAPI:
     # Per account across addresses (ADR-016 §10): password sign-in only.
     app.state.account_limiter = LoginRateLimiter(config.login_account_max_failures, config.login_failure_window_seconds)
     app.state.invitation_request_limiter = LoginRateLimiter(max_failures=5, window_seconds=3600)
+    app.state.forgot_password_limiter = LoginRateLimiter(max_failures=5, window_seconds=3600)
     errors.install(app)
     app.add_middleware(ProxyCheck)  # warns the operator about an untrusted proxy (proxy_check.py, 2026-12-10)
     app.add_middleware(BodyLimit)  # bodies bounded, and big ones only from signed-in callers (2026-12-06)

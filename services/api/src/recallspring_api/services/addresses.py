@@ -9,6 +9,10 @@ only the owner of the mailbox learns it, from the message.
 it for 7 days from the message, without signing in: that stops someone who got into the account from taking it over
 quietly. Undoing signs the account out everywhere.
 
+It also works for someone who broke into the old mailbox, perhaps the very reason the address was changed. So an
+address that was put back gets notices again but no link for a new password (new_password.py) until someone signed in,
+with the password or a passkey, says it is theirs (``keep``) or confirms another one. Waiting does not help.
+
 **Notices** go to the confirmed address when the password, a passkey or the address changes, and when the operator
 makes a sign-in link (which can be cancelled from the message), suspends or deletes the account. No address is ever
 written to the audit or a log.
@@ -20,7 +24,7 @@ import hashlib
 import hmac
 import secrets
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import func, select, update
@@ -31,7 +35,7 @@ from .. import clock
 from ..config import get_settings
 from ..errors import ApiError
 from ..models import AuthSession, Invitation, MailCode, SignInLink, User
-from . import mail
+from . import account_notices, mail
 from .events import audit
 
 CODE_MINUTES = 30
@@ -54,6 +58,15 @@ def in_use(db: Session, email: str, but: uuid.UUID | None = None) -> bool:
     if but is not None:
         query = query.where(User.id != but)
     return db.scalar(query.limit(1)) is not None
+
+
+def end_password_links(db: Session, user_id: uuid.UUID, now: datetime) -> None:
+    """Links by e-mail that could set a new password stop working: the password or the address changed."""
+    db.execute(
+        update(MailCode)
+        .where(MailCode.user_id == user_id, MailCode.purpose == "new_password", MailCode.used_at.is_(None))
+        .values(used_at=now)
+    )
 
 
 # ---------------------------------------------------------------- six digits to an address
@@ -209,6 +222,7 @@ def view(db: Session, user: User) -> dict[str, Any]:
         "address": user.email,
         "confirmed_at": user.email_confirmed_at.isoformat() if user.email_confirmed_at else None,
         "pending": {"address": pending.email, "expires_at": pending.expires_at.isoformat()} if pending else None,
+        "put_back": user.email is not None and user.email_put_back_at is not None,
     }
 
 
@@ -232,12 +246,14 @@ def confirm_change(db: Session, user: User, code: str, request_id: str | None) -
     row = _check_code(db, "confirm", code, user, None)
     old, now = user.email, clock.now()
     row.used_at = now
-    user.email, user.email_confirmed_at = row.email, now
+    user.email, user.email_confirmed_at, user.email_put_back_at = row.email, now, None
     try:
         db.flush()
     except IntegrityError:  # another account confirmed it a moment ago
         db.rollback()
         raise ApiError(409, "email_in_use", "This address already has an account here.") from None
+    end_password_links(db, user.id, now)
+    account_notices.address_settled(db, user.id)
     audit(
         db,
         actor_id=user.id,
@@ -251,13 +267,32 @@ def confirm_change(db: Session, user: User, code: str, request_id: str | None) -
         _tell_old_address(db, user, old, "was changed to another one")
 
 
+def keep(db: Session, user: User, request_id: str | None) -> None:
+    """Someone who is signed in and confirmed says that the address put back from a message is theirs."""
+    user = _locked(db, user)
+    if user.email is None or user.email_put_back_at is None:
+        return
+    user.email_put_back_at, user.email_confirmed_at = None, clock.now()
+    account_notices.address_settled(db, user.id)
+    audit(
+        db,
+        actor_id=user.id,
+        action="auth.email_kept",
+        target_type="user",
+        target_id=user.id,
+        request_id=request_id,
+    )
+
+
 def remove(db: Session, user: User, request_id: str | None) -> None:
     user = _locked(db, user)
     if mail.required():
         raise ApiError(409, "email_required", "An account here needs a confirmed address. You can change it instead.")
     if user.email is None:
         return
-    old, user.email, user.email_confirmed_at = user.email, None, None
+    old, user.email, user.email_confirmed_at, user.email_put_back_at = user.email, None, None, None
+    end_password_links(db, user.id, clock.now())
+    account_notices.address_settled(db, user.id)
     audit(
         db,
         actor_id=user.id,
@@ -368,7 +403,9 @@ def use_link(db: Session, code: str) -> dict[str, Any]:
     if in_use(db, row.email, user.id):
         raise ApiError(409, "email_in_use", "This address belongs to another account here now. Write to the operator.")
     newer = user.email
-    user.email, user.email_confirmed_at = row.email, now
+    user.email, user.email_confirmed_at, user.email_put_back_at = row.email, now, now
+    account_notices.address_settled(db, user.id)
+    account_notices.add(db, user.id, account_notices.PUT_BACK)
     # Every open code and undo of this account ends here: whoever changed the address cannot change it back.
     db.execute(update(MailCode).where(MailCode.user_id == user.id, MailCode.used_at.is_(None)).values(used_at=now))
     signed_out = (
@@ -395,7 +432,9 @@ def use_link(db: Session, code: str) -> dict[str, Any]:
             "Your address was taken off a RecallSpring account",
             [
                 f"The earlier address of the RecallSpring account {user.username} was put back from a message sent to "
-                "it, so this address no longer gets the account's messages. Everyone was signed out of the account."
+                "it, so this address no longer gets the account's messages. Everyone was signed out of the account.",
+                "If you did not expect this, someone may be reading the earlier mailbox. They cannot sign in with it: "
+                "sign in with your password or a passkey and change the address again, or write to the operator.",
             ],
             user_id=user.id,
             notice=True,
@@ -420,6 +459,13 @@ NOTICES: dict[str, tuple[str, str, str]] = {  # kind: (subject, what happened, w
         "A new password was set for your RecallSpring account {name} with a sign-in link from the operator. Everyone "
         "else was signed out.",
         NOT_YOU,
+    ),
+    "password_by_email": (
+        "Your RecallSpring password was changed",
+        "A new password was set for your RecallSpring account {name} with the link sent to this address. Everyone else "
+        "was signed out.",
+        "If it was not you, someone can read this mailbox: change its password first, then ask for another link on the "
+        "sign-in page, remove passkeys and connections you do not know, and write to the operator.",
     ),
     "password_on_server": (
         "Your RecallSpring password was reset",

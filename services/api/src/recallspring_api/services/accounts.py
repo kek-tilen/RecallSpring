@@ -430,12 +430,12 @@ def _learner(db: Session, operator: User, user_id: uuid.UUID, doing: str) -> Use
     return user
 
 
-def _end_sessions(db: Session, user_id: uuid.UUID, now: datetime) -> int:
+def end_sessions(db: Session, user_id: uuid.UUID, now: datetime) -> int:
     query = update(AuthSession).where(AuthSession.user_id == user_id, AuthSession.revoked_at.is_(None))
     return db.execute(query.values(revoked_at=now)).rowcount or 0
 
 
-def _withdraw_sign_in_links(db: Session, user_id: uuid.UUID, now: datetime) -> None:
+def withdraw_sign_in_links(db: Session, user_id: uuid.UUID, now: datetime) -> None:
     db.execute(
         update(SignInLink)
         .where(SignInLink.user_id == user_id, SignInLink.used_at.is_(None), SignInLink.withdrawn_at.is_(None))
@@ -445,7 +445,7 @@ def _withdraw_sign_in_links(db: Session, user_id: uuid.UUID, now: datetime) -> N
 
 def _shut_out(db: Session, user_id: uuid.UUID, now: datetime) -> tuple[int, int]:
     """End every way into the account: sessions, connector tokens and sign-in links. Returns (sessions, tokens)."""
-    sessions = _end_sessions(db, user_id, now)
+    sessions = end_sessions(db, user_id, now)
     tokens = (
         db.execute(
             update(ConnectorToken)
@@ -454,7 +454,7 @@ def _shut_out(db: Session, user_id: uuid.UUID, now: datetime) -> tuple[int, int]
         ).rowcount
         or 0
     )
-    _withdraw_sign_in_links(db, user_id, now)
+    withdraw_sign_in_links(db, user_id, now)
     oauth.end_grants(db, user_id, "account_closed")
     return sessions, tokens
 
@@ -556,7 +556,7 @@ def create_sign_in_link(
     if user.suspended_at is not None:
         raise ApiError(409, "account_suspended", "Resume this account before you make a sign-in link for it.")
     now = clock.now()
-    _withdraw_sign_in_links(db, user.id, now)
+    withdraw_sign_in_links(db, user.id, now)
     code = new_code()
     row = SignInLink(
         user_id=user.id,
@@ -615,9 +615,10 @@ def use_sign_in_link(db: Session, code: str, new_password: str) -> User:
     now = clock.now()
     user.password_hash = hash_password(new_password)
     user.password_changed_at = now
-    signed_out = _end_sessions(db, user.id, now)
+    signed_out = end_sessions(db, user.id, now)
     oauth.end_grants(db, user.id, "password_changed")  # assistants that signed in sign in again; tokens stay
     row.used_at = now
+    addresses.end_password_links(db, user.id, now)
     account_notices.link_used(db, row.id)
     audit(
         db,

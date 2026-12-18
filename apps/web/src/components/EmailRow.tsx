@@ -37,6 +37,7 @@ export function CodeField({ code, setCode, address, autoFocus = false }: { code:
 type Todo = { kind: "send"; address: string } | { kind: "remove" };
 
 function summary(e: EmailView): string {
+  if (e.address && e.put_back) return `${e.address} · put back, waits for you to confirm it`;
   if (e.address) return `${e.address}${e.confirmed_at ? ` · confirmed ${dateLabel(e.confirmed_at)}` : ""}`;
   return e.required ? "None yet · needed to tell you about changes to your sign-in" : "None · optional, to tell you about changes to your sign-in";
 }
@@ -62,7 +63,55 @@ export function EmailRow({ v }: { v: SignInView }) {
           {open ? "Close" : e.address ? "Change" : "Add"}
         </button>
       </div>
+      {e.put_back && !open && <PutBack v={v} />}
       {open && <ChangeEmail v={v} e={e} onDone={() => setOpen(false)} />}
+    </div>
+  );
+}
+
+/** The address came back from a message (2026-12-18): someone reading an old mailbox could have done it, so it gets no
+ * link for a new password until a signed-in learner says it is theirs. */
+function PutBack({ v }: { v: SignInView }) {
+  const qc = useQueryClient();
+  const [asking, setAsking] = useState(false);
+  const keep = useMutation({
+    mutationFn: () => request<SignInView>("/auth/email/keep", { method: "POST" }),
+    onSuccess: (next) => {
+      qc.setQueryData(signInKey, next);
+      void qc.invalidateQueries({ queryKey: ["dashboard"] });
+    },
+  });
+  if (asking) {
+    return (
+      <ConfirmItIsYou
+        v={v}
+        why="Before the address is confirmed as yours."
+        onCancel={() => setAsking(false)}
+        onConfirmed={(next) => {
+          qc.setQueryData(signInKey, next);
+          setAsking(false);
+          keep.mutate();
+        }}
+      />
+    );
+  }
+  return (
+    <div className="assistant-steps stack" style={{ gap: 8 }}>
+      <p className="small" style={{ margin: 0 }}>
+        This address was put back with a link from a message. Is it yours, and does only you read it? Until you confirm it, a forgotten password cannot be
+        replaced by email.
+      </p>
+      {keep.error && <ErrorNote error={keep.error} />}
+      <div className="row">
+        <button
+          type="button"
+          className="btn primary small"
+          disabled={keep.isPending}
+          onClick={() => (confirmedNow(qc.getQueryData<SignInView>(signInKey)) ? keep.mutate() : setAsking(true))}
+        >
+          {keep.isPending ? "Saving…" : "It is mine, keep it"}
+        </button>
+      </div>
     </div>
   );
 }

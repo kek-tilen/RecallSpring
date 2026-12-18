@@ -5,7 +5,8 @@ RecallSpring works without email. With a mail server it can:
 - send an invitation straight to the person, so only they ever see the link;
 - confirm each account's email address with a six-digit code;
 - tell a learner when their password, a passkey or their address changes, when you make a sign-in link for them
-  (they can cancel it from the message), and when you suspend, resume or delete their account.
+  (they can cancel it from the message), and when you suspend, resume or delete their account;
+- send a link to someone who forgot their password.
 
 It sends nothing else: no news, no study reminders, no course names or anything a learner wrote. Messages are plain
 text, without pictures or tracking.
@@ -55,6 +56,22 @@ nothing is sent.
 
 Changing an address needs the password or a passkey again and the code from the new address. The old address is told and
 can undo the change for 7 days.
+
+## A forgotten password
+
+With email on, the sign-in page has **Forgot your password?**. The learner types their address and gets a link that
+works once, for 1 hour. A new password signs everyone else out, assistants included; the learner then sees which
+passkeys and connector tokens still open the account and can remove them.
+
+- The page says the same whether or not the address has an account. An address without one gets no message.
+- At most 3 messages an hour and 6 a day go to one address, and a third of `RS_MAIL_DAILY_LIMIT` in all. Your phone
+  gets an alert when that third is used up: someone may be asking in bulk.
+- **Your own account, the operator's, gets no link,** because it runs the server. Sign in with a passkey and change the
+  password in Settings, or run `recallspring reset-password --username <name>` on the server.
+- **An address that was put back from a message gets no link** until the learner signs in and confirms it in Settings ›
+  Account & system › Sign-in. Otherwise someone reading an old mailbox could put it back and take the account. A
+  learner who cannot sign in then needs a sign-in link from you, after you checked that it is them.
+- Whoever reads a learner's current mailbox can set a new password with it, as with any service that does this.
 
 The [Privacy Notice](https://recallspring.org/privacy/) says what is sent and names the mail service of RecallSpring
 Cloud. If you use another one, tell your learners which.

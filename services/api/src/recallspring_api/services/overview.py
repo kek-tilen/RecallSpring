@@ -474,10 +474,12 @@ _EVENT_TEXT = {
     "auth.password_changed": "Password changed",
     "auth.password_reset": "Password reset on the server",
     "auth.password_reset_by_link": "New password set with a link from the operator",
+    "auth.password_reset_by_email": "New password set with a link sent by email",
     "auth.sign_in_link_cancelled": "Sign-in link from the operator cancelled",
     "auth.email_changed": "Email address confirmed",
     "auth.email_removed": "Email address removed",
     "auth.email_undone": "Earlier email address put back from a message",
+    "auth.email_kept": "Email address that was put back confirmed",
     "account.sign_in_link_created": "Sign-in link made for a learner",
     "account.suspended": "Account suspended",
     "account.resumed": "Account resumed",
@@ -611,10 +613,15 @@ def _detail(event_type: str, payload: dict[str, Any]) -> str | None:
     if event_type == "account.sign_in_link_created":
         how = account_notices.CHECKED.get(str(payload.get("checked")))
         return f"identity check: {how}" if how else None
-    if event_type in ("auth.password_changed", "auth.password_reset", "auth.password_reset_by_link"):
+    if event_type in (
+        "auth.password_changed",
+        "auth.password_reset",
+        "auth.password_reset_by_link",
+        "auth.password_reset_by_email",
+    ):
         n = payload.get("signed_out") or 0
         other = "other " if event_type == "auth.password_changed" else ""
-        return f"{n} {other}session{'' if n == 1 else 's'} signed out"
+        return f"{n} {other}session{'' if n == 1 else 's'} signed out" if n else None
     if event_type in ("focus.completed", "focus.stopped"):
         return f"{payload.get('minutes')} of {payload.get('planned_minutes')} min"
     if event_type in ("focus.deleted", "focus.restored"):

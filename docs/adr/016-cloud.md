@@ -48,8 +48,8 @@ Decisions of 2026-12-06:
   every session and revokes every connector token; *Delete account* is the learner's own flow (§2) or the
   operator's with the same confirmation.
 - **Getting back in:** for the beta the operator resets a password (`recallspring reset-password` or the accounts
-  view, which shows a one-time setup link instead of a password). Self-service recovery and a second factor come with
-  open sign-up, not before; email came first (below).
+  view, which shows a one-time setup link instead of a password). Where email is set up, a
+  learner does it themselves (below). A second factor comes with open sign-up, not before.
   - *Who may make the link, and who is told (2026-12-18):* the link gives control of the account, so the operator
     confirms it is them (password or passkey, 5 minutes) and says how they checked that the request came from the
     learner: in person, through a contact they already had, or another way. The learner sees it on Today and in
@@ -60,7 +60,7 @@ Decisions of 2026-12-06:
     next sign-in, and whoever controls the server or its database can bypass all of it.
 - **Email (2026-12-18):** optional on a self-hosted server; on Cloud, once a mail server is set, every new account has a
   confirmed address. Existing accounts are asked on Today and never locked out.
-  - *Why:* it reaches a learner who is signed out, and it is the way password recovery will work.
+  - *Why:* it reaches a learner who is signed out, and it is the way back in after a forgotten password.
   - *What is sent:* codes, invitations and notices about the account's sign-in. Never news, reminders, course names or
     anything a learner wrote. Plain text, no tracking.
   - *How an address is confirmed:* six digits typed into the page. An invitation RecallSpring emailed confirms the
@@ -69,6 +69,11 @@ Decisions of 2026-12-06:
     everyone out by doing so.
   - *No hints:* asking for a code gives the same answer whether or not the address has an account here; only its
     mailbox is told.
+  - *A forgotten password (2026-12-18):* a link to the confirmed address, once, 1 hour; the page never says whether an
+    address has an account. The operator's account gets none, because a mailbox alone must not open the server. An
+    address that was put back with the undo link gets none until a signed-in learner confirms it: RecallSpring cannot
+    tell a learner undoing a thief's change from a thief in the old mailbox, so undoing never leads into the account by
+    itself. A learner who signs in with a passkey can set a new password without the old one.
   - *Any SMTP server,* so the provider is a setting, not a dependency. A queue in the database sends again when the
     mail server is down.
 

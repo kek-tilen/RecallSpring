@@ -86,8 +86,8 @@ export function FromEmailPage() {
     return (
       <Frame title="Your address is back">
         <p className="small">
-          Messages about {link.username} go to {link.address} again, and everyone was signed out. Now sign in and change your password. If you cannot sign in, write to the
-          operator of this RecallSpring.
+          Messages about {link.username} go to {link.address} again, and everyone was signed out. Now sign in, change your password, and confirm the address in Settings ›
+          Account &amp; system › Sign-in. Until then a forgotten password cannot be replaced by email; if you cannot sign in, write to the operator of this RecallSpring.
         </p>
         <p className="small">
           <Link to="/login">Sign in</Link>

@@ -81,7 +81,7 @@ Once an account exists, no new link is made.
 phone notifications under Settings › Server › Alerts. The notification contains no email address. Use the existing
 invitation flow to make a one-time link and send it to the person.
 
-RecallSpring can also email invitations and tell learners when their sign-in changes: [docs/email.md](email.md)
+RecallSpring can also email invitations, sign-in notices and links for a forgotten password: [docs/email.md](email.md)
 (optional).
 
 Name yourself as this server's operator: set `RS_OPERATOR_NAME` (a name) and

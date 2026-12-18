@@ -260,4 +260,26 @@ describe("Settings › Sign-in", () => {
     expect(await screen.findByText(/Other browsers and devices are signed out/)).toBeTruthy();
     expect(calls.find((c) => c.url.endsWith("/auth/password"))?.body).toEqual({ current_password: "old one", new_password: "a long new password" });
   });
+
+  it("lets a passkey stand in for a forgotten password", async () => {
+    const calls = serve({ "/auth/passkeys": () => view([laptop]), "/auth/confirm/passkey/options": () => options, "/auth/password": () => view([laptop]) });
+    renderWith(<SignInRows />);
+    fireEvent.click(await screen.findByRole("button", { name: "Change" }));
+    fireEvent.click(screen.getByRole("button", { name: "Forgot it? Use a passkey" }));
+    expect(screen.queryByLabelText("Current password")).toBeNull();
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "a long new password" } });
+    fireEvent.change(screen.getByLabelText("New password again"), { target: { value: "a long new password" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save password" }));
+    expect(await screen.findByText(/Other browsers and devices are signed out/)).toBeTruthy();
+    const sent = calls.find((c) => c.url.endsWith("/auth/password"))?.body as Record<string, unknown>;
+    expect(Object.keys(sent).sort()).toEqual(["new_password", "passkey"]);
+    expect(sent.passkey).toMatchObject({ challenge_id: "c1" });
+  });
+
+  it("offers no passkey for it where there is none", async () => {
+    serve({ "/auth/passkeys": () => view() });
+    renderWith(<SignInRows />);
+    fireEvent.click(await screen.findByRole("button", { name: "Change" }));
+    expect(screen.queryByRole("button", { name: "Forgot it? Use a passkey" })).toBeNull();
+  });
 });

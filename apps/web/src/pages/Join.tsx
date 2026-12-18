@@ -112,7 +112,7 @@ function PasswordReveal({ field, name, shown, onToggle }: {
   );
 }
 
-function PasswordFields({ password, setPassword, repeat, setRepeat, label = "Password", allowReveal = false }: {
+export function PasswordFields({ password, setPassword, repeat, setRepeat, label = "Password", allowReveal = false }: {
   password: string;
   setPassword: (v: string) => void;
   repeat: string;

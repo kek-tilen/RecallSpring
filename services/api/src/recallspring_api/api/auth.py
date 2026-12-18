@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import exists, select, text, update
 from sqlalchemy.orm import Session
 
@@ -33,6 +33,7 @@ from ..services import (
     alerts,
     invitation_requests,
     mail,
+    new_password,
     oauth,
     passkeys,
     timezones,
@@ -77,14 +78,22 @@ def login(payload: LoginIn, request: Request, db: Session = Depends(get_db)) -> 
 
 
 def _signed_in(
-    db: Session, user: User, request: Request, status_code: int = 200, method: str = "password"
+    db: Session,
+    user: User,
+    request: Request,
+    status_code: int = 200,
+    method: str = "password",
+    confirmed: bool = False,
 ) -> JSONResponse:
     """Start a session for ``user`` (audited) and set its cookies. Over HTTPS (also behind a trusted proxy that says
-    so) the cookies are always Secure, even where RS_COOKIE_SECURE is off for http://127.0.0.1 (Docker)."""
+    so) the cookies are always Secure, even where RS_COOKIE_SECURE is off for http://127.0.0.1 (Docker).
+    ``confirmed``: they chose the password just now, so it is them for the usual 5 minutes."""
     refuse_suspended(user)  # every way of signing in ends here (password, passkey, first run)
     settings = get_settings()
     secure = settings.cookie_secure or request.url.scheme == "https"
     token, csrf, session = create_session(db, user, settings.session_ttl_hours)
+    if confirmed:
+        session.confirmed_at = clock.now()
     audit(db, actor_id=user.id, action="auth.login", details={"method": method} if method != "password" else None)
     db.commit()
 
@@ -134,8 +143,18 @@ class ConfirmIn(BaseModel):
 
 
 class PasswordIn(BaseModel):
-    current_password: str = Field(min_length=1, max_length=1024)
+    """The current password, or a passkey used for exactly this (``/auth/confirm/passkey/options``) by a learner who
+    forgot it."""
+
+    current_password: str | None = Field(default=None, min_length=1, max_length=1024)
+    passkey: PasskeyFinishIn | None = None
     new_password: str = Field(min_length=12, max_length=256)
+
+    @model_validator(mode="after")
+    def one_proof(self) -> PasswordIn:
+        if (self.current_password is None) == (self.passkey is None):
+            raise ValueError("Send the current password or a passkey.")
+        return self
 
 
 class PasskeyRenameIn(BaseModel):
@@ -198,6 +217,15 @@ def confirm_email(
     addresses.confirm_change(db, ctx.user, payload.code, ctx.request_id)
     db.commit()
     background.add_task(mail.deliver)
+    return _fresh_view(db, ctx)
+
+
+@router.post("/email/keep")
+def keep_email(ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """The address put back from a message is the learner's own: a forgotten password works by e-mail again."""
+    passkeys.require_confirmed(ctx.session)
+    addresses.keep(db, ctx.user, ctx.request_id)
+    db.commit()
     return _fresh_view(db, ctx)
 
 
@@ -399,8 +427,12 @@ def remove_passkey(
 
 
 def set_password(db: Session, user: User, new_password: str, keep_session: uuid.UUID | None) -> int:
-    """New password; every other session is signed out (all of them when ``keep_session`` is None)."""
+    """New password; every other session is signed out (all of them when ``keep_session`` is None), and links that could
+    set another one stop working."""
     now = clock.now()
+    accounts.withdraw_sign_in_links(db, user.id, now)
+    db.scalar(select(User.id).where(User.id == user.id).with_for_update())  # the order a link uses: no deadlock
+    addresses.end_password_links(db, user.id, now)
     user.password_hash = hash_password(new_password)
     user.password_changed_at = now
     query = update(AuthSession).where(AuthSession.user_id == user.id, AuthSession.revoked_at.is_(None))
@@ -415,13 +447,22 @@ def change_password(
     request: Request,
     background: BackgroundTasks,
     ctx: Ctx = Depends(csrf_ctx),
+    origin: str | None = Header(default=None),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     limiter, key = _limiter(request), f"{_client(request)}|{ctx.user.username}"
     if limiter.blocked(key):
         raise ApiError(429, "too_many_attempts", "Too many failed attempts. Try again later.")
     user = db.merge(ctx.user)
-    if not verify_password(user.password_hash, payload.current_password):
+    if payload.passkey is not None:
+        try:
+            used = payload.passkey
+            passkeys.authenticate(db, origin, "confirm", used.challenge_id, used.credential, ctx.session)
+        except ApiError as exc:
+            if exc.status == 401:
+                limiter.record_failure(key)
+            raise
+    elif not verify_password(user.password_hash, payload.current_password or ""):
         limiter.record_failure(key)
         raise ApiError(401, "invalid_credentials", "The current password is not right.")
     limiter.reset(key)
@@ -506,12 +547,14 @@ def operator_info() -> dict[str, Any]:
 @router.get("/setup")
 def setup_status(request: Request, db: Session = Depends(get_db)) -> dict[str, object]:
     """Whether this install still needs its first account, whether this browser may create it, and whether a
-    visitor without an account may ask for an invitation (Cloud only, 2026-12-17)."""
+    visitor without an account may ask for an invitation (Cloud only, 2026-12-17). ``password_by_email``: whether
+    this server can send a link to someone who forgot their password."""
     needs = not _has_users(db)
     return {
         "needs_setup": needs,
         "refusal": _first_run_refusal(request) if needs else None,
         "invitation_requests": get_settings().deployment == "cloud",
+        "password_by_email": not needs and mail.ready(),
     }
 
 
@@ -725,3 +768,51 @@ def use_sign_in_link(
     request.app.state.account_limiter.reset(user.username)  # the new password works at once (ADR-016 §10)
     background.add_task(mail.deliver)
     return _signed_in(db, user, request, method="sign_in_link")
+
+
+# ---------------------------------------------------------------- forgotten password (services/new_password.py)
+
+
+@router.post("/forgot-password", status_code=202)
+def forgot_password(payload: EmailIn, request: Request, background: BackgroundTasks) -> JSONResponse:
+    """Ask for a link to choose a new password. The answer is always the same and comes before the work, so it never
+    says whether the address has an account."""
+    mail.require_ready()
+    if _cross_site(request, same_origin_ok=True):
+        raise ApiError(403, "cross_site", "Open the sign-in page in RecallSpring itself.")
+    limiter: LoginRateLimiter = request.app.state.forgot_password_limiter
+    client = _client(request)
+    if limiter.blocked(client):
+        raise ApiError(429, "too_many_attempts", "Too many requests from here. Try again in an hour.")
+    limiter.record_failure(client)
+    background.add_task(new_password.send_link, mail.check_address(payload.email))
+    return JSONResponse({"accepted": True}, status_code=202, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/new-password")
+def new_password_status(payload: CodeIn, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Whether a link from the message can still be used, and for which account. Opening it changes nothing."""
+    limiter, key = _link_limit(request, "new-password")
+    user = new_password.link_user(db, payload.code)
+    if user is None:
+        limiter.record_failure(key)
+        return {"valid": False, "username": None}
+    return {"valid": True, "username": user.username}
+
+
+@router.post("/new-password/use", response_model=SessionOut)
+def use_new_password_link(
+    payload: NewPasswordIn, request: Request, background: BackgroundTasks, db: Session = Depends(get_db)
+) -> JSONResponse:
+    """Choose a new password with the link from the message, then sign in. Every other session ends."""
+    if _cross_site(request, same_origin_ok=True):
+        raise ApiError(403, "cross_site", "Open the link from the message in RecallSpring itself.")
+    limiter, key = _link_limit(request, "new-password")
+    try:
+        user = new_password.use_link(db, payload.code, payload.new_password)
+    except ApiError:
+        limiter.record_failure(key)
+        raise
+    request.app.state.account_limiter.reset(user.username)
+    background.add_task(mail.deliver)
+    return _signed_in(db, user, request, method="email_link", confirmed=True)

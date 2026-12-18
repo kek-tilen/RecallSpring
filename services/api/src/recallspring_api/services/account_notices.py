@@ -3,8 +3,9 @@
 
 A sign-in link from the operator gives whoever opens it control of the account, so the learner sees it on Today and
 in Settings › Sign-in: while the link waits they can cancel it, and once it was used they are told the password
-changed. ``recallspring reset-password`` on the server leaves the same notice. Closing a notice hides it there;
-History keeps the event.
+changed. ``recallspring reset-password`` on the server and a link by e-mail (new_password.py) leave the same notice,
+and so does an earlier address that was put back from a message. Closing a notice hides it there; History keeps the
+event.
 """
 
 from __future__ import annotations
@@ -22,6 +23,9 @@ from .events import audit
 
 LINK = "sign_in_link"
 COMMAND = "password_command"
+BY_EMAIL = "password_by_email"
+PUT_BACK = "address_put_back"
+STATES = {COMMAND: "reset", BY_EMAIL: "emailed", PUT_BACK: "put_back"}  # without a link of their own
 
 # How the operator says they checked that the request came from the learner: in the audit, and shown to the learner.
 CHECKED = {
@@ -40,6 +44,15 @@ def add(
 def link_used(db: Session, link_id: uuid.UUID) -> None:
     """The password changed: show the notice (again), also when the learner closed it while the link waited."""
     db.execute(update(AccountNotice).where(AccountNotice.link_id == link_id).values(closed_at=None))
+
+
+def address_settled(db: Session, user_id: uuid.UUID) -> None:
+    """The address was confirmed or changed from inside the account: nothing left to decide about it."""
+    db.execute(
+        update(AccountNotice)
+        .where(AccountNotice.user_id == user_id, AccountNotice.kind == PUT_BACK, AccountNotice.closed_at.is_(None))
+        .values(closed_at=clock.now())
+    )
 
 
 def open_notices(db: Session, user: User) -> list[dict[str, Any]]:
@@ -63,7 +76,7 @@ def open_notices(db: Session, user: User) -> list[dict[str, Any]]:
             else:
                 continue
         else:
-            state, at = "reset", notice.created_at
+            state, at = STATES[notice.kind], notice.created_at
         items.append(
             {
                 "id": str(notice.id),
@@ -88,6 +101,14 @@ TODAY = {
     "reset": (
         "Your password was reset on the server",
         "If you did not ask for it, see what to do in Settings › Account & system › Sign-in.",
+    ),
+    "emailed": (
+        "Your password was set with a link sent to your email address",
+        "If that was not you, see what to do in Settings › Account & system › Sign-in.",
+    ),
+    "put_back": (
+        "Your earlier email address was put back",
+        "Confirm it or change it in Settings › Account & system › Sign-in.",
     ),
 }
 

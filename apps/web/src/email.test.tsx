@@ -119,6 +119,25 @@ describe("Settings › Sign-in › Email", () => {
     expect(screen.queryByRole("button", { name: "Remove the address" })).toBeNull();
   });
 
+  it("asks whether an address that was put back is the learner's", async () => {
+    const back = { ...ana, put_back: true };
+    const notice = { id: "n1", state: "put_back" as const, at: "2026-12-18T10:00:00Z", expires_at: null, checked: null };
+    const calls = serve({
+      "GET /auth/passkeys": { ...view(back), notices: [notice] },
+      "POST /auth/confirm": { ...view(back, true), notices: [notice] },
+      "POST /auth/email/keep": view(ana, true),
+    });
+    show(<SignInRows />);
+    expect(await screen.findByText(/waits for you to confirm it/)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Your earlier email address was put back" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "It is mine, keep it" }));
+    expect(calls.some((c) => c.path === "/auth/email/keep")).toBe(false); // you again first
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "x" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText(/ana@example.org · confirmed 18 Dec 2026/)).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Your earlier email address was put back" })).toBeNull();
+  });
+
   it("is not there when this RecallSpring sends no email", async () => {
     serve({ "GET /auth/passkeys": view({ ...none, offered: false, required: false }) });
     show(<SignInRows />);

@@ -31,6 +31,8 @@ const TITLE: Record<AccountNotice["state"], string> = {
   waiting: "The operator made a link that can set a new password for your account",
   used: "Your password was set with a link from the operator",
   reset: "Your password was reset on the server",
+  emailed: "Your password was set with a link sent to your email address",
+  put_back: "Your earlier email address was put back",
 };
 
 function Notice({ n, onCancelled }: { n: AccountNotice; onCancelled: () => void }) {
@@ -58,6 +60,11 @@ function Notice({ n, onCancelled }: { n: AccountNotice; onCancelled: () => void 
       </p>
       {waiting ? (
         <p style={{ margin: 0 }}>Whoever opens the link can sign in as you. If you did not ask for it, cancel it.</p>
+      ) : n.state === "put_back" ? (
+        <p style={{ margin: 0 }}>
+          Someone used the link in the message to that mailbox. If it was you, confirm the address below and change your password. If not, someone
+          else may be reading the mailbox: set another address below. Until then a forgotten password cannot be replaced by email.
+        </p>
       ) : (
         <p style={{ margin: 0 }}>
           If that was not you, someone else may know your password: change it below, remove passkeys and connections you do not know, and
@@ -72,7 +79,7 @@ function Notice({ n, onCancelled }: { n: AccountNotice; onCancelled: () => void 
           </button>
         )}
         <button type="button" className="btn small" disabled={act.isPending} onClick={() => act.mutate("close")}>
-          {waiting ? "I asked for it" : "It was me"}
+          {waiting ? "I asked for it" : n.state === "put_back" ? "Close" : "It was me"}
         </button>
       </div>
     </section>
