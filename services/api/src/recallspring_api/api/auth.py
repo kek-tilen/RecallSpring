@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, Header, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import exists, select, text, update
@@ -15,7 +16,7 @@ from ..config import get_settings
 from ..db import get_db
 from ..deps import Ctx, csrf_ctx, current_ctx
 from ..errors import ApiError
-from ..models import AuthSession, User
+from ..models import AuthSession, SecondStep, User
 from ..schemas import FirstRunIn, LoginIn, SessionOut, UserOut
 from ..security import (
     CSRF_COOKIE,
@@ -36,6 +37,7 @@ from ..services import (
     new_password,
     oauth,
     passkeys,
+    second_step,
     timezones,
 )
 from ..services.events import audit
@@ -43,9 +45,14 @@ from ..services.operators import refuse_suspended
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
+SECOND_COOKIE = "rs_second"  # this browser gave the right password and still owes the second step (second_step.py)
+SECOND_PATH = "/api/v1/auth/second-step"
 
-@router.post("/login", response_model=SessionOut)
+
+@router.post("/login", response_model=SessionOut, responses={202: {"description": "The second step comes next."}})
 def login(payload: LoginIn, request: Request, db: Session = Depends(get_db)) -> JSONResponse:
+    """Sign in with the password. With two-step sign-in on, the answer is 202 without a session: it says what the
+    second step can be, and ``/auth/second-step`` takes it from the same browser within 5 minutes."""
     limiter: LoginRateLimiter = request.app.state.login_limiter
     per_account: LoginRateLimiter = request.app.state.account_limiter
     client = request.client.host if request.client else "unknown"
@@ -84,17 +91,32 @@ def _signed_in(
     status_code: int = 200,
     method: str = "password",
     confirmed: bool = False,
+    second: str | None = None,
 ) -> JSONResponse:
     """Start a session for ``user`` (audited) and set its cookies. Over HTTPS (also behind a trusted proxy that says
     so) the cookies are always Secure, even where RS_COOKIE_SECURE is off for http://127.0.0.1 (Docker).
-    ``confirmed``: they chose the password just now, so it is them for the usual 5 minutes."""
-    refuse_suspended(user)  # every way of signing in ends here (password, passkey, first run)
+    ``confirmed``: they chose the password just now, so it is them for the usual 5 minutes.
+
+    Every way of signing in ends here (password, passkey, links, first run), so this is also where two-step sign-in is
+    asked for: ``second`` is what was given (``app``, ``recovery_code``, ``passkey``). Without it the browser gets no
+    session, only a started sign-in. With it, it is them for the usual 5 minutes."""
+    refuse_suspended(user)
     settings = get_settings()
     secure = settings.cookie_secure or request.url.scheme == "https"
+    # Waits for someone turning two-step sign-in on this moment, who then ends this session or is seen here.
+    db.scalar(select(User.id).where(User.id == user.id).with_for_update(read=True))
+    step = second_step.find(db, user.id)
+    if step is not None and second is None:
+        return _second_step_next(db, user, request, method, step, secure)
     token, csrf, session = create_session(db, user, settings.session_ttl_hours)
-    if confirmed:
+    if confirmed or step is not None:
         session.confirmed_at = clock.now()
-    audit(db, actor_id=user.id, action="auth.login", details={"method": method} if method != "password" else None)
+    if second == "passkey":
+        second_step.passkey_used(db, user.id)
+    details = {"method": method} if method != "password" else {}
+    if step is not None and method != "passkey":
+        details["second"] = str(second)
+    audit(db, actor_id=user.id, action="auth.login", details=details or None)
     db.commit()
 
     body = SessionOut(user=UserOut.model_validate(user), expires_at=session.expires_at).model_dump(mode="json")
@@ -110,7 +132,117 @@ def _signed_in(
         path="/",
     )
     response.set_cookie(CSRF_COOKIE, csrf, max_age=max_age, httponly=False, secure=secure, samesite="strict", path="/")
+    response.delete_cookie(SECOND_COOKIE, path=SECOND_PATH)
     return response
+
+
+# ---------------------------------------------------------------- the second step (services/second_step.py)
+
+
+class PasskeyFinishIn(BaseModel):
+    challenge_id: str = Field(min_length=8, max_length=64)
+    credential: dict[str, Any]
+
+
+class SecondCodeIn(BaseModel):
+    """Six digits from the authenticator app, or a recovery code."""
+
+    code: str = Field(min_length=6, max_length=40)
+
+
+def _rp(request: Request) -> str | None:
+    """The address passkeys belong to where this page is open."""
+    where = passkeys.party(request.headers.get("origin"))
+    return where.rp_id if where else None
+
+
+def _second_step_next(
+    db: Session, user: User, request: Request, method: str, step: SecondStep, secure: bool
+) -> JSONResponse:
+    ways = second_step.ways(db, step, _rp(request))
+    db.commit()
+    body = {"second_step": ways, "minutes": second_step.STARTED_MINUTES}
+    response = JSONResponse(body, status_code=202, headers={"Cache-Control": "no-store"})
+    response.set_cookie(
+        SECOND_COOKIE,
+        second_step.start(user, method),
+        max_age=second_step.STARTED_MINUTES * 60,
+        httponly=True,
+        secure=secure,
+        samesite="strict",
+        path=SECOND_PATH,
+    )
+    return response
+
+
+def _second_limiter(request: Request) -> LoginRateLimiter:
+    return request.app.state.second_step_limiter
+
+
+def _same_site(request: Request) -> None:
+    if _cross_site(request, same_origin_ok=True):
+        raise ApiError(403, "cross_site", "Open the sign-in page in RecallSpring itself.")
+
+
+@router.post("/second-step", response_model=SessionOut)
+def second_step_code(
+    payload: SecondCodeIn,
+    request: Request,
+    background: BackgroundTasks,
+    rs_second: str | None = Cookie(default=None),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    """Finish a sign-in that started in this browser, with an app code or a recovery code."""
+    _same_site(request)
+    key, found, user = second_step.started(db, rs_second)
+    background.add_task(mail.deliver)
+    try:
+        used = second_step.check(db, user, payload.code, _second_limiter(request), _client(request))
+    except ApiError as exc:
+        if exc.code == "second_step_wrong":
+            second_step.wrong_again(db, key, found)
+        raise
+    second_step.finish(key)
+    return _signed_in(db, user, request, method=found.method, second=used)
+
+
+@router.post("/second-step/passkey/options")
+def second_step_passkey_options(
+    request: Request,
+    rs_second: str | None = Cookie(default=None),
+    origin: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    _same_site(request)
+    _, _, user = second_step.started(db, rs_second)
+    body = passkeys.authentication_options(origin, "second", db, user, client=_client(request))
+    return JSONResponse(body, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/second-step/passkey", response_model=SessionOut)
+def second_step_passkey(
+    payload: PasskeyFinishIn,
+    request: Request,
+    rs_second: str | None = Cookie(default=None),
+    origin: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    _same_site(request)
+    key, found, user = second_step.started(db, rs_second)
+    try:
+        _passkey_of(db, user, origin, "second", payload)
+    except ApiError as exc:
+        if exc.status == 401:
+            second_step.wrong_again(db, key, found)
+        raise
+    second_step.finish(key)
+    return _signed_in(db, user, request, method=found.method, second="passkey")
+
+
+def _passkey_of(db: Session, user: User, origin: str | None, purpose: str, given: PasskeyFinishIn) -> None:
+    row = passkeys.authenticate(db, origin, purpose, given.challenge_id, given.credential)
+    if row.user_id != user.id:  # a prompt for another account
+        raise ApiError(401, "passkey_failed", "That passkey did not work here. Try again or use a code.")
 
 
 @router.post("/logout", status_code=204)
@@ -133,13 +265,11 @@ def session_info(ctx: Ctx = Depends(current_ctx)) -> SessionOut:
 # ---------------------------------------------------------------- passkeys and password (docs/08 -> Passkeys)
 
 
-class PasskeyFinishIn(BaseModel):
-    challenge_id: str = Field(min_length=8, max_length=64)
-    credential: dict[str, Any]
-
-
 class ConfirmIn(BaseModel):
+    """``code``: an app or recovery code, needed with two-step sign-in on."""
+
     password: str = Field(min_length=1, max_length=1024)
+    code: str | None = Field(default=None, min_length=6, max_length=40)
 
 
 class PasswordIn(BaseModel):
@@ -148,6 +278,7 @@ class PasswordIn(BaseModel):
 
     current_password: str | None = Field(default=None, min_length=1, max_length=1024)
     passkey: PasskeyFinishIn | None = None
+    code: str | None = Field(default=None, min_length=6, max_length=40)  # with the password, as in ConfirmIn
     new_password: str = Field(min_length=12, max_length=256)
 
     @model_validator(mode="after")
@@ -179,7 +310,17 @@ def _sign_in_view(db: Session, ctx: Ctx) -> dict[str, Any]:
         **passkeys.view(db, ctx.user, ctx.session),
         "notices": account_notices.open_notices(db, ctx.user),
         "email": addresses.view(db, ctx.user),
+        "second_step": second_step.view(db, ctx.user),
     }
+
+
+def _second_too(db: Session, user: User, code: str | None, request: Request) -> None:
+    """After the right password, for someone who is signed in: the second step as well, when it is on."""
+    if second_step.find(db, user.id) is None:
+        return
+    if code is None:
+        raise second_step.needed()
+    second_step.check(db, user, code, _second_limiter(request), _client(request))
 
 
 # ---------------------------------------------------------------- the e-mail address (services/addresses.py)
@@ -286,14 +427,19 @@ def passkey_login(
     user = db.get(User, row.user_id)
     assert user is not None
     limiter.reset(key)
-    return _signed_in(db, user, request, method="passkey")
+    return _signed_in(db, user, request, method="passkey", second="passkey")
 
 
 @router.post("/confirm")
 def confirm_password(
-    payload: ConfirmIn, request: Request, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)
+    payload: ConfirmIn,
+    request: Request,
+    background: BackgroundTasks,
+    ctx: Ctx = Depends(csrf_ctx),
+    db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """ "Confirm it is you" with the password: adding and removing passkeys are allowed for 5 minutes."""
+    """ "Confirm it is you" with the password (and a code, with two-step sign-in on): changes to how the account is
+    signed in to are allowed for 5 minutes."""
     limiter, key = _limiter(request), f"{_client(request)}|{ctx.user.username}"
     if limiter.blocked(key):
         raise ApiError(429, "too_many_attempts", "Too many failed attempts. Try again later.")
@@ -301,6 +447,8 @@ def confirm_password(
         limiter.record_failure(key)
         raise ApiError(401, "invalid_credentials", "That password is not right.")
     limiter.reset(key)
+    background.add_task(mail.deliver)
+    _second_too(db, ctx.user, payload.code, request)
     session = _session(db, ctx)
     session.confirmed_at = clock.now()
     db.commit()
@@ -333,6 +481,7 @@ def confirm_passkey(
             limiter.record_failure(key)
         raise
     limiter.reset(key)
+    second_step.passkey_used(db, ctx.user.id)
     session = _session(db, ctx)
     session.confirmed_at = clock.now()
     db.commit()
@@ -409,6 +558,7 @@ def remove_passkey(
 ) -> dict[str, Any]:
     """Removed for good (a removed passkey must stop working at once); recorded in History."""
     passkeys.require_confirmed(ctx.session)
+    second_step.keep_one_way(db, ctx.user)
     row = passkeys.find(db, ctx.user, passkey_id)
     audit(
         db,
@@ -465,6 +615,9 @@ def change_password(
     elif not verify_password(user.password_hash, payload.current_password or ""):
         limiter.record_failure(key)
         raise ApiError(401, "invalid_credentials", "The current password is not right.")
+    elif not passkeys.confirmed(ctx.session):
+        background.add_task(mail.deliver)
+        _second_too(db, user, payload.code, request)
     limiter.reset(key)
     assert ctx.session is not None
     signed_out = set_password(db, user, payload.new_password, ctx.session.id)
@@ -482,6 +635,81 @@ def change_password(
     db.commit()
     background.add_task(mail.deliver)
     return _sign_in_view(db, Ctx(user=user, session=ctx.session, request_id=ctx.request_id))
+
+
+# ---------------------------------------------------------------- two-step sign-in in Settings › Sign-in
+
+
+def _own_session(ctx: Ctx) -> AuthSession:
+    passkeys.require_confirmed(ctx.session)
+    assert ctx.session is not None
+    return ctx.session
+
+
+def _once(body: dict[str, Any]) -> JSONResponse:
+    """Secrets shown once: no cache keeps them."""
+    return JSONResponse(body, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/second-step/app")
+def second_step_app(ctx: Ctx = Depends(csrf_ctx)) -> JSONResponse:
+    """A new secret for an authenticator app, as a QR code and to type. Nothing changes before its first code."""
+    remote = urlsplit(get_settings().remote_url or "").hostname
+    label = f"{ctx.user.username}@{remote}" if remote else ctx.user.username
+    return _once(second_step.start_app(ctx.user, _own_session(ctx), label))
+
+
+@router.post("/second-step/app/check")
+def second_step_app_check(
+    payload: SecondCodeIn, background: BackgroundTasks, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)
+) -> JSONResponse:
+    """The first code of the new app. ``recovery_codes`` come when two-step sign-in is being turned on; otherwise the
+    new app is in use now."""
+    assert ctx.session is not None  # it was confirmed when this started; the setup belongs to this session
+    codes = second_step.check_app(db, ctx.user, ctx.session, payload.code, ctx.request_id)
+    db.commit()
+    background.add_task(mail.deliver)
+    return _once({"recovery_codes": codes, "sign_in": _sign_in_view(db, ctx)})
+
+
+@router.delete("/second-step/app")
+def second_step_app_remove(
+    background: BackgroundTasks, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    _own_session(ctx)
+    second_step.remove_app(db, ctx.user, ctx.request_id)
+    db.commit()
+    background.add_task(mail.deliver)
+    return _sign_in_view(db, ctx)
+
+
+@router.post("/second-step/codes")
+def second_step_codes(request: Request, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)) -> JSONResponse:
+    """Ten recovery codes: to turn two-step sign-in on with a passkey, or to replace the ones before."""
+    return _once({"recovery_codes": second_step.start_codes(db, ctx.user, _own_session(ctx), _rp(request))})
+
+
+@router.post("/second-step/saved")
+def second_step_saved(
+    background: BackgroundTasks, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """The learner saved the codes: now it is on (or the new codes replace the old ones)."""
+    assert ctx.session is not None
+    ended = second_step.saved(db, ctx.user, ctx.session, ctx.request_id)
+    db.commit()
+    background.add_task(mail.deliver)
+    return {"signed_out": ended, "sign_in": _sign_in_view(db, ctx)}
+
+
+@router.delete("/second-step")
+def second_step_off(
+    background: BackgroundTasks, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    _own_session(ctx)
+    second_step.turn_off(db, ctx.user, ctx.request_id)
+    db.commit()
+    background.add_task(mail.deliver)
+    return _sign_in_view(db, ctx)
 
 
 # ---------------------------------------------------------------- first run (plan-without-claude.md, Phase 3)
@@ -651,8 +879,45 @@ class JoinEmailIn(BaseModel):
 
 
 class NewPasswordIn(BaseModel):
+    """``second_code`` or ``passkey``: the second step, for an account that has it on."""
+
     code: str = Field(min_length=1, max_length=accounts.MAX_CODE_CHARS)
     new_password: str = Field(min_length=12, max_length=256)
+    second_code: str | None = Field(default=None, min_length=6, max_length=40)
+    passkey: PasskeyFinishIn | None = None
+
+
+def _link_view(db: Session, user: User | None, request: Request) -> dict[str, Any]:
+    """What the page of a link for a new password needs: whose account, and the second step it asks for, if any."""
+    if user is None:
+        return {"valid": False, "username": None, "second_step": None}
+    step = second_step.find(db, user.id)
+    ways = second_step.ways(db, step, _rp(request)) if step is not None else None
+    return {"valid": True, "username": user.username, "second_step": ways}
+
+
+def _prove(db: Session, request: Request, payload: NewPasswordIn) -> Callable[[User], str | None]:
+    """A link is only one step. Called with the account locked and before the link counts as used; refuses when the
+    second step is on and missing or wrong. Returns what was given."""
+
+    def prove(user: User) -> str | None:
+        if second_step.find(db, user.id) is None:
+            return None
+        if payload.passkey is not None:
+            _passkey_of(db, user, request.headers.get("origin"), "link", payload.passkey)
+            return "passkey"
+        if payload.second_code is None:
+            raise second_step.needed()
+        return second_step.check(db, user, payload.second_code, _second_limiter(request), _client(request))
+
+    return prove
+
+
+def _link_passkey_options(db: Session, user: User | None, request: Request) -> JSONResponse:
+    if user is None:
+        raise ApiError(403, "link_invalid", "This link no longer works.")
+    origin = request.headers.get("origin")
+    return _once(passkeys.authentication_options(origin, "link", db, user, client=_client(request)))
 
 
 def _link_limit(request: Request, kind: str) -> tuple[LoginRateLimiter, str]:
@@ -747,27 +1012,34 @@ def sign_in_link_status(payload: CodeIn, request: Request, db: Session = Depends
     user = accounts.sign_in_link_user(db, payload.code)
     if user is None:
         limiter.record_failure(key)
-        return {"valid": False, "username": None}
-    return {"valid": True, "username": user.username}
+    return _link_view(db, user, request)
+
+
+@router.post("/sign-in-link/passkey/options")
+def sign_in_link_passkey_options(payload: CodeIn, request: Request, db: Session = Depends(get_db)) -> JSONResponse:
+    _same_site(request)
+    _link_limit(request, "sign-in-link")
+    return _link_passkey_options(db, accounts.sign_in_link_user(db, payload.code), request)
 
 
 @router.post("/sign-in-link/use", response_model=SessionOut)
 def use_sign_in_link(
     payload: NewPasswordIn, request: Request, background: BackgroundTasks, db: Session = Depends(get_db)
 ) -> JSONResponse:
-    """Choose a new password with a sign-in link, then sign in. Every other session of the account ends."""
+    """Choose a new password with a sign-in link, then sign in. Every other session of the account ends. The link does
+    not stand in for the second step of two-step sign-in."""
     if _cross_site(request, same_origin_ok=True):
         raise ApiError(403, "cross_site", "Open the sign-in link in RecallSpring itself.")
     limiter, key = _link_limit(request, "sign-in-link")
     try:
-        user = accounts.use_sign_in_link(db, payload.code, payload.new_password)
+        user, second = accounts.use_sign_in_link(db, payload.code, payload.new_password, _prove(db, request, payload))
     except ApiError as exc:
         if exc.code == "sign_in_link_invalid":
             limiter.record_failure(key)
         raise
     request.app.state.account_limiter.reset(user.username)  # the new password works at once (ADR-016 §10)
     background.add_task(mail.deliver)
-    return _signed_in(db, user, request, method="sign_in_link")
+    return _signed_in(db, user, request, method="sign_in_link", second=second)
 
 
 # ---------------------------------------------------------------- forgotten password (services/new_password.py)
@@ -796,8 +1068,14 @@ def new_password_status(payload: CodeIn, request: Request, db: Session = Depends
     user = new_password.link_user(db, payload.code)
     if user is None:
         limiter.record_failure(key)
-        return {"valid": False, "username": None}
-    return {"valid": True, "username": user.username}
+    return _link_view(db, user, request)
+
+
+@router.post("/new-password/passkey/options")
+def new_password_passkey_options(payload: CodeIn, request: Request, db: Session = Depends(get_db)) -> JSONResponse:
+    _same_site(request)
+    _link_limit(request, "new-password")
+    return _link_passkey_options(db, new_password.link_user(db, payload.code), request)
 
 
 @router.post("/new-password/use", response_model=SessionOut)
@@ -809,10 +1087,11 @@ def use_new_password_link(
         raise ApiError(403, "cross_site", "Open the link from the message in RecallSpring itself.")
     limiter, key = _link_limit(request, "new-password")
     try:
-        user = new_password.use_link(db, payload.code, payload.new_password)
-    except ApiError:
-        limiter.record_failure(key)
+        user, second = new_password.use_link(db, payload.code, payload.new_password, _prove(db, request, payload))
+    except ApiError as exc:
+        if exc.code == "password_link_invalid":
+            limiter.record_failure(key)
         raise
     request.app.state.account_limiter.reset(user.username)
     background.add_task(mail.deliver)
-    return _signed_in(db, user, request, method="email_link", confirmed=True)
+    return _signed_in(db, user, request, method="email_link", confirmed=True, second=second)

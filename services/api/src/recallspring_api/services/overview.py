@@ -38,7 +38,18 @@ from ..models import (
     StudyTarget,
     User,
 )
-from . import account_notices, accounts, addresses, assistants, check_first, exports, mastery, my_drive, readiness
+from . import (
+    account_notices,
+    accounts,
+    addresses,
+    assistants,
+    check_first,
+    exports,
+    mastery,
+    my_drive,
+    readiness,
+    second_step,
+)
 from .attempts import assessments_for
 from .folders import tree as folder_tree
 from .learning import effective_status
@@ -471,6 +482,12 @@ _EVENT_TEXT = {
     "auth.passkey_added": "Passkey added",
     "auth.passkey_renamed": "Passkey renamed",
     "auth.passkey_removed": "Passkey removed",
+    "auth.second_step_on": "Two-step sign-in turned on",
+    "auth.second_step_off": "Two-step sign-in turned off",
+    "auth.second_step_app": "Authenticator app set up",
+    "auth.second_step_app_removed": "Authenticator app removed",
+    "auth.second_step_codes": "New recovery codes made",
+    "auth.recovery_code_used": "Recovery code used",
     "auth.password_changed": "Password changed",
     "auth.password_reset": "Password reset on the server",
     "auth.password_reset_by_link": "New password set with a link from the operator",
@@ -608,6 +625,13 @@ def _detail(event_type: str, payload: dict[str, Any]) -> str | None:
         return f"{n} backup{'' if n == 1 else 's'}"
     if event_type in ("auth.passkey_added", "auth.passkey_removed"):
         return f"{payload.get('name')} · {payload.get('address')}"
+    if event_type == "auth.second_step_on":
+        with_ = "an authenticator app" if payload.get("with") == "app" else "a passkey"
+        n = payload.get("signed_out") or 0
+        return f"with {with_}" + (f", {n} other session{'' if n == 1 else 's'} signed out" if n else "")
+    if event_type == "auth.recovery_code_used":
+        n = payload.get("left")
+        return f"{n} left"
     if event_type == "auth.passkey_renamed":
         return f"{payload.get('from')} → {payload.get('to')}"
     if event_type == "account.sign_in_link_created":
@@ -759,7 +783,7 @@ def history(db: Session, user: User, limit: int) -> list[dict[str, Any]]:
             "label": labels.get(a.target_id) if a.target_id else None,
         }
         for a in audits
-        if a.action not in ("auth.login", "auth.logout", "auth.login_failed")
+        if a.action not in ("auth.login", "auth.logout", "auth.login_failed", "auth.second_step_failed")
     ]
     rows.sort(key=lambda r: r["at"], reverse=True)
     return rows[:limit]
@@ -794,6 +818,8 @@ def attention(db: Session, user: User) -> list[dict[str, Any]]:
         if item := accounts.attention_item():  # the learners' disk at 70 % or more (ADR-016 §3a)
             items.append(item)
     items.extend(account_notices.attention_items(db, user))  # somebody else can set, or set, their password
+    if item := second_step.attention_item(db, user):
+        items.append(item)
     if item := addresses.attention_item(user):
         items.append(item)
     if item := exports.attention_item(db, user):

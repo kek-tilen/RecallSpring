@@ -109,7 +109,7 @@ def require_party(origin: str | None) -> Party:
 
 @dataclass
 class Challenge:
-    purpose: str  # "login" | "register" | "confirm"
+    purpose: str  # "login" | "register" | "confirm" | "second" | "link"
     value: bytes
     party: Party
     user_id: uuid.UUID | None
@@ -334,10 +334,11 @@ def authentication_options(
     session: AuthSession | None = None,
     client: str = "",
 ) -> dict[str, Any]:
-    """``login``: any passkey for this address (discoverable). ``confirm``: only the signed-in learner's."""
+    """``login``: any passkey for this address (discoverable). The others take only this account's: ``confirm`` (signed
+    in), ``second`` (after the password, second_step.py) and ``link`` (with a link for a new password)."""
     where = require_party(origin)
     allow = None
-    if purpose == "confirm":
+    if purpose != "login":
         assert db is not None and user is not None
         mine = [p for p in _sign_ins(db, user) if p.rp_id == where.rp_id]
         if not mine:
@@ -362,7 +363,8 @@ def authenticate(
     credential: dict[str, Any],
     session: AuthSession | None = None,
 ) -> Passkey:
-    """Check an assertion and return its passkey (counter and last use updated). Raises ``passkey_failed``."""
+    """Check an assertion and return its passkey (counter and last use updated). Raises ``passkey_failed``. The caller
+    of ``second`` and ``link`` compares the passkey's account with the one it is about."""
     _size_check(credential)
     ch = STORE.take(challenge_id, purpose)
     _check_origin(ch, origin)
@@ -376,7 +378,7 @@ def authenticate(
     row = db.scalar(select(Passkey).where(Passkey.credential_id == parsed.raw_id))
     if row is None or row.rp_id != ch.party.rp_id:
         raise failed
-    if purpose == "confirm" and row.user_id != ch.user_id:
+    if purpose != "login" and row.user_id != ch.user_id:
         raise failed
     handle = parsed.response.user_handle
     if handle and handle != row.user_id.bytes:

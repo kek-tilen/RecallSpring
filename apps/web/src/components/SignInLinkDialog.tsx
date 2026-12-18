@@ -3,7 +3,8 @@ import { useState, type FormEvent } from "react";
 import { get, request } from "../api";
 import { browserError } from "../passkey";
 import type { ServerAccount, SignInView } from "../types";
-import { confirmWithPasskey, passkeyHere, signInKey } from "./SignInRows";
+import { SecondCode, secondCodeReady } from "./SecondCode";
+import { confirmWithPasskey, confirmWithPassword, passkeyHere, signInKey } from "./SignInRows";
 import { ErrorNote, Modal } from "./ui";
 
 const CHECKS = [
@@ -21,6 +22,8 @@ export function SignInLinkDialog({ account, onClose, onMade }: { account: Server
   const signIn = useQuery({ queryKey: signInKey, queryFn: () => get<SignInView>("/auth/passkeys") });
   const [checked, setChecked] = useState<string | null>(null);
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const second = signIn.data?.second_step?.on ? signIn.data.second_step : null;
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
 
@@ -40,7 +43,7 @@ export function SignInLinkDialog({ account, onClose, onMade }: { account: Server
   }
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (checked && password) void run(() => request<SignInView>("/auth/confirm", { method: "POST", json: { password } }));
+    if (checked && password) void run(() => confirmWithPassword(password, second ? code : ""));
   }
   return (
     <Modal open title={`Make a sign-in link for ${account.username}?`} onClose={onClose}>
@@ -62,6 +65,7 @@ export function SignInLinkDialog({ account, onClose, onMade }: { account: Server
           Your password
           <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
         </label>
+        {second && <SecondCode ways={{ app: !!second.app_added_at }} code={code} setCode={setCode} />}
         {passkeyHere(signIn.data) && (
           <p className="small" style={{ margin: 0 }}>
             Or{" "}
@@ -75,7 +79,7 @@ export function SignInLinkDialog({ account, onClose, onMade }: { account: Server
           <button type="button" className="btn" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="btn primary" disabled={!checked || !password || busy}>
+          <button type="submit" className="btn primary" disabled={!checked || !password || (!!second && !secondCodeReady(code)) || busy}>
             {busy ? "Making…" : "Make the link"}
           </button>
         </div>

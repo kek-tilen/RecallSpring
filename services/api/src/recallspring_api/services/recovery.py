@@ -12,7 +12,7 @@ from sqlalchemy import Connection, Engine, delete, literal, select, text, update
 from sqlalchemy.orm import Session
 
 from .. import backup, clock
-from ..models import Base, Invitation, Source, TranscriberNode, User
+from ..models import Base, Invitation, SecondStep, Source, TranscriberNode, User
 from . import purge, removed
 
 PREFIX = "recallspring-recovery:"
@@ -29,6 +29,7 @@ RESET_TABLES = (
     "mail_messages",  # nothing that waited before the backup is sent again
     "mail_codes",
     "passkeys",
+    "second_step_removals",  # one that was cancelled after the backup must not go on
     "idempotency_records",
 )
 
@@ -66,6 +67,9 @@ def prepare(engine: Engine, entries: dict[tuple[str, uuid.UUID], removed.Entry])
                 purged += count
         for name in RESET_TABLES:
             db.execute(delete(Base.metadata.tables[name]))
+        # Two-step sign-in stays on: without passkeys, the app or a recovery code opens the account. Codes used after
+        # the backup would work again, so the learner is asked to make new ones (services/second_step.py).
+        db.execute(update(SecondStep).values(codes_restored=True))
         now = clock.now()
         db.execute(
             update(Invitation)

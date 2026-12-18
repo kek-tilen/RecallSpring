@@ -1,13 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
-import { get, request } from "../api";
+import { ApiError, get, request } from "../api";
 import { dateLabel, plural, relativeDay } from "../format";
 import { browserError, createPasskey, getPasskey, passkeyAddress, passkeysSupported } from "../passkey";
 import { useSession } from "../queries";
 import type { PasskeyItem, SignInView } from "../types";
 import { AccountNotices } from "./AccountNotices";
 import { EmailRow } from "./EmailRow";
+import { SecondCode, secondCodeReady } from "./SecondCode";
+import { TwoStepRow } from "./TwoStepRow";
 import { ErrorNote } from "./ui";
 
 const KEY = ["sign-in"] as const;
@@ -74,6 +76,7 @@ export function SignInRows() {
           </div>
           {step === "manage" && v && <ManagePasskeys v={v} startAdding={v.passkeys.length === 0} />}
         </div>
+        {v && <TwoStepRow v={v} />}
         <SignOutRow />
       </div>
     </>
@@ -105,8 +108,8 @@ function SignOutRow() {
 }
 
 /** The proof that it is the learner: their current password, or a passkey used for exactly this when they forgot it. */
-async function changePassword(current: string | null, next: string): Promise<SignInView> {
-  let proof: Record<string, unknown> = { current_password: current };
+async function changePassword(current: string | null, code: string, next: string): Promise<SignInView> {
+  let proof: Record<string, unknown> = { current_password: current, ...(code ? { code } : {}) };
   if (current === null) {
     const opts = await request<Options>("/auth/confirm/passkey/options", { method: "POST" });
     try {
@@ -122,22 +125,28 @@ function ChangePassword({ v, onDone }: { v: SignInView | undefined; onDone: () =
   const qc = useQueryClient();
   const [current, setCurrent] = useState("");
   const [forgot, setForgot] = useState(false); // the current password; a passkey stands in for it
+  const [code, setCode] = useState("");
   const [next, setNext] = useState("");
   const [again, setAgain] = useState("");
   const [local, setLocal] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const save = useMutation({
-    mutationFn: () => changePassword(forgot ? null : current, next),
+    mutationFn: () => changePassword(forgot ? null : current, code, next),
     onSuccess: (v) => {
       qc.setQueryData(KEY, v);
       setSaved(true);
       setCurrent("");
+      setCode("");
       setNext("");
       setAgain("");
     },
   });
+  // With two-step sign-in the password needs a code as well, unless they confirmed it is them just now.
+  const expired = save.error instanceof ApiError && save.error.code === "second_step_needed";
+  const askCode = !forgot && !!v?.second_step?.on && (expired || !confirmedNow(v));
   function submit(e: FormEvent) {
     e.preventDefault();
+    if (askCode && !secondCodeReady(code)) return setLocal("Type the code of your second step, or use a passkey.");
     if (next.length < 12) return setLocal("The new password needs at least 12 characters.");
     if (next !== again) return setLocal("The new passwords do not match.");
     setLocal(null);
@@ -179,6 +188,7 @@ function ChangePassword({ v, onDone }: { v: SignInView | undefined; onDone: () =
               </button>
             </div>
           )}
+          {askCode && v?.second_step?.on && <SecondCode ways={{ app: !!v.second_step.app_added_at }} code={code} setCode={setCode} />}
         </>
       )}
       <label className="field">
@@ -319,7 +329,7 @@ function ManagePasskeys({ v, startAdding }: { v: SignInView; startAdding: boolea
                 <div className="notice small stack" style={{ gap: 8, marginTop: 6 }} role="alertdialog" aria-label="Remove passkey">
                   <span>
                     Remove the passkey {p.name}? You can no longer sign in with it
-                    {v.passkeys.length === 1 ? "; the password still works." : "."}
+                    {v.passkeys.length === 1 && !v.second_step?.on ? "; the password still works." : "."}
                   </span>
                   <span className="row">
                     <button type="button" className="btn small danger" disabled={busy} onClick={() => void run({ kind: "remove", passkey: p })}>
@@ -368,6 +378,11 @@ export async function confirmWithPasskey(): Promise<SignInView> {
   return request<SignInView>("/auth/confirm/passkey", { method: "POST", json: { challenge_id: opts.challenge_id, credential } });
 }
 
+/** The same with the password, and a code of the second step when two-step sign-in is on. */
+export function confirmWithPassword(password: string, code: string): Promise<SignInView> {
+  return request<SignInView>("/auth/confirm", { method: "POST", json: { password, ...(code ? { code } : {}) } });
+}
+
 /** Whether this browser can confirm with a passkey of this address. */
 export function passkeyHere(v: SignInView | undefined): boolean {
   const host = window.location.hostname.toLowerCase();
@@ -383,9 +398,11 @@ export function ConfirmItIsYou({ v, why = "Before a passkey is added or removed.
   onConfirmed: (v: SignInView) => void;
 }) {
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
   const [error, setError] = useState<Error | null>(null);
   const [busy, setBusy] = useState(false);
   const passkeyOk = passkeyHere(v);
+  const second = v.second_step?.on ? v.second_step : null;
 
   async function attempt(fn: () => Promise<SignInView>) {
     setBusy(true);
@@ -400,7 +417,7 @@ export function ConfirmItIsYou({ v, why = "Before a passkey is added or removed.
   }
   function submit(e: FormEvent) {
     e.preventDefault();
-    void attempt(() => request<SignInView>("/auth/confirm", { method: "POST", json: { password } }));
+    void attempt(() => confirmWithPassword(password, second ? code : ""));
   }
   return (
     <form className="assistant-steps stack" style={{ gap: 10 }} onSubmit={submit} aria-labelledby="confirm-h">
@@ -414,9 +431,10 @@ export function ConfirmItIsYou({ v, why = "Before a passkey is added or removed.
         Password
         <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required autoFocus />
       </label>
+      {second && <SecondCode ways={{ app: !!second.app_added_at }} code={code} setCode={setCode} />}
       {error && <ErrorNote error={error} />}
       <div className="row">
-        <button type="submit" className="btn primary small" disabled={busy}>
+        <button type="submit" className="btn primary small" disabled={busy || (!!second && !secondCodeReady(code))}>
           Continue
         </button>
         {passkeyOk && (

@@ -4,13 +4,14 @@
 A sign-in link from the operator gives whoever opens it control of the account, so the learner sees it on Today and
 in Settings › Sign-in: while the link waits they can cancel it, and once it was used they are told the password
 changed. ``recallspring reset-password`` on the server and a link by e-mail (new_password.py) leave the same notice,
-and so does an earlier address that was put back from a message. Closing a notice hides it there; History keeps the
-event.
+and so do an earlier address that was put back from a message and every change of two-step sign-in (second_step.py).
+Closing a notice hides it there; History keeps the event.
 """
 
 from __future__ import annotations
 
 import uuid
+from datetime import timedelta
 from typing import Any
 
 from sqlalchemy import select, update
@@ -25,7 +26,19 @@ LINK = "sign_in_link"
 COMMAND = "password_command"
 BY_EMAIL = "password_by_email"
 PUT_BACK = "address_put_back"
-STATES = {COMMAND: "reset", BY_EMAIL: "emailed", PUT_BACK: "put_back"}  # without a link of their own
+STEP_ON = "second_step_on"
+STEP_OFF = "second_step_off"
+STEP_APP = "second_step_app"
+STEP_CODES = "second_step_codes"
+STEP_USED = "second_step_used"
+STEP_GUESS = "second_step_guess"
+STEPS = (STEP_ON, STEP_OFF, STEP_APP, STEP_CODES, STEP_USED, STEP_GUESS)
+STATES = {  # without a link of their own
+    COMMAND: "reset",
+    BY_EMAIL: "emailed",
+    PUT_BACK: "put_back",
+    **{kind: kind for kind in STEPS},
+}
 
 # How the operator says they checked that the request came from the learner: in the audit, and shown to the learner.
 CHECKED = {
@@ -39,6 +52,23 @@ def add(
     db: Session, user_id: uuid.UUID, kind: str, link_id: uuid.UUID | None = None, checked: str | None = None
 ) -> None:
     db.add(AccountNotice(user_id=user_id, kind=kind, link_id=link_id, checked=checked, created_at=clock.now()))
+
+
+def replace(db: Session, user_id: uuid.UUID, kind: str) -> None:
+    """A notice that stands for the earlier open ones of its kind: the last change is what matters."""
+    db.execute(
+        update(AccountNotice)
+        .where(AccountNotice.user_id == user_id, AccountNotice.kind == kind, AccountNotice.closed_at.is_(None))
+        .values(closed_at=clock.now())
+    )
+    add(db, user_id, kind)
+
+
+def recently(db: Session, user_id: uuid.UUID, kind: str, span: timedelta) -> bool:
+    query = select(AccountNotice.id).where(
+        AccountNotice.user_id == user_id, AccountNotice.kind == kind, AccountNotice.created_at > clock.now() - span
+    )
+    return db.scalar(query.limit(1)) is not None
 
 
 def link_used(db: Session, link_id: uuid.UUID) -> None:
@@ -89,7 +119,17 @@ def open_notices(db: Session, user: User) -> list[dict[str, Any]]:
     return items
 
 
+_SEE = "If that was not you, see what to do in Settings › Account & system › Sign-in."
 TODAY = {
+    STEP_ON: ("Two-step sign-in was turned on", _SEE),
+    STEP_OFF: ("Two-step sign-in was turned off", _SEE),
+    STEP_APP: ("The authenticator app of your account changed", _SEE),
+    STEP_CODES: ("New recovery codes were made for your account", _SEE),
+    STEP_USED: ("A recovery code was used to open your account", _SEE),
+    STEP_GUESS: (
+        "Someone with your password typed wrong sign-in codes",
+        "If that was not you, change your password in Settings › Account & system › Sign-in.",
+    ),
     "waiting": (
         "The operator made a link that can set a new password for your account",
         "If you did not ask for it, cancel the link in Settings › Account & system › Sign-in.",

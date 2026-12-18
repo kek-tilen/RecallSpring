@@ -14,7 +14,8 @@ address that was put back gets notices again but no link for a new password (new
 with the password or a passkey, says it is theirs (``keep``) or confirms another one. Waiting does not help.
 
 **Notices** go to the confirmed address when the password, a passkey or the address changes, and when the operator
-makes a sign-in link (which can be cancelled from the message), suspends or deletes the account. No address is ever
+makes a sign-in link (which can be cancelled from the message), suspends or deletes the account, and when two-step
+sign-in changes, a recovery code is used or somebody with the password types wrong codes. No address is ever
 written to the audit or a log.
 """
 
@@ -481,6 +482,41 @@ NOTICES: dict[str, tuple[str, str, str]] = {  # kind: (subject, what happened, w
         "A passkey was removed from your RecallSpring account",
         "A passkey was removed from your RecallSpring account {name}.",
         NOT_YOU,
+    ),
+    "second_step_on": (
+        "Two-step sign-in is on for your RecallSpring account",
+        "Two-step sign-in was turned on for your RecallSpring account {name}. A password alone no longer opens it. "
+        "Every other browser was signed out.",
+        "If it was not you, someone knows your password: write to the operator at once.",
+    ),
+    "second_step_off": (
+        "Two-step sign-in is off for your RecallSpring account",
+        "Two-step sign-in was turned off for your RecallSpring account {name}. A password alone opens it again.",
+        NOT_YOU,
+    ),
+    "second_step_app": (
+        "The authenticator app of your RecallSpring account changed",
+        "An authenticator app was added to your RecallSpring account {name}, replaced or removed. Codes from the one "
+        "before no longer work.",
+        NOT_YOU,
+    ),
+    "second_step_codes": (
+        "New recovery codes for your RecallSpring account",
+        "New recovery codes were made for your RecallSpring account {name}. The ones before no longer work.",
+        NOT_YOU,
+    ),
+    "second_step_used": (
+        "A recovery code was used for your RecallSpring account",
+        "A recovery code stood in for the second step of your RecallSpring account {name}. It does not work again.",
+        "If it was not you, someone has your password and your recovery codes: sign in, change your password and make "
+        "new codes in Settings › Account & system › Sign-in, and write to the operator.",
+    ),
+    "second_step_guess": (
+        "Wrong sign-in codes for your RecallSpring account",
+        "Someone gave the right password of your RecallSpring account {name} and then typed wrong codes of the second "
+        "step several times. They did not get in.",
+        "If it was not you, they know your password: sign in and change it in Settings › Account & system › Sign-in. "
+        "If it was you, check that your phone sets its time automatically.",
     ),
     "suspended": (
         "Your RecallSpring account is suspended",

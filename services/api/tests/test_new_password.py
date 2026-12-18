@@ -63,7 +63,7 @@ def test_a_forgotten_password_is_replaced_once(box: Box) -> None:  # noqa: F811
     body = box.to(ANA)[-1][1]
     assert "account ana" in body and "once, for 1 hour" in body
     c = _visitor()
-    assert _post(c, "/auth/new-password", code=code).json() == {"valid": True, "username": "ana"}
+    assert _post(c, "/auth/new-password", code=code).json() == {"valid": True, "username": "ana", "second_step": None}
     assert old.get("/api/v1/auth/session").status_code == 200  # opening the link changes nothing
     r = _use(code, c=c)
     assert r.status_code == 200 and r.json()["user"]["username"] == "ana"

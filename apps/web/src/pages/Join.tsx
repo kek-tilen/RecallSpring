@@ -4,10 +4,12 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { request } from "../api";
 import { BrandMark } from "../components/BrandMark";
 import { CodeField } from "../components/EmailRow";
+import { askPasskey, SecondCode, secondCodeReady } from "../components/SecondCode";
 import { ErrorNote, Loading } from "../components/ui";
+import { browserError, passkeysSupported } from "../passkey";
 import { keys } from "../queries";
 import { leaveTyping } from "../typing";
-import type { SessionInfo } from "../types";
+import type { SecondStepWays, SessionInfo } from "../types";
 import { nextParam } from "./Login";
 import { TimeZoneSelect, browserZone } from "./Welcome";
 import { OperatorNote } from "../components/Privacy";
@@ -331,23 +333,78 @@ export function JoinPage() {
   );
 }
 
+/** What a page of a link for a new password learns about the link. */
+export interface PasswordLink {
+  valid: boolean;
+  username: string | null;
+  /** The account has two-step sign-in on: the link also needs this. */
+  second_step?: SecondStepWays | null;
+}
+
+/**
+ * Choosing a new password with a link (from the operator or a message). With two-step sign-in on, the same step also
+ * takes a code or a passkey; the link is used up only when everything was right.
+ */
+export function useNewPassword(path: "/auth/sign-in-link" | "/auth/new-password", code: string | null, link: PasswordLink | undefined, onDone: (s: SessionInfo) => void) {
+  const [password, setPassword] = useState("");
+  const [repeat, setRepeat] = useState("");
+  const [second, setSecond] = useState("");
+  const ways = link?.second_step ?? null;
+  const use = useMutation({
+    mutationFn: async (how: "code" | "passkey") => {
+      const proof = !ways ? {} : how === "passkey" ? { passkey: await askPasskey(`${path}/passkey/options`, { code }) } : { second_code: second };
+      return request<SessionInfo>(`${path}/use`, { method: "POST", json: { code, new_password: password, ...proof } });
+    },
+    onSuccess: onDone,
+    onError: () => setSecond(""),
+  });
+  const chosen = password.length >= 12 && password === repeat;
+  const ready = chosen && (!ways || secondCodeReady(second));
+  const form = (label: string, allowReveal: boolean, note: string) => (
+    <>
+      <input type="text" autoComplete="username" value={link?.username ?? ""} readOnly hidden />
+      <PasswordFields password={password} setPassword={setPassword} repeat={repeat} setRepeat={setRepeat} label={label} allowReveal={allowReveal} />
+      <p className="small muted" style={{ margin: 0 }}>
+        {note}
+      </p>
+      {ways && (
+        <div className="stack" style={{ gap: 8 }}>
+          <p className="small" style={{ margin: 0 }}>
+            This account has two-step sign-in on, so the link alone is not enough.
+          </p>
+          {ways.passkey && passkeysSupported() && (
+            <button type="button" className="btn" disabled={!chosen || use.isPending} onClick={() => use.mutate("passkey")}>
+              Save with a passkey
+            </button>
+          )}
+          <SecondCode ways={ways} code={second} setCode={setSecond} />
+        </div>
+      )}
+      {use.error && <ErrorNote error={browserError(use.error)} />}
+      <button type="submit" className="btn primary" disabled={use.isPending || !ready}>
+        {use.isPending ? "Saving…" : "Save and sign in"}
+      </button>
+    </>
+  );
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (ready && !use.isPending) use.mutate("code");
+  };
+  return { use, form, submit };
+}
+
 /** `/sign-in-link#code=…`: the operator's one-time link for a learner who forgot their password. */
 export function SignInLinkPage() {
   const [code] = useState(() => takeHashCode("code"));
   const check = useQuery({
     queryKey: ["sign-in-link", code],
-    queryFn: () => request<{ valid: boolean; username: string | null }>("/auth/sign-in-link", { method: "POST", json: { code } }),
+    queryFn: () => request<PasswordLink>("/auth/sign-in-link", { method: "POST", json: { code } }),
     enabled: !!code,
     retry: false,
     staleTime: Infinity,
   });
   const signedIn = useSignedIn();
-  const [password, setPassword] = useState("");
-  const [repeat, setRepeat] = useState("");
-  const use = useMutation({
-    mutationFn: () => request<SessionInfo>("/auth/sign-in-link/use", { method: "POST", json: { code, new_password: password } }),
-    onSuccess: (s) => signedIn(s, "/"),
-  });
+  const { form, submit } = useNewPassword("/auth/sign-in-link", code, check.data, (s) => signedIn(s, "/"));
   if (!code) return <Unusable what="link" />;
   if (check.isPending) {
     return (
@@ -364,22 +421,13 @@ export function SignInLinkPage() {
     );
   }
   if (!check.data?.valid) return <Unusable what="link" />;
-  const ready = password.length >= 12 && password === repeat;
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    if (ready) use.mutate();
-  }
   return (
     <Frame title="Choose a new password" sub={`For ${check.data.username}. This link works once.`} onSubmit={submit}>
-      <input type="text" autoComplete="username" value={check.data.username ?? ""} readOnly hidden />
-      <PasswordFields password={password} setPassword={setPassword} repeat={repeat} setRepeat={setRepeat} label="New password" />
-      <p className="small muted" style={{ margin: 0 }}>
-        You are signed out everywhere else, and assistants that signed in ask you to sign in again. Your passkeys and connector tokens stay.
-      </p>
-      {use.error && <ErrorNote error={use.error} />}
-      <button type="submit" className="btn primary" disabled={use.isPending || !ready}>
-        {use.isPending ? "Saving…" : "Save and sign in"}
-      </button>
+      {form(
+        "New password",
+        false,
+        "You are signed out everywhere else, and assistants that signed in ask you to sign in again. Your passkeys and connector tokens stay.",
+      )}
     </Frame>
   );
 }

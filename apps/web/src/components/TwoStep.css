@@ -1,0 +1,51 @@
+/* Settings › Sign-in › Two-step sign-in (TwoStepRow.tsx) */
+.two-step-choice {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 16px;
+}
+
+.two-step-choice > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.two-step-choice p {
+  margin: 0;
+  flex: 1;
+}
+
+.two-step-app {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.two-step-app > div {
+  flex: 1 1 260px;
+}
+
+.two-step-qr {
+  width: 200px;
+  height: 200px;
+  flex: none;
+  border-radius: var(--radius-control);
+}
+
+.two-step-key {
+  overflow-wrap: anywhere;
+}
+
+.two-step-codes {
+  list-style: none;
+  margin: 0;
+  padding: 10px 12px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 6px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  max-width: 460px;
+}

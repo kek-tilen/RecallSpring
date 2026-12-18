@@ -6,7 +6,8 @@ import { bytes } from "../format";
 import { browserError } from "../passkey";
 import { useSession } from "../queries";
 import type { SignInView, SpaceUsage } from "../types";
-import { confirmWithPasskey, passkeyHere, signInKey } from "./SignInRows";
+import { SecondCode, secondCodeReady } from "./SecondCode";
+import { confirmWithPasskey, confirmWithPassword, passkeyHere, signInKey } from "./SignInRows";
 import { ErrorNote, Modal } from "./ui";
 
 /**
@@ -185,12 +186,15 @@ export function DeleteAccountDialog({
   const signIn = useQuery({ queryKey: signInKey, queryFn: () => get<SignInView>("/auth/passkeys"), enabled: open });
   const [typed, setTyped] = useState("");
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const second = signIn.data?.second_step?.on ? signIn.data.second_step : null;
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const nameOk = typed.trim().toLowerCase() === account.username.toLowerCase();
   const close = () => {
     setTyped("");
     setPassword("");
+    setCode("");
     setError(null);
     onClose();
   };
@@ -212,7 +216,7 @@ export function DeleteAccountDialog({
   }
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (nameOk && password) void run(() => request("/auth/confirm", { method: "POST", json: { password } }));
+    if (nameOk && password) void run(() => confirmWithPassword(password, second ? code : ""));
   }
   return (
     <Modal open={open} title={own ? "Delete your account?" : `Delete the account ${account.username}?`} onClose={close}>
@@ -243,6 +247,7 @@ export function DeleteAccountDialog({
           {own ? "Password" : "Your password"}
           <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
         </label>
+        {second && <SecondCode ways={{ app: !!second.app_added_at }} code={code} setCode={setCode} />}
         {passkeyHere(signIn.data) && (
           <p className="small" style={{ margin: 0 }}>
             Or{" "}
@@ -259,7 +264,7 @@ export function DeleteAccountDialog({
           <button type="button" className="btn" onClick={close}>
             Cancel
           </button>
-          <button type="submit" className="btn danger" disabled={!nameOk || !password || busy}>
+          <button type="submit" className="btn danger" disabled={!nameOk || !password || (!!second && !secondCodeReady(code)) || busy}>
             {busy ? "Deleting…" : own ? "Delete my account" : "Delete account"}
           </button>
         </div>

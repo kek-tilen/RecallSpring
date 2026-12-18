@@ -1687,7 +1687,18 @@ export interface PasskeyItem {
 /** The operator's sign-in link, or a password reset on the server, until the learner closes it (2026-12-18). */
 export interface AccountNotice {
   id: string;
-  state: "waiting" | "used" | "reset" | "emailed" | "put_back";
+  state:
+    | "waiting"
+    | "used"
+    | "reset"
+    | "emailed"
+    | "put_back"
+    | "second_step_on"
+    | "second_step_off"
+    | "second_step_app"
+    | "second_step_codes"
+    | "second_step_used"
+    | "second_step_guess";
   at: string;
   expires_at: string | null;
   checked: string | null;
@@ -1701,7 +1712,31 @@ export interface SignInView {
   confirmed_until: string | null;
   notices: AccountNotice[];
   email?: EmailView;
+  second_step?: SecondStepView;
 }
+
+/** What the second step can be where this page is open (ADR-016 §1, 2026-12-18). A recovery code always can. */
+export interface SecondStepWays {
+  app: boolean;
+  passkey: boolean;
+}
+
+/** Two-step sign-in of the signed-in account. */
+export type SecondStepView =
+  | { on: false }
+  | {
+      on: true;
+      turned_on_at: string;
+      app_added_at: string | null;
+      /** False after a restore without the server's key: the app is set up again. */
+      app_readable: boolean;
+      app_stopped: boolean;
+      codes_left: number;
+      codes_total: number;
+      codes_made_at: string;
+      codes_restored: boolean;
+      few_codes: boolean;
+    };
 
 /** The learner's email address (ADR-016 §1, 2026-12-18). */
 export interface EmailView {

@@ -27,6 +27,7 @@ import logging
 import secrets
 import shutil
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -600,9 +601,12 @@ def sign_in_link_user(db: Session, code: str | None) -> User | None:
     return db.get(User, row.user_id) if row else None
 
 
-def use_sign_in_link(db: Session, code: str, new_password: str) -> User:
+def use_sign_in_link(
+    db: Session, code: str, new_password: str, prove: Callable[[User], str | None]
+) -> tuple[User, str | None]:
     """Set the new password once; every session of the account ends, and so does every assistant's sign-in
-    (OAuth). Passkeys and connector tokens stay."""
+    (OAuth). Passkeys and connector tokens stay. ``prove`` checks the second step of an account that has it on and
+    refuses without one: the link is then still unused. Returns the account and what ``prove`` accepted."""
     row = _usable_sign_in_link(db, code, lock=True)
     user = db.get(User, row.user_id, with_for_update=True) if row else None
     if row is None or user is None or user.suspended_at is not None:
@@ -612,6 +616,7 @@ def use_sign_in_link(db: Session, code: str, new_password: str) -> User:
             "This sign-in link cannot be used: it was already used, it expired, or it was replaced. Ask the "
             "operator of this RecallSpring for a new one.",
         )
+    second = prove(user)
     now = clock.now()
     user.password_hash = hash_password(new_password)
     user.password_changed_at = now
@@ -629,7 +634,7 @@ def use_sign_in_link(db: Session, code: str, new_password: str) -> User:
         details={"link_id": str(row.id), "signed_out": signed_out},
     )
     addresses.tell(db, user, "password_by_link")
-    return user
+    return user, second
 
 
 # ---------------------------------------------------------------- last active

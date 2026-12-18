@@ -33,6 +33,12 @@ const TITLE: Record<AccountNotice["state"], string> = {
   reset: "Your password was reset on the server",
   emailed: "Your password was set with a link sent to your email address",
   put_back: "Your earlier email address was put back",
+  second_step_on: "Two-step sign-in was turned on",
+  second_step_off: "Two-step sign-in was turned off",
+  second_step_app: "Your authenticator app was added, replaced or removed",
+  second_step_codes: "New recovery codes were made",
+  second_step_used: "A recovery code was used to open your account",
+  second_step_guess: "Someone with your password typed wrong sign-in codes",
 };
 
 function Notice({ n, onCancelled }: { n: AccountNotice; onCancelled: () => void }) {
@@ -64,6 +70,16 @@ function Notice({ n, onCancelled }: { n: AccountNotice; onCancelled: () => void 
         <p style={{ margin: 0 }}>
           Someone used the link in the message to that mailbox. If it was you, confirm the address below and change your password. If not, someone
           else may be reading the mailbox: set another address below. Until then a forgotten password cannot be replaced by email.
+        </p>
+      ) : n.state === "second_step_guess" ? (
+        <p style={{ margin: 0 }}>
+          They did not get in. If it was not you, they know your password: change it below. If it was you, check that your phone sets its time
+          automatically.
+        </p>
+      ) : n.state.startsWith("second_step_") ? (
+        <p style={{ margin: 0 }}>
+          If that was not you, someone was in your account: change the password below, look through Two-step sign-in and your passkeys, make
+          new recovery codes, and tell the operator. Their contact is in Data &amp; backups › Privacy.
         </p>
       ) : (
         <p style={{ margin: 0 }}>

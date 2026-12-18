@@ -7,11 +7,11 @@ that nobody can use up the messages codes and invitations need.
 
 **The link** works once, for an hour. Opening it changes nothing. A new password ends every session, every assistant
 that signed in and every other link that could set one; passkeys and connector tokens stay, and the page then shows
-them so that unknown ones can be removed.
+them so that unknown ones can be removed. With two-step sign-in on, the link also needs the second step.
 
 **Who gets no link,** but a message that says why:
 
-- the operator: their account runs the server, so a mailbox alone must not open it;
+- the operator without two-step sign-in: their account runs the server, so a mailbox alone must not open it;
 - an account whose address was put back from a message (addresses.py): someone in an old, broken-into mailbox could
   otherwise put it back and then take the account. It lasts until someone inside the account confirms the address;
   waiting does not help;
@@ -24,6 +24,7 @@ import hashlib
 import logging
 import secrets
 import uuid
+from collections.abc import Callable
 from datetime import timedelta
 
 from sqlalchemy import func, select
@@ -34,7 +35,7 @@ from ..db import new_session
 from ..errors import ApiError
 from ..models import MailCode, User
 from ..security import hash_password
-from . import account_notices, accounts, addresses, mail, oauth
+from . import account_notices, accounts, addresses, mail, oauth, second_step
 from .events import audit
 from .operators import is_operator
 
@@ -78,7 +79,7 @@ def _send_link(db: Session, email: str) -> None:
     now = clock.now()
     addresses.end_password_links(db, user.id, now)
     ends, code = now + timedelta(minutes=MINUTES), secrets.token_urlsafe(24)
-    refused = _refused(user)
+    refused = _refused(db, user)
     db.add(
         MailCode(
             purpose=PURPOSE,
@@ -106,7 +107,7 @@ def _send_link(db: Session, email: str) -> None:
     mail.enqueue(db, kind, user.email, subject, paragraphs, user_id=user.id, expires_at=ends)
 
 
-def _refused(user: User) -> tuple[str, str, list[str]] | None:
+def _refused(db: Session, user: User) -> tuple[str, str, list[str]] | None:
     """Why this account gets no link: (kind of message, subject, what to do instead)."""
     if user.suspended_at is not None:
         return (
@@ -114,7 +115,7 @@ def _refused(user: User) -> tuple[str, str, list[str]] | None:
             "Your RecallSpring account is suspended",
             ["The account is suspended, so its password cannot be changed now. Write to the operator."],
         )
-    if is_operator(user):
+    if is_operator(user) and second_step.find(db, user.id) is None:
         return (
             "password_link_operator",
             "A new password for the operator's account",
@@ -156,7 +157,7 @@ def _open(db: Session, code: str) -> tuple[MailCode, User] | None:
     # The same checks as when it was sent: the address, its standing or the account may have changed since.
     if user is None or user.deleted_at is not None or (user.email or "").lower() != row.email.lower():
         return None
-    return None if _refused(user) else (row, user)
+    return None if _refused(db, user) else (row, user)
 
 
 def link_user(db: Session, code: str) -> User | None:
@@ -165,8 +166,9 @@ def link_user(db: Session, code: str) -> User | None:
     return found[1] if found else None
 
 
-def use_link(db: Session, code: str, new_password: str) -> User:
-    """Set the new password once. The account's row is the lock: of two uses at once, the second finds it used."""
+def use_link(db: Session, code: str, new_password: str, prove: Callable[[User], str | None]) -> tuple[User, str | None]:
+    """Set the new password once. The account's row is the lock: of two uses at once, the second finds it used.
+    ``prove`` is the second step, as in ``accounts.use_sign_in_link``."""
     invalid = ApiError(
         403, "password_link_invalid", "This link no longer works: it was used, it expired, or a newer one replaced it."
     )
@@ -181,6 +183,7 @@ def use_link(db: Session, code: str, new_password: str) -> User:
     if found is None:
         raise invalid
     row, user = found
+    second = prove(user)
     row.used_at = now
     addresses.end_password_links(db, user.id, now)
     user.password_hash = hash_password(new_password)
@@ -197,4 +200,4 @@ def use_link(db: Session, code: str, new_password: str) -> User:
         details={"signed_out": signed_out},
     )
     addresses.tell(db, user, "password_by_email")
-    return user
+    return user, second

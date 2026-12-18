@@ -230,9 +230,76 @@ class SignInLink(Base):
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class SecondStep(Base):
+    """Two-step sign-in of an account (ADR-016 §1, migration 0079); no row = off. ``app_secret`` is the authenticator
+    app's secret, encrypted to the server's key, which is in no backup (services/second_step.py); NULL = passkeys
+    only. ``app_last_step`` is the 30 seconds of the last code used, so that none works twice, and ``app_failures``
+    the wrong ones in a row."""
+
+    __tablename__ = "second_steps"
+
+    id: Mapped[uuid.UUID] = _pk()
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True
+    )
+    turned_on_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    app_secret: Mapped[bytes | None] = mapped_column(LargeBinary)
+    app_added_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    app_last_step: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0", default=0)
+    app_failures: Mapped[int] = mapped_column(SmallInteger, nullable=False, server_default="0", default=0)
+    codes_made_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # The server was restored from a backup: codes used since then would work again, so new ones are asked for.
+    codes_restored: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false", default=False)
+
+
+class RecoveryCode(Base):
+    """One of ten single-use codes that stand in for a lost second step (migration 0079). 80 random bits; only a
+    SHA-256 is kept. A new set replaces the old one."""
+
+    __tablename__ = "recovery_codes"
+
+    id: Mapped[uuid.UUID] = _pk()
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    code_sha256: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    created_at: Mapped[datetime] = _created()
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class SecondStepRemoval(Base):
+    """The operator takes the second step off an account whose learner lost everything (migration 0079): it waits 72
+    hours, and anyone signed in to the account or reading its mailbox can cancel it."""
+
+    __tablename__ = "second_step_removals"
+
+    id: Mapped[uuid.UUID] = _pk()
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    checked: Mapped[str] = mapped_column(String(24), nullable=False)
+    created_at: Mapped[datetime] = _created()
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        Index(
+            "uq_second_step_removals_open",
+            "user_id",
+            unique=True,
+            postgresql_where=text("cancelled_at IS NULL AND done_at IS NULL"),
+        ),
+    )
+
+
 class AccountNotice(Base):
     """Shown to a learner until they close it: the operator made a sign-in link for them, their password was reset on
-    the server or by e-mail, or an earlier address was put back (services/account_notices.py, migrations 0076, 0078)."""
+    the server or by e-mail, an earlier address was put back, or two-step sign-in changed (services/account_notices.py,
+    migrations 0076, 0078, 0079)."""
 
     __tablename__ = "account_notices"
 
@@ -244,6 +311,9 @@ class AccountNotice(Base):
     link_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("sign_in_links.id", ondelete="CASCADE"), index=True
     )
+    removal_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("second_step_removals.id", ondelete="CASCADE"), index=True
+    )
     checked: Mapped[str | None] = mapped_column(String(24))
     created_at: Mapped[datetime] = _created()
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -251,7 +321,8 @@ class AccountNotice(Base):
 
 class MailCode(Base):
     """A code sent to an e-mail address (ADR-016 §1, migration 0077): ``join`` and ``confirm`` are six digits typed into
-    the page (30 minutes, 5 tries); ``undo``, ``cancel_link`` and ``new_password`` (0078) are long codes in a link.
+    the page (30 minutes, 5 tries); ``undo``, ``cancel_link``, ``new_password`` (0078) and ``cancel_removal`` (0079) are
+    long codes in a link.
     Only hashes are kept. ``email`` is the address being confirmed or written to, or for ``undo`` the one to put
     back."""
 
@@ -268,6 +339,9 @@ class MailCode(Base):
     link_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("sign_in_links.id", ondelete="CASCADE"), index=True
     )
+    removal_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("second_step_removals.id", ondelete="CASCADE"), index=True
+    )
     email: Mapped[str] = mapped_column(String(254), nullable=False)
     code_sha256: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     attempts: Mapped[int] = mapped_column(SmallInteger, nullable=False, server_default="0", default=0)
@@ -276,7 +350,9 @@ class MailCode(Base):
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
-        CheckConstraint("purpose IN ('join','confirm','undo','cancel_link','new_password')", name="purpose"),
+        CheckConstraint(
+            "purpose IN ('join','confirm','undo','cancel_link','new_password','cancel_removal')", name="purpose"
+        ),
         Index("ix_mail_codes_email_folded", func.lower(email)),
     )
 

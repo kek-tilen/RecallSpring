@@ -46,7 +46,7 @@ from .config import get_settings
 from .db import get_engine
 from .proxy_check import ProxyCheck
 from .security import LoginRateLimiter
-from .services import recovery
+from .services import recovery, second_step
 
 API_PREFIX = "/api/v1"
 
@@ -72,6 +72,8 @@ def create_app() -> FastAPI:
     app.state.login_limiter = LoginRateLimiter(config.login_max_failures, config.login_failure_window_seconds)
     # Per account across addresses (ADR-016 §10): password sign-in only.
     app.state.account_limiter = LoginRateLimiter(config.login_account_max_failures, config.login_failure_window_seconds)
+    # Wrong codes of the second step, per account (services/second_step.py).
+    app.state.second_step_limiter = LoginRateLimiter(second_step.PER_ACCOUNT, second_step.WINDOW_SECONDS)
     app.state.invitation_request_limiter = LoginRateLimiter(max_failures=5, window_seconds=3600)
     app.state.forgot_password_limiter = LoginRateLimiter(max_failures=5, window_seconds=3600)
     errors.install(app)
