@@ -29,6 +29,7 @@ from recallspring_api.db import new_session
 from recallspring_api.ingest.jobs import run_pending
 from recallspring_api.main import create_app
 from recallspring_api.models import (
+    AccountNotice,
     AiConversation,
     AiGradingConnection,
     AiGradingModel,
@@ -39,6 +40,7 @@ from recallspring_api.models import (
     OAuthClient,
     OAuthGrant,
     Passkey,
+    SignInLink,
     TranscriberNode,
     Transcription,
     TranscriptionPiece,
@@ -281,7 +283,11 @@ def _world(a: Api, a_conn: ConnectorApi, tmp_path: Any, frozen: FrozenClock) -> 
         connection = AiGradingConnection(
             user_id=user.id, provider="openai_compatible", base_url="https://api.example.org/v1", state="working"
         )
-        db.add_all([conversation, passkey, connection])
+        link = SignInLink(user_id=user.id, code_sha256="0" * 64, expires_at=clock.now() + timedelta(days=1))
+        db.add(link)
+        db.flush()
+        notice = AccountNotice(user_id=user.id, kind="sign_in_link", link_id=link.id, checked="in_person")
+        db.add_all([conversation, passkey, connection, notice])
         db.flush()
         model = AiGradingModel(
             user_id=user.id,
@@ -333,6 +339,7 @@ def _world(a: Api, a_conn: ConnectorApi, tmp_path: Any, frozen: FrozenClock) -> 
         w.update(
             conversation_id=str(conversation.id),
             passkey_id=str(passkey.id),
+            notice_id=str(notice.id),
             connection_id=str(connection.id),
             model_id=str(model.id),
             transcription_id=str(transcription.id),

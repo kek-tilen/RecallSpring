@@ -222,6 +222,25 @@ class SignInLink(Base):
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class AccountNotice(Base):
+    """Shown to a learner until they close it: the operator made a sign-in link for them, or their password was
+    reset on the server (services/account_notices.py, migration 0076)."""
+
+    __tablename__ = "account_notices"
+
+    id: Mapped[uuid.UUID] = _pk()
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    kind: Mapped[str] = mapped_column(String(24), nullable=False)
+    link_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("sign_in_links.id", ondelete="CASCADE"), index=True
+    )
+    checked: Mapped[str | None] = mapped_column(String(24))
+    created_at: Mapped[datetime] = _created()
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class Passkey(Base):
     """A WebAuthn credential (migration 0038, 2026-11-27). Only the public half: the private key never leaves the
     learner's device or password manager. ``rp_id`` is the address it works at (localhost or the remote host)."""

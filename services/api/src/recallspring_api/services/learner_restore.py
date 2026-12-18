@@ -62,6 +62,7 @@ SKIP = {
     "connector_usage",
     "passkeys",
     "sign_in_links",
+    "account_notices",
     "invitations",
     "transcriber_nodes",
     "idempotency_records",

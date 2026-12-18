@@ -205,7 +205,8 @@ def test_many_wrong_passwords_for_one_account_wait_from_any_address(owner_api: A
         assert [guesser.login("nobody", "x").status_code for _ in range(4)] == [401, 401, 401, 429]  # same for any name
 
         user = make_user("bea")
-        link = owner_api.post(f"/server/accounts/{user.id}/sign-in-link").json()["code"]
+        assert owner_api.post("/auth/confirm", {"password": PASSWORD}).status_code == 200
+        link = owner_api.post(f"/server/accounts/{user.id}/sign-in-link", {"checked": "other"}).json()["code"]
         for _ in range(3):
             guesser.login("bea", "wrong password")
         assert guesser.login("bea").json()["code"] == "too_many_attempts_account"

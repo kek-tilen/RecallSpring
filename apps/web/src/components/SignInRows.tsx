@@ -6,6 +6,7 @@ import { dateLabel, plural, relativeDay } from "../format";
 import { browserError, createPasskey, getPasskey, passkeyAddress, passkeysSupported } from "../passkey";
 import { useSession } from "../queries";
 import type { PasskeyItem, SignInView } from "../types";
+import { AccountNotices } from "./AccountNotices";
 import { ErrorNote } from "./ui";
 
 const KEY = ["sign-in"] as const;
@@ -40,37 +41,40 @@ export function SignInRows() {
   const v = view.data;
   const supported = passkeysSupported();
   return (
-    <div className="settings-rows sign-in-rows">
-      <div>
-        <div className="settings-row">
-          <span>
-            <h3 className="settings-row-title">Password</h3>
-            <span className="small muted">
-              {v ? `${v.password_changed ? "Changed" : "Set"} ${dateLabel(v.password_changed_at)} · the fallback when a passkey is not at hand` : "…"}
+    <>
+      <AccountNotices notices={v?.notices ?? []} />
+      <div className="settings-rows sign-in-rows">
+        <div>
+          <div className="settings-row">
+            <span>
+              <h3 className="settings-row-title">Password</h3>
+              <span className="small muted">
+                {v ? `${v.password_changed ? "Changed" : "Set"} ${dateLabel(v.password_changed_at)} · the fallback when a passkey is not at hand` : "…"}
+              </span>
             </span>
-          </span>
-          <button type="button" className="btn small" aria-expanded={step === "password"} onClick={() => setStep(step === "password" ? null : "password")}>
-            {step === "password" ? "Close" : "Change"}
-          </button>
-        </div>
-        {step === "password" && <ChangePassword onDone={() => setStep(null)} />}
-      </div>
-      <div id="passkeys">
-        <div className="settings-row">
-          <span>
-            <h3 className="settings-row-title">Passkeys</h3>
-            <span className="small muted">{v ? passkeySummary(v, supported) : view.error ? "Could not load." : "…"}</span>
-          </span>
-          {v && (supported || v.passkeys.length > 0) && (
-            <button type="button" className="btn small" aria-expanded={step === "manage"} onClick={() => setStep(step === "manage" ? null : "manage")}>
-              {step === "manage" ? "Close" : v.passkeys.length ? "Manage" : "Add a passkey"}
+            <button type="button" className="btn small" aria-expanded={step === "password"} onClick={() => setStep(step === "password" ? null : "password")}>
+              {step === "password" ? "Close" : "Change"}
             </button>
-          )}
+          </div>
+          {step === "password" && <ChangePassword onDone={() => setStep(null)} />}
         </div>
-        {step === "manage" && v && <ManagePasskeys v={v} startAdding={v.passkeys.length === 0} />}
+        <div id="passkeys">
+          <div className="settings-row">
+            <span>
+              <h3 className="settings-row-title">Passkeys</h3>
+              <span className="small muted">{v ? passkeySummary(v, supported) : view.error ? "Could not load." : "…"}</span>
+            </span>
+            {v && (supported || v.passkeys.length > 0) && (
+              <button type="button" className="btn small" aria-expanded={step === "manage"} onClick={() => setStep(step === "manage" ? null : "manage")}>
+                {step === "manage" ? "Close" : v.passkeys.length ? "Manage" : "Add a passkey"}
+              </button>
+            )}
+          </div>
+          {step === "manage" && v && <ManagePasskeys v={v} startAdding={v.passkeys.length === 0} />}
+        </div>
+        <SignOutRow />
       </div>
-      <SignOutRow />
-    </div>
+    </>
   );
 }
 

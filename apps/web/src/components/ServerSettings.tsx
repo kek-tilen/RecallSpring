@@ -5,6 +5,7 @@ import { bytes, dateLabel, dateTime, plural, relativeDay, timeOnly } from "../fo
 import type { ServerAccount, ServerInvitation, ServerStatus } from "../types";
 import { CopyButton } from "./Copy";
 import { DeleteAccountDialog } from "./DeleteForGood";
+import { SignInLinkDialog } from "./SignInLinkDialog";
 import { OAuthApps } from "./OAuthApps";
 import { Async, Card, Confirm, ErrorNote, Modal } from "./ui";
 
@@ -316,6 +317,7 @@ function Accounts({ items }: { items: ServerAccount[] }) {
   const [suspending, setSuspending] = useState<ServerAccount | null>(null);
   const [deleting, setDeleting] = useState<ServerAccount | null>(null);
   const [deleted, setDeleted] = useState<string | null>(null);
+  const [linking, setLinking] = useState<ServerAccount | null>(null);
   const [link, setLink] = useState<{ account: ServerAccount; url: string } | null>(null);
   const refresh = () => void qc.invalidateQueries({ queryKey: KEY });
   const suspend = useMutation({
@@ -326,12 +328,6 @@ function Accounts({ items }: { items: ServerAccount[] }) {
     },
   });
   const resume = useMutation({ mutationFn: (id: string) => request(`/server/accounts/${id}/resume`, { method: "POST" }), onSuccess: refresh });
-  const signInLink = useMutation({
-    mutationFn: (a: ServerAccount) => request<{ code: string | null }>(`/server/accounts/${a.id}/sign-in-link`, { method: "POST" }).then((r) => ({ a, r })),
-    onSuccess: ({ a, r }) => {
-      if (r.code) setLink({ account: a, url: linkTo("/sign-in-link", "code", r.code) });
-    },
-  });
   const shown = items.filter((a) => a.username.toLowerCase().includes(search.trim().toLowerCase()));
   return (
     <div className="stack">
@@ -376,8 +372,8 @@ function Accounts({ items }: { items: ServerAccount[] }) {
                       </button>
                     ) : (
                       <>
-                        <button type="button" className="btn small" disabled={signInLink.isPending} onClick={() => signInLink.mutate(a)} aria-label={`Sign-in link for ${a.username}`}>
-                          Sign-in link
+                        <button type="button" className="btn small" onClick={() => setLinking(a)} aria-label={`Sign-in link for ${a.username}`}>
+                          Sign-in link…
                         </button>{" "}
                         <button type="button" className="btn small danger" onClick={() => setSuspending(a)} aria-label={`Suspend ${a.username}`}>
                           Suspend
@@ -406,7 +402,17 @@ function Accounts({ items }: { items: ServerAccount[] }) {
           Deleted the account {deleted}: they are signed out, and everything of theirs is removed within 24 hours.
         </div>
       )}
-      {(resume.error || signInLink.error) && <ErrorNote error={resume.error ?? signInLink.error} />}
+      {resume.error && <ErrorNote error={resume.error} />}
+      {linking && (
+        <SignInLinkDialog
+          account={linking}
+          onClose={() => setLinking(null)}
+          onMade={(code) => {
+            setLink({ account: linking, url: linkTo("/sign-in-link", "code", code) });
+            setLinking(null);
+          }}
+        />
+      )}
       {deleting && (
         <DeleteAccountDialog
           open
@@ -441,7 +447,7 @@ function Accounts({ items }: { items: ServerAccount[] }) {
         {link && (
           <>
             <p className="small" style={{ margin: 0 }}>
-              For when they forgot their password. The link lets them choose a new one, once, within 24 hours. Their passkeys and connector tokens stay; their other sessions end, and assistants that signed in ask them to sign in again. A new link replaces this one.
+              The link lets them choose a new password, once, within 24 hours. Their passkeys and connector tokens stay; their other sessions end, and assistants that signed in ask them to sign in again. A new link replaces this one. They see that you made it, and can cancel it.
             </p>
             <div className="server-link">
               <span className="mono small">{link.url}</span>

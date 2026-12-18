@@ -40,7 +40,7 @@ from ..db import new_session
 from ..errors import ApiError
 from ..models import AuthSession, ConnectorToken, Invitation, SignInLink, User
 from ..security import fold_username, hash_password
-from . import oauth, removed, space, timezones
+from . import account_notices, oauth, removed, space, timezones
 from .events import audit
 from .operators import is_operator
 
@@ -488,8 +488,10 @@ def delete_account(db: Session, operator: User, user_id: uuid.UUID, typed: str, 
 
 
 def create_sign_in_link(
-    db: Session, operator: User, user_id: uuid.UUID, request_id: str | None
+    db: Session, operator: User, user_id: uuid.UUID, checked: str, request_id: str | None
 ) -> tuple[SignInLink, str]:
+    """A link that lets its holder choose the account's password. The learner is told (account_notices.py) and can
+    cancel it; ``checked`` is how the operator says they know the request came from the learner."""
     user = _learner(db, operator, user_id, "given a sign-in link")
     if user.suspended_at is not None:
         raise ApiError(409, "account_suspended", "Resume this account before you make a sign-in link for it.")
@@ -510,9 +512,10 @@ def create_sign_in_link(
         action="account.sign_in_link_created",
         target_type="user",
         target_id=user.id,
-        details={"link_id": str(row.id), "expires_at": row.expires_at.isoformat()},
+        details={"link_id": str(row.id), "expires_at": row.expires_at.isoformat(), "checked": checked},
         request_id=request_id,
     )
+    account_notices.add(db, user.id, account_notices.LINK, link_id=row.id, checked=checked)
     return row, code
 
 
@@ -553,6 +556,7 @@ def use_sign_in_link(db: Session, code: str, new_password: str) -> User:
     signed_out = _end_sessions(db, user.id, now)
     oauth.end_grants(db, user.id, "password_changed")  # assistants that signed in sign in again; tokens stay
     row.used_at = now
+    account_notices.link_used(db, row.id)
     audit(
         db,
         actor_id=user.id,

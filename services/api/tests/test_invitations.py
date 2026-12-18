@@ -47,6 +47,11 @@ def _learner(name: str = "marko") -> tuple[TestClient, Api, User]:
     return client, api, user
 
 
+def _sign_in_link(operator: Api, user: User, checked: str = "in_person") -> Any:
+    assert operator.post("/auth/confirm", {"password": PASSWORD}).status_code == 200
+    return operator.post(f"/server/accounts/{user.id}/sign-in-link", {"checked": checked})
+
+
 def test_an_invitation_makes_one_account_and_records_which(owner_api: Api) -> None:
     key = "6a1f6f0e-5d4c-4b7a-9d1e-0c0ffee00001"
     made = owner_api.post("/server/invitations", {"note": "Ana (biology group)"}, key=key).json()
@@ -176,10 +181,10 @@ def test_suspend_ends_everything_and_resume_lets_them_back(owner_api: Api) -> No
 def test_a_sign_in_link_sets_a_new_password_once(owner_api: Api) -> None:
     client, learner, user = _learner()
     with client:
-        made = owner_api.post(f"/server/accounts/{user.id}/sign-in-link")
+        made = _sign_in_link(owner_api, user)
         assert made.status_code == 201
         code = made.json()["code"]
-        newer = owner_api.post(f"/server/accounts/{user.id}/sign-in-link").json()["code"]
+        newer = _sign_in_link(owner_api, user).json()["code"]
         anonymous = TestClient(create_app())
         old = anonymous.post("/api/v1/auth/sign-in-link", json={"code": code}).json()
         assert old == {"valid": False, "username": None}  # a new link replaces the earlier one
@@ -195,7 +200,7 @@ def test_a_sign_in_link_sets_a_new_password_once(owner_api: Api) -> None:
         again = anonymous.post("/api/v1/auth/sign-in-link/use", json={"code": newer, "new_password": PASSWORD})
         assert again.status_code == 403 and again.json()["code"] == "sign_in_link_invalid"
     me = owner_api.get("/auth/session").json()["user"]["id"]
-    own = owner_api.post(f"/server/accounts/{me}/sign-in-link")
+    own = owner_api.post(f"/server/accounts/{me}/sign-in-link", {"checked": "other"})
     assert own.status_code == 409 and own.json()["code"] == "operator_account"
 
 

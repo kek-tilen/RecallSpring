@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from .. import backup, clock, cloud, offsite
@@ -38,7 +38,7 @@ from ..models import (
     StudyTarget,
     User,
 )
-from . import accounts, assistants, check_first, exports, mastery, my_drive, readiness
+from . import account_notices, accounts, assistants, check_first, exports, mastery, my_drive, readiness
 from .attempts import assessments_for
 from .folders import tree as folder_tree
 from .learning import effective_status
@@ -473,6 +473,12 @@ _EVENT_TEXT = {
     "auth.passkey_removed": "Passkey removed",
     "auth.password_changed": "Password changed",
     "auth.password_reset": "Password reset on the server",
+    "auth.password_reset_by_link": "New password set with a link from the operator",
+    "auth.sign_in_link_cancelled": "Sign-in link from the operator cancelled",
+    "account.sign_in_link_created": "Sign-in link made for a learner",
+    "account.suspended": "Account suspended",
+    "account.resumed": "Account resumed",
+    "account.deleted": "Account deleted",
     "focus.completed": "Focus block finished",
     "focus.stopped": "Focus block stopped early",
     "focus.deleted": "Focus block removed",
@@ -482,6 +488,13 @@ _EVENT_TEXT = {
     "fact.deleted": "Fact removed",
     "fact.restored": "Fact restored",
     "facts.pace": "New facts a day changed",
+}
+
+# What the operator did to an account, as its learner reads it in their own History (2026-12-18).
+_BY_OPERATOR_TEXT = {
+    "account.sign_in_link_created": "The operator made a link to set a new password",
+    "account.suspended": "The operator suspended your account",
+    "account.resumed": "The operator let you sign in again",
 }
 
 # Why an assistant's sign-in ended (ADR-016 §9), for History.
@@ -592,7 +605,10 @@ def _detail(event_type: str, payload: dict[str, Any]) -> str | None:
         return f"{payload.get('name')} · {payload.get('address')}"
     if event_type == "auth.passkey_renamed":
         return f"{payload.get('from')} → {payload.get('to')}"
-    if event_type in ("auth.password_changed", "auth.password_reset"):
+    if event_type == "account.sign_in_link_created":
+        how = account_notices.CHECKED.get(str(payload.get("checked")))
+        return f"identity check: {how}" if how else None
+    if event_type in ("auth.password_changed", "auth.password_reset", "auth.password_reset_by_link"):
         n = payload.get("signed_out") or 0
         other = "other " if event_type == "auth.password_changed" else ""
         return f"{n} {other}session{'' if n == 1 else 's'} signed out"
@@ -686,7 +702,16 @@ def history(db: Session, user: User, limit: int) -> list[dict[str, Any]]:
     audits = list(
         db.scalars(
             select(AuditEvent)
-            .where(AuditEvent.actor_id == user.id)
+            .where(
+                or_(
+                    AuditEvent.actor_id == user.id,
+                    and_(
+                        AuditEvent.target_type == "user",
+                        AuditEvent.target_id == user.id,
+                        AuditEvent.action.in_(_BY_OPERATOR_TEXT),
+                    ),
+                )
+            )
             .order_by(AuditEvent.occurred_at.desc())
             .limit(limit)
         )
@@ -713,9 +738,11 @@ def history(db: Session, user: User, limit: int) -> list[dict[str, Any]]:
             "at": a.occurred_at.isoformat(),
             "kind": "audit",
             "type": a.action,
-            "text": _EVENT_TEXT.get(a.action, a.action),
+            "text": (_EVENT_TEXT if a.actor_id == user.id else _BY_OPERATOR_TEXT).get(a.action, a.action),
             "detail": _detail(a.action, a.details)
-            if a.action.startswith(("backup.", "focus.", "auth.", "drive.", "facts.", "connector.sign", "restore."))
+            if a.action.startswith(
+                ("backup.", "focus.", "auth.", "drive.", "facts.", "connector.sign", "restore.", "account.")
+            )
             else None,
             "entity_type": a.target_type,
             "entity_id": str(a.target_id) if a.target_id else None,
@@ -756,6 +783,7 @@ def attention(db: Session, user: User) -> list[dict[str, Any]]:
             items.append(item)
         if item := accounts.attention_item():  # the learners' disk at 70 % or more (ADR-016 §3a)
             items.append(item)
+    items.extend(account_notices.attention_items(db, user))  # somebody else can set, or set, their password
     if item := exports.attention_item(db, user):
         items.append(item)
     if item := my_drive.attention_item(db, user):

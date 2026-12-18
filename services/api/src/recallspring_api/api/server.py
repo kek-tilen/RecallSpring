@@ -8,9 +8,9 @@ the same request returns ``code: null``, so the code is never stored with the id
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from typing import Any, Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
@@ -22,7 +22,7 @@ from ..db import get_db
 from ..deps import Ctx, WriteCtx, commit_with_response, csrf_ctx, current_ctx, replay_if_seen, write_ctx
 from ..models import InvitationRequest, OAuthClient, User
 from ..schemas import AccountDeleteIn
-from ..services import accounts, invitation_requests, oauth, passkeys
+from ..services import accounts, alerts, invitation_requests, oauth, passkeys
 from ..services import oauth_apps as oauth_apps_service
 from ..services.events import audit
 from ..services.operators import require_operator
@@ -34,6 +34,12 @@ WHAT = "invitations and accounts"
 
 class InvitationIn(BaseModel):
     note: str | None = Field(default=None, max_length=120)
+
+
+class SignInLinkIn(BaseModel):
+    """How the operator checked that the request came from the learner (kept in the audit, shown to the learner)."""
+
+    checked: Literal["in_person", "known_channel", "other"]
 
 
 def _operator(ctx: Ctx) -> Ctx:
@@ -145,13 +151,24 @@ def delete_account(
 
 
 @router.post("/accounts/{user_id}/sign-in-link", status_code=201)
-def sign_in_link(user_id: uuid.UUID, ctx: WriteCtx = Depends(write_ctx), db: Session = Depends(get_db)) -> JSONResponse:
+def sign_in_link(
+    user_id: uuid.UUID,
+    payload: SignInLinkIn,
+    background: BackgroundTasks,
+    ctx: WriteCtx = Depends(write_ctx),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    """A link that sets a new password for a learner who cannot sign in. It gives control of the account, so the
+    operator confirms it is them first (like deleting an account), the learner is told and can cancel it, and the
+    operator's phone gets an alert (ADR-016 §1, 2026-12-18)."""
     _operator(ctx)
-    if replay := replay_if_seen(db, ctx, None):
+    passkeys.require_confirmed(ctx.session)
+    if replay := replay_if_seen(db, ctx, payload):
         return replay
-    row, code = accounts.create_sign_in_link(db, ctx.user, user_id, ctx.request_id)
+    row, code = accounts.create_sign_in_link(db, ctx.user, user_id, payload.checked, ctx.request_id)
     view = {"user_id": str(row.user_id), "expires_at": row.expires_at.isoformat()}
-    return commit_with_response(db, ctx, None, 201, {**view, "code": code}, stored_body={**view, "code": None})
+    background.add_task(alerts.send, "sign_in_link")  # after the answer: never names the learner
+    return commit_with_response(db, ctx, payload, 201, {**view, "code": code}, stored_body={**view, "code": None})
 
 
 # ---------------------------------------------------------------- apps that sign in (OG6, 2026-12-10)

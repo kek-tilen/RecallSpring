@@ -162,6 +162,18 @@ describe("calm home (ADR-012, variant A)", () => {
     expect(screen.getByRole("button", { name: "Show" }).getAttribute("aria-expanded")).toBe("false");
   });
 
+  it("says that somebody can set the password also when Today in detail is hidden (2026-12-18)", async () => {
+    localStorage.setItem("rs.home.detail", "hidden");
+    const d = dashboard();
+    d.attention.push({ kind: "account", id: "n1", course_id: null, title: "The operator made a link", text: "If you did not ask for it, cancel the link." });
+    renderHome(d);
+    const account = await screen.findByRole("region", { name: "Your account" });
+    expect(within(account).getByRole("link", { name: "The operator made a link" }).getAttribute("href")).toBe("/settings#sign-in");
+    fireEvent.click(screen.getByRole("button", { name: "Show" }));
+    expect(screen.getAllByText("The operator made a link")).toHaveLength(1); // once, not in Needs attention too
+    expect(screen.getByText("Make a backup")).toBeTruthy();
+  });
+
   it("links quietly to Why this plan for the exams today's plan works towards (ADR-013 §4)", async () => {
     const other = { ...TARGET, course_id: "k2", course_title: "Statistics", target_id: "t2", target: "Exam" };
     const items = [ITEM, { ...ITEM, concept_id: "c3", course_id: "k2", course_title: "Statistics", target: "Exam" }];

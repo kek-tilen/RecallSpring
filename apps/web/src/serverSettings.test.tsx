@@ -157,8 +157,22 @@ describe("Settings › Server (ADR-016)", () => {
     expect(within(dialog).getByText(/Nothing is deleted/)).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Suspend" }));
     await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/server/accounts/u2/suspend"))).toBe(true));
-    fireEvent.click(screen.getByRole("button", { name: "Sign-in link for marko.k" }));
+  });
+
+  it("makes a sign-in link only after the operator says how they checked and confirms it is them", async () => {
+    const calls = settings(true);
+    fireEvent.click(await screen.findByRole("button", { name: "Sign-in link for marko.k" }));
+    const dialog = screen.getByRole("dialog", { name: "Make a sign-in link for marko.k?" });
+    const make = within(dialog).getByRole<HTMLButtonElement>("button", { name: "Make the link" });
+    fireEvent.change(within(dialog).getByLabelText("Your password"), { target: { value: "operator words" } });
+    expect(make.disabled).toBe(true); // how they checked is asked for, not guessed
+    fireEvent.click(within(dialog).getByLabelText("In person"));
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+    fireEvent.click(make);
     expect(await screen.findByText(`${window.location.origin}/sign-in-link#code=resetCODE456`)).toBeTruthy();
+    const posts = calls.filter((c) => c.method === "POST");
+    expect(posts.map((c) => c.url.replace(/^.*\/api\/v1/, ""))).toEqual(["/auth/confirm", "/server/accounts/u2/sign-in-link"]);
+    expect(JSON.parse(posts[1]?.body ?? "{}")).toEqual({ checked: "in_person" });
   });
 
   it("deletes a learner's account with their typed name and the operator's password", async () => {

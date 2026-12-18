@@ -4,7 +4,7 @@ import uuid
 from typing import Any
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, Header, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import exists, select, text, update
@@ -26,7 +26,7 @@ from ..security import (
     hash_password,
     verify_password,
 )
-from ..services import accounts, invitation_requests, oauth, passkeys, timezones
+from ..services import account_notices, accounts, alerts, invitation_requests, oauth, passkeys, timezones
 from ..services.events import audit
 from ..services.operators import refuse_suspended
 
@@ -146,7 +146,27 @@ def _session(db: Session, ctx: Ctx) -> AuthSession:
 
 
 def _sign_in_view(db: Session, ctx: Ctx) -> dict[str, Any]:
-    return passkeys.view(db, ctx.user, ctx.session)
+    return {**passkeys.view(db, ctx.user, ctx.session), "notices": account_notices.open_notices(db, ctx.user)}
+
+
+@router.post("/notices/{notice_id}/close")
+def close_notice(notice_id: uuid.UUID, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """The learner knows about it: hidden on Today and in Settings, kept in History."""
+    account_notices.close(db, ctx.user, notice_id)
+    db.commit()
+    return _sign_in_view(db, ctx)
+
+
+@router.post("/notices/{notice_id}/cancel-link")
+def cancel_sign_in_link(
+    notice_id: uuid.UUID, background: BackgroundTasks, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """The learner did not ask for the operator's sign-in link: it stops working at once."""
+    cancelled = account_notices.cancel_link(db, ctx.user, notice_id, ctx.request_id)
+    db.commit()
+    if cancelled:
+        background.add_task(alerts.send, "sign_in_link_cancelled")
+    return _sign_in_view(db, ctx)
 
 
 @router.post("/passkey/login/options")

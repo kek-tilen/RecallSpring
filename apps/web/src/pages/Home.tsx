@@ -42,6 +42,7 @@ function attentionLink(a: AttentionItem): string {
   if (a.kind === "offsite") return "/settings#offsite-copy";
   if (a.kind === "export") return "/settings#export";
   if (a.kind === "drive") return "/settings#drive";
+  if (a.kind === "account") return "/settings#sign-in";
   return "/history";
 }
 
@@ -679,6 +680,25 @@ function ExamsCard({ targets }: { targets: TargetCapacity[] }) {
   );
 }
 
+/** Somebody else can set, or set, this account's password: above everything, also when "Today in detail" is hidden. */
+function AccountAttention({ items }: { items: AttentionItem[] }) {
+  if (items.length === 0) return null;
+  return (
+    <section className="home-notices" aria-label="Your account">
+      {items.map((a) => (
+        <div key={a.id} className="notice warn small">
+          <p>
+            <Link to={attentionLink(a)} style={{ fontWeight: 600 }}>
+              {a.title}
+            </Link>
+          </p>
+          {a.text && <p>{a.text}</p>}
+        </div>
+      ))}
+    </section>
+  );
+}
+
 function AttentionCard({ items }: { items: AttentionItem[] }) {
   return (
     <Card title="Needs attention">
@@ -780,12 +800,15 @@ export function HomePage() {
         {(d) => {
           const started = d.counts.courses > 0;
           const next = d.plan.items[0];
+          const account = d.attention.filter((i) => i.kind === "account");
+          const attention = d.attention.filter((i) => i.kind !== "account");
           return (
             <>
               <div className={started ? "home-top" : "home-top single"}>
                 <header className="home-hello">
                   <p className="home-date">{longToday()}</p>
                   <h1 className="home-greeting">{examGreeting(d.plan.targets, new Date(), name) ?? greeting(new Date().getHours(), name)}</h1>
+                  <AccountAttention items={account} />
                   {started && <ExamToday d={d} />}
                   {started && !next && <p className="home-sentence">{todaySentence(d)}</p>}
                   {a.key === null && !chosen && started && (
@@ -818,8 +841,8 @@ export function HomePage() {
                 )}
                 <div className="grid cols-3">
                   {/* On phones only this card stays, and only when something needs attention. */}
-                  <div className={d.attention.length ? "home-attn" : "home-attn empty"}>
-                    <AttentionCard items={d.attention} />
+                  <div className={attention.length ? "home-attn" : "home-attn empty"}>
+                    <AttentionCard items={attention} />
                   </div>
                   <Card title="Recent activity" action={<Link to="/history" className="small">All</Link>}>
                     <EventList rows={d.recent.slice(0, 4)} compact />

@@ -4,14 +4,15 @@ that takes a plain-text POST. Operator only (Settings › Server › Alerts).
 The address is a secret (anyone who knows an ntfy topic can read it): kept in ``secrets_dir/alerts.json`` (owner-only
 file, outside the database and the backups), never shown again (only its last four characters), never in the audit or
 a log. An alert never names a learner, a course or anything they wrote, and says where to look. Each kind is sent at
-most once an hour (``run_dir/alerts-state.json``). Sending never raises: a failed alert is logged and the work goes on.
+most once an hour (``run_dir/alerts-state.json``), the two about sign-in links at most once a minute. Sending never
+raises: a failed alert is logged and the work goes on.
 
 Kinds: a learner asks for a restore; a backup failed or none was made for ``alert_backup_days``; less than
 ``alert_disk_gb`` free where the files are kept; the off-site copy fails, none was made for 9 days, or its key ends
 in 60, 30 or 7 days (each once, offsite.py); no transcriber seen for ``alert_transcriber_minutes`` (off by default: a
 home computer that transcribes is often off at night); an app RecallSpring does not know signs a learner in (OG6,
 2026-12-10: once per return host, so a look-alike of a known assistant is seen at once; block it in Settings ›
-Server › Apps that sign in).
+Server › Apps that sign in); a sign-in link was made for a learner, or a learner cancelled one (2026-12-18).
 """
 
 from __future__ import annotations
@@ -55,6 +56,17 @@ KINDS: dict[str, tuple[bool, str, str]] = {  # kind: (on by default, label in Se
         "A learner signed in with an app RecallSpring does not know: “{name}”, returning to {host}. "
         "If you do not trust it, block it in Settings › Server › Apps that sign in.",
     ),
+    "sign_in_link": (
+        True,
+        "A sign-in link is made for a learner (it can set their password)",
+        "A sign-in link was made for a learner. Not you? Someone may be using the operator's account: change your "
+        "password now in Settings › Sign-in (it signs everyone else out).",
+    ),
+    "sign_in_link_cancelled": (
+        True,
+        "A learner cancels a sign-in link they did not ask for",
+        "A learner cancelled a sign-in link because they did not ask for it. Open Settings › Server.",
+    ),
     "transcriber": (
         False,
         "The transcriber cannot be reached for {transcriber_minutes} minutes",
@@ -63,6 +75,8 @@ KINDS: dict[str, tuple[bool, str, str]] = {  # kind: (on by default, label in Se
 }
 TEST_MESSAGE = "Test alert from RecallSpring. Alerts reach this phone."
 EVERY = timedelta(hours=1)
+# About control of an account: each one matters, so only a burst within a minute is one alert.
+EVERY_KIND = {"sign_in_link": timedelta(minutes=1), "sign_in_link_cancelled": timedelta(minutes=1)}
 MAX_URL = 500
 TIMEOUT = 10.0
 TRANSPORT: httpx.BaseTransport | None = None  # tests put a fake here
@@ -199,7 +213,7 @@ def send(kind: str, *, once_for: str | None = None, **values: Any) -> bool:
             return False
         last = state.get(kind)
         now = clock.now()
-        if last and now - datetime.fromisoformat(last) < EVERY:
+        if last and now - datetime.fromisoformat(last) < EVERY_KIND.get(kind, EVERY):
             return False
         message = KINDS[kind][2].format(**_numbers(), **values)
         if not _post(cfg["url"], message):

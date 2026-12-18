@@ -830,7 +830,7 @@ export interface Plan {
 }
 
 export interface AttentionItem {
-  kind: "source" | "quiz" | "answers" | "duplicates" | "backup" | "cloud" | "offsite" | "export" | "drive";
+  kind: "source" | "quiz" | "answers" | "duplicates" | "backup" | "cloud" | "offsite" | "export" | "drive" | "account";
   id: string | null;
   course_id: string | null;
   title: string;
@@ -1665,12 +1665,22 @@ export interface PasskeyItem {
   last_used_at: string | null;
 }
 
+/** The operator's sign-in link, or a password reset on the server, until the learner closes it (2026-12-18). */
+export interface AccountNotice {
+  id: string;
+  state: "waiting" | "used" | "reset";
+  at: string;
+  expires_at: string | null;
+  checked: string | null;
+}
+
 export interface SignInView {
   remote_host: string | null;
   password_changed_at: string;
   password_changed: boolean;
   passkeys: PasskeyItem[];
   confirmed_until: string | null;
+  notices: AccountNotice[];
 }
 
 /** Settings › Data & backups › Export (GET /exports; BYOS step 1). */

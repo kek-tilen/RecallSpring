@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SignInRows } from "./components/SignInRows";
 import { LoginPage } from "./pages/Login";
 import { b64urlToBytes, bytesToB64url, credentialJson, onIpAddress, passkeyAddress } from "./passkey";
-import type { PasskeyItem, SignInView } from "./types";
+import type { AccountNotice, PasskeyItem, SignInView } from "./types";
 
 const laptop: PasskeyItem = {
   id: "p1",
@@ -16,13 +16,14 @@ const laptop: PasskeyItem = {
   last_used_at: new Date().toISOString(),
 };
 
-function view(passkeys: PasskeyItem[] = [], confirmed = false): SignInView {
+function view(passkeys: PasskeyItem[] = [], confirmed = false, notices: AccountNotice[] = []): SignInView {
   return {
     remote_host: null,
     password_changed_at: "2026-11-20T09:00:00+00:00",
     password_changed: false,
     passkeys,
     confirmed_until: confirmed ? new Date(Date.now() + 240_000).toISOString() : null,
+    notices,
   };
 }
 
@@ -206,6 +207,43 @@ describe("Settings › Sign-in", () => {
     expect(calls.some((c) => c.method === "DELETE")).toBe(false);
     fireEvent.click(within(ask).getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(calls.some((c) => c.method === "DELETE" && c.url.endsWith("/auth/passkeys/p1"))).toBe(true));
+  });
+
+  const waiting: AccountNotice = { id: "n1", state: "waiting", at: "2026-12-18T08:00:00Z", expires_at: "2026-12-19T08:00:00Z", checked: "in person" };
+
+  it("shows the operator's sign-in link and cancels it", async () => {
+    const calls = serve({ "/auth/passkeys": () => view([], false, [waiting]), "/auth/notices/n1/cancel-link": () => view() });
+    renderWith(<SignInRows />);
+    const notice = await screen.findByRole("region", { name: "The operator made a link that can set a new password for your account" });
+    expect(notice.textContent).toContain("the operator's check that it was you: in person");
+    fireEvent.click(within(notice).getByRole("button", { name: "Cancel the link" }));
+    expect((await screen.findByRole("status")).textContent).toContain("The link no longer works");
+    expect(screen.queryByRole("button", { name: "Cancel the link" })).toBeNull();
+    expect(calls.filter((c) => c.method === "POST").map((c) => c.url.replace(/^.*\/api\/v1/, ""))).toEqual(["/auth/notices/n1/cancel-link"]);
+  });
+
+  it("says when the link was used a moment before it could be cancelled", async () => {
+    let current = view([], false, [waiting]);
+    serve({ "/auth/passkeys": () => current });
+    renderWith(<SignInRows />);
+    const cancel = await screen.findByRole("button", { name: "Cancel the link" });
+    current = view([], false, [{ ...waiting, state: "used", expires_at: null }]);
+    fireEvent.click(cancel); // refused by the server
+    expect(await screen.findByRole("heading", { name: "Your password was set with a link from the operator" })).toBeTruthy();
+    expect(screen.getByText(/If that was not you/)).toBeTruthy();
+    expect(screen.queryByText(/The link no longer works/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cancel the link" })).toBeNull();
+  });
+
+  it("closes a notice about a password that was set", async () => {
+    const calls = serve({
+      "/auth/passkeys": () => view([], false, [{ ...waiting, state: "used", expires_at: null }]),
+      "/auth/notices/n1/close": () => view(),
+    });
+    renderWith(<SignInRows />);
+    fireEvent.click(await screen.findByRole("button", { name: "It was me" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "It was me" })).toBeNull());
+    expect(calls.some((c) => c.url.endsWith("/auth/notices/n1/close"))).toBe(true);
   });
 
   it("changes the password after checking the two fields", async () => {

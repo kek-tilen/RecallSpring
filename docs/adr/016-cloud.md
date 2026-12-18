@@ -50,6 +50,14 @@ Decisions of 2026-12-06:
 - **Getting back in:** for the beta the operator resets a password (`recallspring reset-password` or the accounts
   view, which shows a one-time setup link instead of a password). E-mail verification, self-service recovery and a
   second factor come with open sign-up, not before.
+  - *Who may make the link, and who is told (2026-12-18):* the link gives control of the account, so the operator
+    confirms it is them (password or passkey, 5 minutes) and says how they checked that the request came from the
+    learner: in person, through a contact they already had, or another way. The learner sees it on Today and in
+    Settings › Sign-in and can cancel the link while it waits; after it was used, or after
+    `recallspring reset-password`, they are told the password was set and what to do if that was not them. Closing
+    the notice hides it; History keeps it. The operator's phone gets an alert.
+  - *What this does not do:* without e-mail a learner who is signed out everywhere sees the notice only at their
+    next sign-in, and whoever controls the server or its database can bypass all of it.
 
 ### 2. Deleting
 
