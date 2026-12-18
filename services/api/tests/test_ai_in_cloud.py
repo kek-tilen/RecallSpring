@@ -161,7 +161,11 @@ def test_the_join_page_knows_it_is_a_cloud_server(
 ) -> None:
     code = owner_api.post("/server/invitations", {"note": None}).json()["code"]
     with TestClient(create_app()) as anonymous:
-        ask = lambda c: anonymous.post("/api/v1/auth/invitation", json={"code": c}).json()  # noqa: E731
+
+        def ask(c: str) -> dict[str, Any]:
+            answer = anonymous.post("/api/v1/auth/invitation", json={"code": c}).json()
+            return {k: answer[k] for k in ("valid", "cloud")}  # the rest is about email (test_mail.py)
+
         assert ask(code) == {"valid": True, "cloud": False}
         monkeypatch.setattr(settings, "deployment", "cloud")
         assert ask(code) == {"valid": True, "cloud": True}

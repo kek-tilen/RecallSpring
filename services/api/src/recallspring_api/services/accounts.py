@@ -3,6 +3,8 @@
 The operator lets people in with an **invitation**: a link that works once, for 7 days. Its code travels after ``#``
 (as the first-run setup link's does), so it never reaches a server log; only a SHA-256 of it is kept, and the link is
 shown to the operator once. When someone uses it, the invitation records which account it made (``used_by``).
+With e-mail set up (mail.py) RecallSpring can send the link itself; nobody else sees it then, so it also confirms the
+address.
 
 The operator sees the **accounts**: name, since when, last active, the space their files take, and whether they are
 suspended. Never their material: no file names, courses or notes.
@@ -30,7 +32,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
@@ -38,9 +40,9 @@ from .. import clock, proxy_check
 from ..config import get_settings
 from ..db import new_session
 from ..errors import ApiError
-from ..models import AuthSession, ConnectorToken, Invitation, SignInLink, User
+from ..models import AuthSession, ConnectorToken, Invitation, MailMessage, SignInLink, User
 from ..security import fold_username, hash_password
-from . import account_notices, oauth, removed, space, timezones
+from . import account_notices, addresses, mail, oauth, removed, space, timezones
 from .events import audit
 from .operators import is_operator
 
@@ -211,6 +213,8 @@ def invitation_view(row: Invitation, used_by: str | None, now: datetime | None =
         "state": _invitation_state(row, now),
         "used_at": row.used_at.isoformat() if row.used_at else None,
         "used_by": used_by,
+        "email": row.email if _invitation_state(row, now) == "waiting" else None,
+        "mail": None,  # waiting, sent or failed, when RecallSpring sent it (list_invitations)
     }
 
 
@@ -222,10 +226,25 @@ def list_invitations(db: Session) -> list[dict[str, Any]]:
         .order_by(Invitation.created_at.desc(), Invitation.id)
         .limit(LIST_INVITATIONS)
     ).all()
-    return [invitation_view(row, name, now) for row, name in rows]
+    sent = {
+        m.invitation_id: "sent" if m.sent_at else "failed" if m.failed_at else "waiting"
+        for m in db.scalars(
+            select(MailMessage).where(
+                MailMessage.kind == "invitation", MailMessage.invitation_id.in_([row.id for row, _ in rows])
+            )
+        )
+    }
+    return [{**invitation_view(row, name, now), "mail": sent.get(row.id)} for row, name in rows]
 
 
-def create_invitation(db: Session, operator: User, note: str | None, request_id: str | None) -> tuple[Invitation, str]:
+def create_invitation(
+    db: Session, operator: User, note: str | None, request_id: str | None, email: str | None = None
+) -> tuple[Invitation, str | None]:
+    """A new invitation and its code. With ``email`` RecallSpring sends the link itself and the code is None: only
+    that mailbox ever sees it, so using it confirms the address."""
+    if email is not None:
+        mail.require_ready()
+        email = mail.check_address(email)
     if stopped := invitations_stopped(db):
         raise ApiError(
             409,
@@ -239,6 +258,7 @@ def create_invitation(db: Session, operator: User, note: str | None, request_id:
     row = Invitation(
         code_sha256=digest(code),
         note=(note or "").strip() or None,
+        email=email,
         created_by=operator.id,
         expires_at=clock.now() + timedelta(days=INVITATION_DAYS),
     )
@@ -250,10 +270,26 @@ def create_invitation(db: Session, operator: User, note: str | None, request_id:
         action="invite.created",
         target_type="invitation",
         target_id=row.id,
-        details={"expires_at": row.expires_at.isoformat()},
+        details={"expires_at": row.expires_at.isoformat(), "by_email": email is not None},
         request_id=request_id,
     )
-    return row, code
+    if email is None:
+        return row, code
+    mail.enqueue(
+        db,
+        "invitation",
+        email,
+        "Your invitation to RecallSpring",
+        [
+            "You are invited to RecallSpring, a study companion that works with your own AI assistant.",
+            f"Make your account here:\n{mail.link('/join', 'inv', code)}",
+            f"The link works once, for {INVITATION_DAYS} days, and is only for you.",
+            "If you did not expect this, ignore it: no account is made unless someone opens the link.",
+        ],
+        invitation_id=row.id,
+        expires_at=row.expires_at,
+    )
+    return row, None
 
 
 def withdraw_invitation(db: Session, operator: User, invitation_id: uuid.UUID, request_id: str | None) -> Invitation:
@@ -263,7 +299,10 @@ def withdraw_invitation(db: Session, operator: User, invitation_id: uuid.UUID, r
     if row.used_at is not None:
         raise ApiError(409, "invitation_used", "This invitation was already used; suspend the account instead.")
     if row.withdrawn_at is None:
-        row.withdrawn_at = clock.now()
+        row.withdrawn_at, row.email = clock.now(), None
+        db.execute(  # not sent yet: it never is
+            delete(MailMessage).where(MailMessage.invitation_id == row.id, MailMessage.sent_at.is_(None))
+        )
         audit(
             db,
             actor_id=operator.id,
@@ -288,12 +327,16 @@ def _usable_invitation(db: Session, code: str | None, lock: bool = False) -> Inv
     return row if _invitation_state(row, clock.now()) == "waiting" else None
 
 
-def invitation_valid(db: Session, code: str | None) -> bool:
-    return _usable_invitation(db, code) is not None
+def invitation_status(db: Session, code: str | None) -> dict[str, Any]:
+    """For the join page: whether the link can be used, and what it asks about the e-mail address."""
+    row = _usable_invitation(db, code)
+    if row is None:
+        return {"valid": False, "email": "none", "address": None}
+    return {"valid": True, **addresses.join_needs(row)}
 
 
-def join(db: Session, code: str, username: str, password: str, timezone: str) -> User:
-    """Make the account an invitation is for (single use: the row is locked, so two tabs make only one account)."""
+def open_invitation(db: Session, code: str | None) -> Invitation:
+    """The invitation a code belongs to, locked, or 403."""
     row = _usable_invitation(db, code, lock=True)
     if row is None:
         raise ApiError(
@@ -302,6 +345,13 @@ def join(db: Session, code: str, username: str, password: str, timezone: str) ->
             "This invitation cannot be used: it was already used, it expired, or it was withdrawn. Ask the person "
             "who sent it for a new one.",
         )
+    return row
+
+
+def join(db: Session, code: str, username: str, password: str, timezone: str, email_code: str | None = None) -> User:
+    """Make the account an invitation is for (single use: the row is locked, so two tabs make only one account).
+    Where the server needs a confirmed address, ``email_code`` is the code sent to it (addresses.py)."""
+    row = open_invitation(db, code)
     timezones.check(timezone)
     limit = get_settings().max_accounts
     if limit is not None and _account_count(db) >= limit:
@@ -309,11 +359,18 @@ def join(db: Session, code: str, username: str, password: str, timezone: str) ->
     username = fold_username(username)  # stored in small letters (ADR-016 §10)
     if db.scalar(select(User.id).where(User.username == username)):
         raise ApiError(409, "username_taken", "This sign-in name is taken. Choose another one.")
-    user = User(username=username, password_hash=hash_password(password), timezone=timezone, role="learner")
+    email, now = addresses.joined_address(db, row, email_code), clock.now()
+    user = User(
+        username=username,
+        password_hash=hash_password(password),
+        timezone=timezone,
+        role="learner",
+        email=email,
+        email_confirmed_at=now if email else None,
+    )
     db.add(user)
     db.flush()
-    now = clock.now()
-    row.used_at, row.used_by = now, user.id
+    row.used_at, row.used_by, row.email = now, user.id, None
     audit(
         db,
         actor_id=user.id,
@@ -418,6 +475,7 @@ def suspend(db: Session, operator: User, user_id: uuid.UUID, request_id: str | N
         details={"sessions": sessions, "connector_tokens": tokens},
         request_id=request_id,
     )
+    addresses.tell(db, user, "suspended")
     return user
 
 
@@ -429,6 +487,7 @@ def resume(db: Session, operator: User, user_id: uuid.UUID, request_id: str | No
     audit(
         db, actor_id=operator.id, action="account.resumed", target_type="user", target_id=user.id, request_id=request_id
     )
+    addresses.tell(db, user, "resumed")
     return user
 
 
@@ -454,6 +513,7 @@ def _mark_for_removal(db: Session, user: User, actor: User, request_id: str | No
         details={"by": "self" if actor.id == user.id else "operator", "sessions": sessions, "connector_tokens": tokens},
         request_id=request_id,
     )
+    addresses.tell(db, user, "deleted_by_you" if actor.id == user.id else "deleted_by_operator")
     removed.record("account_deleted", "users", [(user.id, user.id)])
 
 
@@ -516,6 +576,8 @@ def create_sign_in_link(
         request_id=request_id,
     )
     account_notices.add(db, user.id, account_notices.LINK, link_id=row.id, checked=checked)
+    how = account_notices.CHECKED[checked]
+    addresses.tell_sign_in_link(db, user, row, f"They say they checked that it was you {how}.")
     return row, code
 
 
@@ -565,6 +627,7 @@ def use_sign_in_link(db: Session, code: str, new_password: str) -> User:
         target_id=user.id,
         details={"link_id": str(row.id), "signed_out": signed_out},
     )
+    addresses.tell(db, user, "password_by_link")
     return user
 
 

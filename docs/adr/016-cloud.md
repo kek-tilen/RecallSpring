@@ -48,16 +48,29 @@ Decisions of 2026-12-06:
   every session and revokes every connector token; *Delete account* is the learner's own flow (§2) or the
   operator's with the same confirmation.
 - **Getting back in:** for the beta the operator resets a password (`recallspring reset-password` or the accounts
-  view, which shows a one-time setup link instead of a password). E-mail verification, self-service recovery and a
-  second factor come with open sign-up, not before.
+  view, which shows a one-time setup link instead of a password). Self-service recovery and a second factor come with
+  open sign-up, not before; email came first (below).
   - *Who may make the link, and who is told (2026-12-18):* the link gives control of the account, so the operator
     confirms it is them (password or passkey, 5 minutes) and says how they checked that the request came from the
     learner: in person, through a contact they already had, or another way. The learner sees it on Today and in
     Settings › Sign-in and can cancel the link while it waits; after it was used, or after
     `recallspring reset-password`, they are told the password was set and what to do if that was not them. Closing
     the notice hides it; History keeps it. The operator's phone gets an alert.
-  - *What this does not do:* without e-mail a learner who is signed out everywhere sees the notice only at their
+  - *What this does not do:* without email a learner who is signed out everywhere sees the notice only at their
     next sign-in, and whoever controls the server or its database can bypass all of it.
+- **Email (2026-12-18):** optional on a self-hosted server; on Cloud, once a mail server is set, every new account has a
+  confirmed address. Existing accounts are asked on Today and never locked out.
+  - *Why:* it reaches a learner who is signed out, and it is the way password recovery will work.
+  - *What is sent:* codes, invitations and notices about the account's sign-in. Never news, reminders, course names or
+    anything a learner wrote. Plain text, no tracking.
+  - *How an address is confirmed:* six digits typed into the page. An invitation RecallSpring emailed confirms the
+    address itself, because nobody else sees that link, the operator included.
+  - *Changing it* needs the password or a passkey and the code; the old address can undo it for 7 days and signs
+    everyone out by doing so.
+  - *No hints:* asking for a code gives the same answer whether or not the address has an account here; only its
+    mailbox is told.
+  - *Any SMTP server,* so the provider is a setting, not a dependency. A queue in the database sends again when the
+    mail server is down.
 
 ### 2. Deleting
 

@@ -120,7 +120,7 @@ def reset_password(username: str) -> int:
     """For when nobody can sign in: a new password, every session signed out, recorded in History. Passkeys and
     connector tokens are not affected."""
     from .api.auth import set_password
-    from .services import account_notices
+    from .services import account_notices, addresses
 
     with new_session() as db:
         user = db.scalar(select(User).where(User.username == fold_username(username)))
@@ -144,6 +144,7 @@ def reset_password(username: str) -> int:
             details={"via": "command", "signed_out": signed_out},
         )
         account_notices.add(db, user.id, account_notices.COMMAND)
+        addresses.tell(db, user, "password_on_server")  # the worker sends it
         db.commit()
     print(f"Password for {username!r} changed; {signed_out} session(s) signed out.")
     return 0

@@ -53,6 +53,7 @@ export interface ServerStatus {
   };
   /** Requests with X-Forwarded-For came in the last hour from a private address not in RS_TRUSTED_PROXIES. */
   proxy_warning?: { address: string } | null;
+  mail?: ServerMail;
 }
 
 /** Settings › Server › Apps that sign in (OG6): numbers only, never which learners. */
@@ -99,6 +100,24 @@ export interface ServerInvitation {
   state: "waiting" | "used" | "withdrawn" | "expired";
   used_at: string | null;
   used_by: string | null;
+  /** Where RecallSpring sent it, while it waits. */
+  email?: string | null;
+  mail?: "waiting" | "sent" | "failed" | null;
+}
+
+/** Settings › Server › Email: numbers only, never a learner's address. */
+export interface ServerMail {
+  set: boolean;
+  problem: string | null;
+  from: string | null;
+  host: string | null;
+  sent_today: number;
+  waiting: number;
+  late: number;
+  failed_today: number;
+  limit: number;
+  /** The operator has a confirmed address a test can go to. */
+  test_to_you: boolean;
 }
 
 export interface ServerAccount {
@@ -830,7 +849,7 @@ export interface Plan {
 }
 
 export interface AttentionItem {
-  kind: "source" | "quiz" | "answers" | "duplicates" | "backup" | "cloud" | "offsite" | "export" | "drive" | "account";
+  kind: "source" | "quiz" | "answers" | "duplicates" | "backup" | "cloud" | "offsite" | "export" | "drive" | "account" | "email";
   id: string | null;
   course_id: string | null;
   title: string;
@@ -1681,6 +1700,19 @@ export interface SignInView {
   passkeys: PasskeyItem[];
   confirmed_until: string | null;
   notices: AccountNotice[];
+  email?: EmailView;
+}
+
+/** The learner's email address (ADR-016 §1, 2026-12-18). */
+export interface EmailView {
+  /** This RecallSpring can send email. */
+  offered: boolean;
+  /** An account here needs an address, so it can be changed but not removed. */
+  required: boolean;
+  address: string | null;
+  confirmed_at: string | null;
+  /** A code was sent here and waits to be typed. */
+  pending: { address: string; expires_at: string } | null;
 }
 
 /** Settings › Data & backups › Export (GET /exports; BYOS step 1). */

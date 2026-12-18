@@ -38,7 +38,7 @@ from ..models import (
     StudyTarget,
     User,
 )
-from . import account_notices, accounts, assistants, check_first, exports, mastery, my_drive, readiness
+from . import account_notices, accounts, addresses, assistants, check_first, exports, mastery, my_drive, readiness
 from .attempts import assessments_for
 from .folders import tree as folder_tree
 from .learning import effective_status
@@ -475,6 +475,9 @@ _EVENT_TEXT = {
     "auth.password_reset": "Password reset on the server",
     "auth.password_reset_by_link": "New password set with a link from the operator",
     "auth.sign_in_link_cancelled": "Sign-in link from the operator cancelled",
+    "auth.email_changed": "Email address confirmed",
+    "auth.email_removed": "Email address removed",
+    "auth.email_undone": "Earlier email address put back from a message",
     "account.sign_in_link_created": "Sign-in link made for a learner",
     "account.suspended": "Account suspended",
     "account.resumed": "Account resumed",
@@ -784,6 +787,8 @@ def attention(db: Session, user: User) -> list[dict[str, Any]]:
         if item := accounts.attention_item():  # the learners' disk at 70 % or more (ADR-016 §3a)
             items.append(item)
     items.extend(account_notices.attention_items(db, user))  # somebody else can set, or set, their password
+    if item := addresses.attention_item(user):
+        items.append(item)
     if item := exports.attention_item(db, user):
         items.append(item)
     if item := my_drive.attention_item(db, user):

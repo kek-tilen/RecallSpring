@@ -12,7 +12,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 EMAIL_RE = re.compile(r"[^@\s<>\"']+@[^@\s<>\"']+\.[^@\s<>\"'.]+")
@@ -96,6 +96,15 @@ class Settings(BaseSettings):
     operator_name: str | None = Field(default=None, max_length=120)
     # An e-mail address or an https address where learners reach the operator about their data.
     operator_contact: str | None = Field(default=None, max_length=200)
+    # E-mail (ADR-016 §1, 2026-12-18, docs/email.md): any SMTP server. Unset = RecallSpring sends none. Only codes,
+    # invitations and notices about sign-in are ever sent. "none" (no encryption) is refused with a password.
+    smtp_host: str | None = Field(default=None, pattern=r"^[A-Za-z0-9.-]+$")
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_security: Literal["starttls", "tls", "none"] = "starttls"
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    mail_from: str | None = None
+    mail_daily_limit: int = Field(default=300, ge=1)
     # ADR-016 §3a: how many accounts this server takes (RS_MAX_ACCOUNTS); None = no limit (one owner's install).
     # Allowances are not reserved: the operator sets this from the disk size, the allowance and the measured use.
     max_accounts: int | None = Field(default=None, ge=1)
@@ -185,7 +194,16 @@ class Settings(BaseSettings):
     oauth_openai_ranges_file: Path | None = None
 
     @field_validator(
-        "remote_url", "secrets_key", "max_accounts", "learner_storage_bytes", "oauth_openai_ranges_file", mode="before"
+        "remote_url",
+        "secrets_key",
+        "max_accounts",
+        "learner_storage_bytes",
+        "oauth_openai_ranges_file",
+        "smtp_host",
+        "smtp_username",
+        "smtp_password",
+        "mail_from",
+        mode="before",
     )
     @classmethod
     def _empty_is_none(cls, v: Any) -> Any:
@@ -220,6 +238,19 @@ class Settings(BaseSettings):
         if v is None or EMAIL_RE.fullmatch(v) or HTTPS_RE.fullmatch(v):
             return v
         raise ValueError("RS_OPERATOR_CONTACT: an e-mail address or an https:// address")
+
+    @field_validator("mail_from")
+    @classmethod
+    def _mail_from(cls, v: str | None) -> str | None:
+        if v is None or (v.isascii() and EMAIL_RE.fullmatch(v)):
+            return v
+        raise ValueError("RS_MAIL_FROM: an e-mail address, without a name")
+
+    @model_validator(mode="after")
+    def _mail_is_encrypted(self) -> Settings:
+        if self.smtp_security == "none" and self.smtp_password is not None:
+            raise ValueError("RS_SMTP_SECURITY=none would send RS_SMTP_PASSWORD unencrypted; use starttls or tls")
+        return self
 
     @field_validator("trusted_proxies")
     @classmethod

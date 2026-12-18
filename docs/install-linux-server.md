@@ -74,6 +74,8 @@ to the [Privacy Notice](https://recallspring.org/privacy/) and the
 [Data Retention & Deletion Policy](https://recallspring.org/retention/). Under the GDPR you are the controller of
 their data. Until both are set, Settings › Server reminds you and the join page says the operator is not named.
 
+To email invitations and sign-in notices, set up a mail server: [docs/email.md](email.md) (optional).
+
 ### Firewall and SELinux
 
 - Docker opens its published ports itself, past firewalld's zones. Listening on the VPN address is what keeps

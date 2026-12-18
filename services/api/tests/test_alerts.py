@@ -78,6 +78,7 @@ def test_the_address_is_kept_secret_and_checked(owner_api: Api, phone: Phone, se
         "unknown_app": True,
         "sign_in_link": True,
         "sign_in_link_cancelled": True,
+        "mail": True,
     }
 
     updated = _set(owner_api, on={"disk": False}).json()["kinds"]

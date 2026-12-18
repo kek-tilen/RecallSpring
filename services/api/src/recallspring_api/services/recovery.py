@@ -26,6 +26,8 @@ RESET_TABLES = (
     "oauth_tokens",
     "oauth_grants",
     "sign_in_links",
+    "mail_messages",  # nothing that waited before the backup is sent again
+    "mail_codes",
     "passkeys",
     "idempotency_records",
 )

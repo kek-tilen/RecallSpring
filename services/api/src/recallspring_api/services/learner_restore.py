@@ -63,6 +63,8 @@ SKIP = {
     "passkeys",
     "sign_in_links",
     "account_notices",
+    "mail_codes",
+    "mail_messages",
     "invitations",
     "transcriber_nodes",
     "idempotency_records",

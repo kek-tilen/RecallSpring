@@ -7,6 +7,7 @@ import { browserError, createPasskey, getPasskey, passkeyAddress, passkeysSuppor
 import { useSession } from "../queries";
 import type { PasskeyItem, SignInView } from "../types";
 import { AccountNotices } from "./AccountNotices";
+import { EmailRow } from "./EmailRow";
 import { ErrorNote } from "./ui";
 
 const KEY = ["sign-in"] as const;
@@ -18,7 +19,7 @@ interface Options {
   options: Record<string, unknown>;
 }
 
-function confirmedNow(v: SignInView | undefined): boolean {
+export function confirmedNow(v: SignInView | undefined): boolean {
   return !!v?.confirmed_until && Date.parse(v.confirmed_until) - Date.now() > 10_000;
 }
 
@@ -58,6 +59,7 @@ export function SignInRows() {
           </div>
           {step === "password" && <ChangePassword onDone={() => setStep(null)} />}
         </div>
+        {v && <EmailRow v={v} />}
         <div id="passkeys">
           <div className="settings-row">
             <span>
@@ -341,7 +343,12 @@ export function passkeyHere(v: SignInView | undefined): boolean {
 
 export const signInKey = KEY;
 
-function ConfirmItIsYou({ v, onCancel, onConfirmed }: { v: SignInView; onCancel: () => void; onConfirmed: (v: SignInView) => void }) {
+export function ConfirmItIsYou({ v, why = "Before a passkey is added or removed.", onCancel, onConfirmed }: {
+  v: SignInView;
+  why?: string;
+  onCancel: () => void;
+  onConfirmed: (v: SignInView) => void;
+}) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<Error | null>(null);
   const [busy, setBusy] = useState(false);
@@ -368,7 +375,7 @@ function ConfirmItIsYou({ v, onCancel, onConfirmed }: { v: SignInView; onCancel:
         Confirm it is you
       </h4>
       <p className="small" style={{ margin: 0 }}>
-        Before a passkey is added or removed. Good for 5 minutes.
+        {why} Good for 5 minutes.
       </p>
       <label className="field">
         Password

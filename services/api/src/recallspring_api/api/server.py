@@ -20,9 +20,10 @@ from .. import clock
 from ..config import get_settings
 from ..db import get_db
 from ..deps import Ctx, WriteCtx, commit_with_response, csrf_ctx, current_ctx, replay_if_seen, write_ctx
+from ..errors import ApiError
 from ..models import InvitationRequest, OAuthClient, User
 from ..schemas import AccountDeleteIn
-from ..services import accounts, alerts, invitation_requests, oauth, passkeys
+from ..services import accounts, alerts, invitation_requests, mail, oauth, passkeys
 from ..services import oauth_apps as oauth_apps_service
 from ..services.events import audit
 from ..services.operators import require_operator
@@ -33,7 +34,11 @@ WHAT = "invitations and accounts"
 
 
 class InvitationIn(BaseModel):
+    """``email``: RecallSpring sends the link. ``request_id``: an invitation request this answers; it is removed."""
+
     note: str | None = Field(default=None, max_length=120)
+    email: str | None = Field(default=None, min_length=3, max_length=254)
+    request_id: uuid.UUID | None = None
 
 
 class SignInLinkIn(BaseModel):
@@ -50,7 +55,18 @@ def _operator(ctx: Ctx) -> Ctx:
 @router.get("")
 def server(ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
     _operator(ctx)
-    return accounts.server_view(db)
+    return {**accounts.server_view(db), "mail": mail.view(db, ctx.user.email)}
+
+
+@router.post("/mail/test")
+def test_mail(ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Send a test to the operator's own confirmed address, right now, and say what is wrong when it fails."""
+    _operator(ctx)
+    mail.require_ready()
+    if ctx.user.email is None:
+        raise ApiError(409, "email_needed", "Add your own email address first: Settings › Sign-in.")
+    mail.send_test(ctx.user.email)
+    return {"sent": True}
 
 
 @router.get("/invitations")
@@ -91,15 +107,22 @@ def remove_invitation_request(
 
 @router.post("/invitations", status_code=201)
 def create_invitation(
-    payload: InvitationIn, ctx: WriteCtx = Depends(write_ctx), db: Session = Depends(get_db)
+    payload: InvitationIn,
+    background: BackgroundTasks,
+    ctx: WriteCtx = Depends(write_ctx),
+    db: Session = Depends(get_db),
 ) -> JSONResponse:
     _operator(ctx)
     if replay := replay_if_seen(db, ctx, payload):
         return replay
     operator = db.merge(ctx.user)
-    row, code = accounts.create_invitation(db, operator, payload.note, ctx.request_id)
-    view = accounts.invitation_view(row, None)
-    return commit_with_response(db, ctx, payload, 201, {**view, "code": code}, stored_body={**view, "code": None})
+    row, code = accounts.create_invitation(db, operator, payload.note, ctx.request_id, payload.email)
+    if payload.request_id is not None:
+        db.execute(delete(InvitationRequest).where(InvitationRequest.id == payload.request_id))
+    view = {**accounts.invitation_view(row, None), "mail": "waiting" if row.email else None}
+    background.add_task(mail.deliver)
+    stored = {**view, "email": None, "code": None}  # neither the link nor the address stays with the request
+    return commit_with_response(db, ctx, payload, 201, {**view, "code": code}, stored_body=stored)
 
 
 @router.post("/invitations/{invitation_id}/withdraw")
@@ -123,18 +146,24 @@ def _account(db: Session, user: User) -> dict[str, Any]:
 
 
 @router.post("/accounts/{user_id}/suspend")
-def suspend(user_id: uuid.UUID, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
+def suspend(
+    user_id: uuid.UUID, background: BackgroundTasks, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)
+) -> dict[str, Any]:
     _operator(ctx)
     user = accounts.suspend(db, ctx.user, user_id, ctx.request_id)
     db.commit()
+    background.add_task(mail.deliver)
     return _account(db, user)
 
 
 @router.post("/accounts/{user_id}/resume")
-def resume(user_id: uuid.UUID, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
+def resume(
+    user_id: uuid.UUID, background: BackgroundTasks, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)
+) -> dict[str, Any]:
     _operator(ctx)
     user = accounts.resume(db, ctx.user, user_id, ctx.request_id)
     db.commit()
+    background.add_task(mail.deliver)
     return _account(db, user)
 
 
@@ -168,6 +197,7 @@ def sign_in_link(
     row, code = accounts.create_sign_in_link(db, ctx.user, user_id, payload.checked, ctx.request_id)
     view = {"user_id": str(row.user_id), "expires_at": row.expires_at.isoformat()}
     background.add_task(alerts.send, "sign_in_link")  # after the answer: never names the learner
+    background.add_task(mail.deliver)
     return commit_with_response(db, ctx, payload, 201, {**view, "code": code}, stored_body={**view, "code": None})
 
 

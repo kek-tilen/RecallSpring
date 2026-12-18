@@ -430,6 +430,7 @@ def run_pending(limit: int = 100) -> int:
 
 BACKUP_CHECK_SECONDS = 600
 SERVER_WAKE_SECONDS = 5.0
+MAIL_CHECK_SECONDS = 30.0
 
 
 def run_worker(poll_seconds: float = 2.0, should_stop: Callable[[], bool] = lambda: False) -> None:
@@ -481,8 +482,11 @@ def _server_loop(stop: threading.Event) -> None:
 def server_round(due: dict[str, float]) -> None:
     """Backups, the cloud copy, expiries and removing for good every 10 minutes; each learner's cloud folder on its
     own schedule. A failure in one step is logged and the others still run."""
-    from ..services import alerts, anki_import, chatgpt_import, my_drive, purge, restore_requests, transcription
+    from ..services import alerts, anki_import, chatgpt_import, mail, my_drive, purge, restore_requests, transcription
 
+    if time.monotonic() >= due.get("mail", 0.0):
+        due["mail"] = time.monotonic() + MAIL_CHECK_SECONDS
+        mail.deliver()  # what the API could not send right away (services/mail.py)
     if time.monotonic() >= due["backup"]:
         due["backup"] = time.monotonic() + BACKUP_CHECK_SECONDS  # first, so a failure is not retried at once
         for step in (
@@ -494,6 +498,7 @@ def server_round(due: dict[str, float]) -> None:
             exports.expire_all,  # finished exports are kept 24 hours
             transcription.stop_deleted_now,  # transcriptions of deleted recordings (services/transcription.py)
             purge.run_due,  # deleted accounts, Recently deleted after 30 days, old write replays (services/purge.py)
+            mail.expire,  # sent messages after 7 days, ended codes after a day, addresses of used invitations
             restore_requests.expire_closed,  # closed restore requests after 30 days
             alerts.check_all,  # backups, disk space, transcriber: a push to the operator's phone, when set up
         ):

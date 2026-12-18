@@ -26,7 +26,17 @@ from ..security import (
     hash_password,
     verify_password,
 )
-from ..services import account_notices, accounts, alerts, invitation_requests, oauth, passkeys, timezones
+from ..services import (
+    account_notices,
+    accounts,
+    addresses,
+    alerts,
+    invitation_requests,
+    mail,
+    oauth,
+    passkeys,
+    timezones,
+)
 from ..services.events import audit
 from ..services.operators import refuse_suspended
 
@@ -146,7 +156,60 @@ def _session(db: Session, ctx: Ctx) -> AuthSession:
 
 
 def _sign_in_view(db: Session, ctx: Ctx) -> dict[str, Any]:
-    return {**passkeys.view(db, ctx.user, ctx.session), "notices": account_notices.open_notices(db, ctx.user)}
+    return {
+        **passkeys.view(db, ctx.user, ctx.session),
+        "notices": account_notices.open_notices(db, ctx.user),
+        "email": addresses.view(db, ctx.user),
+    }
+
+
+# ---------------------------------------------------------------- the e-mail address (services/addresses.py)
+
+
+class EmailIn(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+
+
+class MailCodeIn(BaseModel):
+    code: str = Field(min_length=6, max_length=12)
+
+
+def _fresh_view(db: Session, ctx: Ctx) -> dict[str, Any]:
+    user = db.get(User, ctx.user.id, populate_existing=True)
+    return _sign_in_view(db, Ctx(user=user or ctx.user, session=ctx.session, request_id=ctx.request_id))
+
+
+@router.post("/email")
+def send_email_code(
+    payload: EmailIn, background: BackgroundTasks, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """Send a code to an address. It counts once the code was typed; until then the earlier address stays."""
+    passkeys.require_confirmed(ctx.session)
+    addresses.start_change(db, ctx.user, payload.email)
+    db.commit()
+    background.add_task(mail.deliver)
+    return _sign_in_view(db, ctx)
+
+
+@router.post("/email/confirm")
+def confirm_email(
+    payload: MailCodeIn, background: BackgroundTasks, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    addresses.confirm_change(db, ctx.user, payload.code, ctx.request_id)
+    db.commit()
+    background.add_task(mail.deliver)
+    return _fresh_view(db, ctx)
+
+
+@router.delete("/email")
+def remove_email(
+    background: BackgroundTasks, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    passkeys.require_confirmed(ctx.session)
+    addresses.remove(db, ctx.user, ctx.request_id)
+    db.commit()
+    background.add_task(mail.deliver)
+    return _fresh_view(db, ctx)
 
 
 @router.post("/notices/{notice_id}/close")
@@ -266,6 +329,7 @@ def add_passkey_options(
 @router.post("/passkeys", status_code=201)
 def add_passkey(
     payload: PasskeyFinishIn,
+    background: BackgroundTasks,
     ctx: Ctx = Depends(csrf_ctx),
     origin: str | None = Header(default=None),
     db: Session = Depends(get_db),
@@ -282,7 +346,9 @@ def add_passkey(
         details={"name": row.name, "address": row.rp_id, "synced": row.backed_up},
         request_id=ctx.request_id,
     )
+    addresses.tell(db, ctx.user, "passkey_added")
     db.commit()
+    background.add_task(mail.deliver)
     return {"passkey": passkeys.item(row), "sign_in": _sign_in_view(db, ctx)}
 
 
@@ -311,7 +377,7 @@ def rename_passkey(
 
 @router.delete("/passkeys/{passkey_id}")
 def remove_passkey(
-    passkey_id: uuid.UUID, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)
+    passkey_id: uuid.UUID, background: BackgroundTasks, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)
 ) -> dict[str, Any]:
     """Removed for good (a removed passkey must stop working at once); recorded in History."""
     passkeys.require_confirmed(ctx.session)
@@ -326,7 +392,9 @@ def remove_passkey(
         request_id=ctx.request_id,
     )
     db.delete(row)
+    addresses.tell(db, ctx.user, "passkey_removed")
     db.commit()
+    background.add_task(mail.deliver)
     return _sign_in_view(db, ctx)
 
 
@@ -343,7 +411,11 @@ def set_password(db: Session, user: User, new_password: str, keep_session: uuid.
 
 @router.post("/password")
 def change_password(
-    payload: PasswordIn, request: Request, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)
+    payload: PasswordIn,
+    request: Request,
+    background: BackgroundTasks,
+    ctx: Ctx = Depends(csrf_ctx),
+    db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     limiter, key = _limiter(request), f"{_client(request)}|{ctx.user.username}"
     if limiter.blocked(key):
@@ -365,7 +437,9 @@ def change_password(
         details={"signed_out": signed_out},
         request_id=ctx.request_id,
     )
+    addresses.tell(db, user, "password_changed")
     db.commit()
+    background.add_task(mail.deliver)
     return _sign_in_view(db, Ctx(user=user, session=ctx.session, request_id=ctx.request_id))
 
 
@@ -525,6 +599,12 @@ class JoinIn(BaseModel):
     username: str = Field(min_length=3, max_length=64, pattern=r"^[A-Za-z0-9._@-]+$")
     password: str = Field(min_length=12, max_length=256)
     timezone: str = Field(min_length=1, max_length=64)
+    email_code: str | None = Field(default=None, min_length=6, max_length=12)
+
+
+class JoinEmailIn(BaseModel):
+    code: str = Field(min_length=1, max_length=accounts.MAX_CODE_CHARS)
+    email: str = Field(min_length=3, max_length=254)
 
 
 class NewPasswordIn(BaseModel):
@@ -541,14 +621,65 @@ def _link_limit(request: Request, kind: str) -> tuple[LoginRateLimiter, str]:
 
 
 @router.post("/invitation")
-def invitation_status(payload: CodeIn, request: Request, db: Session = Depends(get_db)) -> dict[str, bool]:
+def invitation_status(payload: CodeIn, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
     """Whether an invitation link can still be used (the page shows the form or says why not). ``cloud``: a server
-    for many learners, where the page says up front that RecallSpring works with the learner's own AI (ADR-016 §8)."""
+    for many learners, where the page says up front that RecallSpring works with the learner's own AI (ADR-016 §8).
+    ``email``: whether the page asks for an address (addresses.join_needs)."""
     limiter, key = _link_limit(request, "invite")
-    valid = accounts.invitation_valid(db, payload.code)
-    if not valid:
+    status = accounts.invitation_status(db, payload.code)
+    if not status["valid"]:
         limiter.record_failure(key)
-    return {"valid": valid, "cloud": valid and get_settings().deployment == "cloud"}
+    return {**status, "cloud": status["valid"] and get_settings().deployment == "cloud"}
+
+
+@router.post("/join/email", status_code=202)
+def send_join_code(
+    payload: JoinEmailIn, request: Request, background: BackgroundTasks, db: Session = Depends(get_db)
+) -> JSONResponse:
+    """Send a code to the address of the account about to be made. The answer is the same whether or not the
+    address already has an account here; only its mailbox learns that."""
+    if _cross_site(request, same_origin_ok=True):
+        raise ApiError(403, "cross_site", "Open the invitation link in RecallSpring itself.")
+    limiter, key = _link_limit(request, "invite")
+    try:
+        invitation = accounts.open_invitation(db, payload.code)
+    except ApiError:
+        limiter.record_failure(key)
+        raise
+    addresses.start_join(db, invitation, payload.email)
+    db.commit()
+    background.add_task(mail.deliver)
+    return JSONResponse({"sent": True}, status_code=202, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/mail-link")
+def mail_link_status(payload: CodeIn, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """What a link in a message would do. Opening it changes nothing (mail scanners open links): the page asks."""
+    limiter, key = _link_limit(request, "mail-link")
+    view = addresses.link_view(db, payload.code)
+    if not view["valid"]:
+        limiter.record_failure(key)
+    return view
+
+
+@router.post("/mail-link/use")
+def use_mail_link(
+    payload: CodeIn, request: Request, background: BackgroundTasks, db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    if _cross_site(request, same_origin_ok=True):
+        raise ApiError(403, "cross_site", "Open the link from the message in RecallSpring itself.")
+    limiter, key = _link_limit(request, "mail-link")
+    try:
+        result = addresses.use_link(db, payload.code)
+    except ApiError as exc:
+        if exc.code == "mail_link_invalid":
+            limiter.record_failure(key)
+        raise
+    db.commit()
+    if result["cancelled"]:
+        background.add_task(alerts.send, "sign_in_link_cancelled")
+    background.add_task(mail.deliver)
+    return result
 
 
 @router.post("/join", status_code=201, response_model=SessionOut)
@@ -558,7 +689,7 @@ def join(payload: JoinIn, request: Request, db: Session = Depends(get_db)) -> JS
         raise ApiError(403, "cross_site", "Open the invitation link in RecallSpring itself.")
     limiter, key = _link_limit(request, "invite")
     try:
-        user = accounts.join(db, payload.code, payload.username, payload.password, payload.timezone)
+        user = accounts.join(db, payload.code, payload.username, payload.password, payload.timezone, payload.email_code)
     except ApiError as exc:
         if exc.code == "invitation_invalid":
             limiter.record_failure(key)
@@ -578,7 +709,9 @@ def sign_in_link_status(payload: CodeIn, request: Request, db: Session = Depends
 
 
 @router.post("/sign-in-link/use", response_model=SessionOut)
-def use_sign_in_link(payload: NewPasswordIn, request: Request, db: Session = Depends(get_db)) -> JSONResponse:
+def use_sign_in_link(
+    payload: NewPasswordIn, request: Request, background: BackgroundTasks, db: Session = Depends(get_db)
+) -> JSONResponse:
     """Choose a new password with a sign-in link, then sign in. Every other session of the account ends."""
     if _cross_site(request, same_origin_ok=True):
         raise ApiError(403, "cross_site", "Open the sign-in link in RecallSpring itself.")
@@ -590,4 +723,5 @@ def use_sign_in_link(payload: NewPasswordIn, request: Request, db: Session = Dep
             limiter.record_failure(key)
         raise
     request.app.state.account_limiter.reset(user.username)  # the new password works at once (ADR-016 §10)
+    background.add_task(mail.deliver)
     return _signed_in(db, user, request, method="sign_in_link")

@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timedelta
-from email.errors import HeaderParseError
-from email.headerregistry import Address
 
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.dialects.postgresql import insert
@@ -15,6 +13,7 @@ from .. import clock
 from ..config import get_settings
 from ..errors import ApiError
 from ..models import InvitationRequest
+from . import mail
 
 KEEP_DAYS = 60
 MAX_PENDING = 2000
@@ -31,15 +30,7 @@ def cutoff(now: datetime) -> datetime:
 
 
 def submit(db: Session, email: str) -> None:
-    email = email.strip()
-    if any(not 33 <= ord(char) <= 126 for char in email):
-        raise ApiError(422, "email_invalid", "Enter a valid email address.")
-    try:
-        address = Address(addr_spec=email)
-    except (HeaderParseError, ValueError):
-        raise ApiError(422, "email_invalid", "Enter a valid email address.") from None
-    if not address.username or "." not in address.domain:
-        raise ApiError(422, "email_invalid", "Enter a valid email address.")
+    email = mail.check_address(email)
 
     now = clock.now()
     # Serialize the capacity check so parallel public submissions cannot grow the inbox past the limit.

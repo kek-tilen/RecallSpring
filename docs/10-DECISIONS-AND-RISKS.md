@@ -255,8 +255,12 @@ and confirmed 33 of 38 earlier findings fixed (5 partly). Fixed from its list:
   read-only backup disk failed before).
 - Decision (operator recovery, 2026-12-18): a sign-in link needs the operator's password or passkey again and how they
   checked the learner's identity; the learner is told, can cancel the link and sees it in History; the operator's
-  phone gets an alert (migration 0076). Risk accepted until e-mail exists: a learner who is signed out everywhere
+  phone gets an alert (migration 0076). Risk accepted where no email is set up: a learner who is signed out everywhere
   learns of it only at the next sign-in. Whoever controls the server can still bypass it; the notice does not claim
   otherwise.
-- Open before open sign-up (ADR-016): email verification, self-service recovery and a second factor; an off-site copy
+- Email (2026-12-18, ADR-016 §1, migration 0077): confirmed addresses, invitations and sign-in notices by email,
+  through any SMTP server, off until set. Required for new accounts on Cloud, optional on a self-hosted server. Risks
+  accepted: a mail server that is down delays joining with a copied link (nobody is locked out), and an address is new
+  personal data, so it is deleted with the account and the Privacy Notice must name it before email is turned on.
+- Open before open sign-up (ADR-016): self-service recovery and a second factor; an off-site copy
   of the deletion journal; a complete export (chats, Focus, History).

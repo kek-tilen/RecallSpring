@@ -3,6 +3,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 import { request } from "../api";
 import { BrandMark } from "../components/BrandMark";
+import { CodeField } from "../components/EmailRow";
 import { ErrorNote, Loading } from "../components/ui";
 import { keys } from "../queries";
 import { leaveTyping } from "../typing";
@@ -164,12 +165,20 @@ function useSignedIn() {
   };
 }
 
+interface InvitationStatus {
+  valid: boolean;
+  cloud?: boolean;
+  /** "code": confirm an address first; "known": the invitation came by email, so `address` is confirmed already. */
+  email?: "none" | "code" | "known";
+  address?: string | null;
+}
+
 /** `/join#inv=…`: make an account with an invitation, then the first-run steps (/welcome). */
 export function JoinPage() {
   const [code] = useState(() => takeHashCode("inv"));
   const check = useQuery({
     queryKey: ["invitation", code],
-    queryFn: () => request<{ valid: boolean; cloud?: boolean }>("/auth/invitation", { method: "POST", json: { code } }),
+    queryFn: () => request<InvitationStatus>("/auth/invitation", { method: "POST", json: { code } }),
     enabled: !!code,
     retry: false,
     staleTime: Infinity,
@@ -180,8 +189,20 @@ export function JoinPage() {
   const [repeat, setRepeat] = useState("");
   const [suggestedZone] = useState(browserZone);
   const [timezone, setTimezone] = useState(suggestedZone);
+  const [address, setAddress] = useState("");
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [emailCode, setEmailCode] = useState("");
+  const send = useMutation({
+    mutationFn: (email: string) => request("/auth/join/email", { method: "POST", json: { code, email } }),
+    onSuccess: (_, email) => {
+      setSentTo(email);
+      setEmailCode("");
+      join.reset();
+    },
+  });
   const join = useMutation({
-    mutationFn: () => request<SessionInfo>("/auth/join", { method: "POST", json: { code, username, password, timezone } }),
+    mutationFn: () =>
+      request<SessionInfo>("/auth/join", { method: "POST", json: { code, username, password, timezone, ...(sentTo ? { email_code: emailCode } : {}) } }),
     onSuccess: (s) => signedIn(s, "/welcome"),
   });
   if (!code) return <Unusable what="invitation" />;
@@ -200,10 +221,12 @@ export function JoinPage() {
     );
   }
   if (!check.data?.valid) return <Unusable what="invitation" />;
-  const ready = username.length >= 3 && password.length >= 12 && password === repeat;
+  const askAddress = check.data.email === "code" && !sentTo;
+  const ready = username.length >= 3 && password.length >= 12 && password === repeat && (!sentTo || emailCode.length === 6);
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (ready) join.mutate();
+    if (askAddress) send.mutate(address.trim());
+    else if (ready) join.mutate();
   }
   return (
     <main className="join-page">
@@ -214,47 +237,84 @@ export function JoinPage() {
           <p>Set up your study account to accept your invitation.</p>
         </header>
         <form className="join-form" onSubmit={submit} aria-labelledby="join-form-title">
-          <h2 id="join-form-title">Create your account</h2>
+          <h2 id="join-form-title">{askAddress ? "Your email address" : "Create your account"}</h2>
           {check.data.cloud && (
             // Said before the account is made (ADR-016 §8): no AI comes with a shared server.
             <p className="notice small" style={{ margin: 0 }}>
               RecallSpring works with an AI: your own assistant (Claude, ChatGPT, Codex …) through the connector, or your own API key.
             </p>
           )}
-          <label className="field">
-            Sign-in name
-            <input
-              type="text"
-              autoComplete="username"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              required
-              minLength={3}
-              maxLength={64}
-              pattern={"[A-Za-z0-9._@\\-]+"}
-              aria-describedby="join-username-hint"
-            />
-            <span id="join-username-hint" className="hint">
-              Letters, digits and . _ @ - (at least 3).{" "}
-              {username.trim() !== username.trim().toLowerCase() ? (
-                <>
-                  Saved in small letters: you sign in as <strong>{username.trim().toLowerCase()}</strong>.
-                </>
-              ) : (
-                "Capitals do not make a different name."
+          {askAddress ? (
+            <>
+              <label className="field">
+                Email address
+                <input type="email" autoComplete="email" maxLength={254} value={address} onChange={(e) => setAddress(e.target.value)} required aria-describedby="join-email-hint" />
+                <span id="join-email-hint" className="hint">
+                  You get a code to confirm it. Later it is used only for your account: no news and nothing about your studies.
+                </span>
+              </label>
+              {send.error && <ErrorNote error={send.error} />}
+              <button type="submit" className="btn primary" disabled={send.isPending || !address.trim()}>
+                {send.isPending ? "Sending…" : "Send code"}
+              </button>
+            </>
+          ) : (
+            <>
+              {check.data.email === "known" && (
+                <p className="small" style={{ margin: 0, overflowWrap: "anywhere" }}>
+                  Your email address is <strong>{check.data.address}</strong>, confirmed by this invitation. You can change it later.
+                </p>
               )}
-            </span>
-          </label>
-          <PasswordFields password={password} setPassword={setPassword} repeat={repeat} setRepeat={setRepeat} allowReveal />
-          <div className="field">
-            <label htmlFor="join-timezone">Time zone</label>
-            <TimeZoneSelect id="join-timezone" value={timezone} onChange={setTimezone} suggested={suggestedZone} describedBy="join-timezone-hint" />
-            <span className="hint" id="join-timezone-hint">Used for your review schedule and dates.</span>
-          </div>
-          {join.error && <ErrorNote error={join.error} />}
-          <button type="submit" className="btn primary" disabled={join.isPending || !ready}>
-            {join.isPending ? "Creating your account…" : "Create account"}
-          </button>
+              {sentTo && (
+                <div className="stack" style={{ gap: 8 }}>
+                  <CodeField code={emailCode} setCode={setEmailCode} address={sentTo} autoFocus />
+                  <div className="row" style={{ flexWrap: "wrap" }}>
+                    <button type="button" className="btn small" disabled={send.isPending} onClick={() => send.mutate(sentTo)}>
+                      {send.isPending ? "Sending…" : "Send a new code"}
+                    </button>
+                    <button type="button" className="btn small" onClick={() => setSentTo(null)}>
+                      Use another address
+                    </button>
+                  </div>
+                  {send.error && <ErrorNote error={send.error} />}
+                </div>
+              )}
+              <label className="field">
+                Sign-in name
+                <input
+                  type="text"
+                  autoComplete="username"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  required
+                  minLength={3}
+                  maxLength={64}
+                  pattern={"[A-Za-z0-9._@\\-]+"}
+                  aria-describedby="join-username-hint"
+                />
+                <span id="join-username-hint" className="hint">
+                  Letters, digits and . _ @ - (at least 3).{" "}
+                  {username.trim() !== username.trim().toLowerCase() ? (
+                    <>
+                      Saved in small letters: you sign in as <strong>{username.trim().toLowerCase()}</strong>.
+                    </>
+                  ) : (
+                    "Capitals do not make a different name."
+                  )}
+                </span>
+              </label>
+              <PasswordFields password={password} setPassword={setPassword} repeat={repeat} setRepeat={setRepeat} allowReveal />
+              <div className="field">
+                <label htmlFor="join-timezone">Time zone</label>
+                <TimeZoneSelect id="join-timezone" value={timezone} onChange={setTimezone} suggested={suggestedZone} describedBy="join-timezone-hint" />
+                <span className="hint" id="join-timezone-hint">Used for your review schedule and dates.</span>
+              </div>
+              {join.error && <ErrorNote error={join.error} />}
+              <button type="submit" className="btn primary" disabled={join.isPending || !ready}>
+                {join.isPending ? "Creating your account…" : "Create account"}
+              </button>
+            </>
+          )}
           <p className="muted tiny">This account is RecallSpring&apos;s own. It is separate from Claude, ChatGPT and any AI provider.</p>
           <OperatorNote />
         </form>

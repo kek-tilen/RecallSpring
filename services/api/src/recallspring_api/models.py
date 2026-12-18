@@ -77,6 +77,9 @@ class User(Base):
     id: Mapped[uuid.UUID] = _pk()
     username: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     password_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    # The learner's confirmed address (ADR-016 §1, migration 0077); only confirmed ones are stored here. NULL = none.
+    email: Mapped[str | None] = mapped_column(String(254))
+    email_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Set by Change password and `recallspring reset-password` (migration 0038); NULL = unchanged since set-up.
     password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     timezone: Mapped[str] = mapped_column(String(64), nullable=False, server_default="Europe/Ljubljana")
@@ -151,6 +154,7 @@ class User(Base):
         CheckConstraint("style_percent BETWEEN 0 AND 100", name="style_percent"),
         CheckConstraint("interest_percent BETWEEN 0 AND 50", name="interest_percent"),
         CheckConstraint("explanation_pace IN ('step','balanced','chunks','auto')", name="explanation_pace"),
+        Index("uq_users_email_folded", func.lower(email), unique=True),
     )
 
 
@@ -178,6 +182,8 @@ class Invitation(Base):
     id: Mapped[uuid.UUID] = _pk()
     code_sha256: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     note: Mapped[str | None] = mapped_column(String(120))
+    # Sent by RecallSpring to this address (migration 0077), which the link so confirms; wiped once it cannot be used.
+    email: Mapped[str | None] = mapped_column(String(254))
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
     )
@@ -239,6 +245,64 @@ class AccountNotice(Base):
     checked: Mapped[str | None] = mapped_column(String(24))
     created_at: Mapped[datetime] = _created()
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class MailCode(Base):
+    """A code sent to an e-mail address (ADR-016 §1, migration 0077): ``join`` and ``confirm`` are six digits typed into
+    the page (30 minutes, 5 tries); ``undo`` and ``cancel_link`` are long codes in a link. Only hashes are kept.
+    ``email`` is the address being confirmed, or for ``undo`` the one to put back."""
+
+    __tablename__ = "mail_codes"
+
+    id: Mapped[uuid.UUID] = _pk()
+    purpose: Mapped[str] = mapped_column(String(16), nullable=False)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    invitation_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("invitations.id", ondelete="CASCADE"), index=True
+    )
+    link_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("sign_in_links.id", ondelete="CASCADE"), index=True
+    )
+    email: Mapped[str] = mapped_column(String(254), nullable=False)
+    code_sha256: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    attempts: Mapped[int] = mapped_column(SmallInteger, nullable=False, server_default="0", default=0)
+    created_at: Mapped[datetime] = _created()
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        CheckConstraint("purpose IN ('join','confirm','undo','cancel_link')", name="purpose"),
+        Index("ix_mail_codes_email_folded", func.lower(email)),
+    )
+
+
+class MailMessage(Base):
+    """One e-mail, waiting, sent or given up (services/mail.py, migration 0077). ``to_email`` and ``body`` are wiped
+    as soon as it was sent or given up; the row itself goes after 7 days."""
+
+    __tablename__ = "mail_messages"
+
+    id: Mapped[uuid.UUID] = _pk()
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    invitation_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("invitations.id", ondelete="CASCADE"), index=True
+    )
+    to_email: Mapped[str | None] = mapped_column(String(254))
+    subject: Mapped[str] = mapped_column(String(200), nullable=False)
+    body: Mapped[str | None] = mapped_column(Text)
+    attempts: Mapped[int] = mapped_column(SmallInteger, nullable=False, server_default="0", default=0)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False, index=True
+    )
+    next_try_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    failed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Passkey(Base):

@@ -12,7 +12,8 @@ Kinds: a learner asks for a restore; a backup failed or none was made for ``aler
 in 60, 30 or 7 days (each once, offsite.py); no transcriber seen for ``alert_transcriber_minutes`` (off by default: a
 home computer that transcribes is often off at night); an app RecallSpring does not know signs a learner in (OG6,
 2026-12-10: once per return host, so a look-alike of a known assistant is seen at once; block it in Settings ›
-Server › Apps that sign in); a sign-in link was made for a learner, or a learner cancelled one (2026-12-18).
+Server › Apps that sign in); a sign-in link was made for a learner, or a learner cancelled one (2026-12-18);
+e-mail does not go out (mail.py, 2026-12-18).
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ from ..config import get_settings
 from ..db import new_session
 from ..errors import ApiError
 from ..models import InvitationRequest, TranscriberNode, User
+from . import mail
 from .events import audit
 from .invitation_requests import cutoff as invitation_cutoff
 
@@ -66,6 +68,11 @@ KINDS: dict[str, tuple[bool, str, str]] = {  # kind: (on by default, label in Se
         True,
         "A learner cancels a sign-in link they did not ask for",
         "A learner cancelled a sign-in link because they did not ask for it. Open Settings › Server.",
+    ),
+    "mail": (
+        True,
+        "E-mail cannot be sent, or the day's limit of messages is reached",
+        "{mail} Open Settings › Server › E-mail.",
     ),
     "transcriber": (
         False,
@@ -296,6 +303,11 @@ def check_all() -> dict[str, bool]:
                         update(InvitationRequest).where(InvitationRequest.id.in_(waiting)).values(notified_at=now)
                     )
                     db.commit()
+    if cfg["on"]["mail"]:
+        with new_session() as db:
+            mail_trouble = mail.trouble(db)
+        if mail_trouble:
+            sent["mail"] = send("mail", mail=mail_trouble)
     if cfg["on"]["transcriber"]:
         with new_session() as db:
             nodes = db.scalar(

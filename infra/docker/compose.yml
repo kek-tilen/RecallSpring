@@ -45,6 +45,14 @@ x-app: &app
     # Who runs this server (the controller under the GDPR): shown on the join and sign-in pages and in Settings.
     RS_OPERATOR_NAME: ${RS_OPERATOR_NAME:-}
     RS_OPERATOR_CONTACT: ${RS_OPERATOR_CONTACT:-}
+    # Email (docs/email.md, optional): invitations, codes and notices about sign-in, through any SMTP server.
+    RS_SMTP_HOST: ${RS_SMTP_HOST:-}
+    RS_SMTP_PORT: ${RS_SMTP_PORT:-587}
+    RS_SMTP_SECURITY: ${RS_SMTP_SECURITY:-starttls}
+    RS_SMTP_USERNAME: ${RS_SMTP_USERNAME:-}
+    RS_SMTP_PASSWORD: ${RS_SMTP_PASSWORD:-}
+    RS_MAIL_FROM: ${RS_MAIL_FROM:-}
+    RS_MAIL_DAILY_LIMIT: ${RS_MAIL_DAILY_LIMIT:-300}
     # The installed app's icon (teal or light) and name (docs/06-UX-DESIGN.md); empty = the defaults.
     RS_APP_ICON: ${RS_APP_ICON:-}
     RS_APP_NAME: ${RS_APP_NAME:-}
