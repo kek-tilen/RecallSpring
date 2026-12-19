@@ -384,6 +384,7 @@ def register(db: Session, body: Any) -> dict[str, Any]:
         kind="registered",
         client_name=_clean_name(body.get("client_name"), "An app"),
         redirect_uris=uris,
+        created_at=clock.now(),  # the same clock as tidy(), not the database's
     )
     db.add(row)
     db.flush()
