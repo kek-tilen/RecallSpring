@@ -27,7 +27,7 @@
 
 <main id="main">
   <h1>Data Retention &amp; Deletion Policy</h1>
-  <p class="meta">Version 6 · 19 December 2026 · defaults of RecallSpring 1.x</p>
+  <p class="meta">Version 7 · 19 December 2026 · defaults of RecallSpring 1.x</p>
 
   <p>How long a RecallSpring server keeps each kind of data, and what deleting does. These are the
     <strong>defaults</strong>. An operator can change the backup schedule; your server shows its own in
@@ -59,6 +59,7 @@
       <tr><td>An export (ZIP) you made</td><td>24 hours</td><td>Deleted; at once with <em>Delete it now</em></td></tr>
       <tr><td>An import waiting for your OK</td><td>7 days</td><td>Deleted</td></tr>
       <tr><td>Your AI keys</td><td>Until you remove them</td><td>Deleted at once; stored outside backups</td></tr>
+      <tr><td>Which terms of use you accepted, and when</td><td>As long as your account</td><td>Deleted with it; leaves backups as they expire</td></tr>
       <tr><td>Two-step sign-in: the secret of your authenticator app (encrypted) and hashes of your recovery codes</td><td>Until you turn it off, replace them or delete your account</td><td>Deleted at once; leaves backups as they expire</td></tr>
       <tr><td>The operator's request to turn off your two-step sign-in (when, and how they checked it was you)</td><td>As long as your account</td><td>Deleted with it; leaves backups as they expire</td></tr>
       <tr><td>Connector credentials</td><td>Until revoked or expired</td><td>Invalidated at once. Hashes in database backups expire with the backup and are cleared on restore.</td></tr>
@@ -91,6 +92,7 @@
     After recovery, you sign in again and reconnect your assistants.</p>
 
   <h2>Changes</h2>
+  <p>Version 7, 19 December 2026: accepted terms of use.</p>
   <p>Version 6, 19 December 2026: two-step sign-in.</p>
   <p>Version 5, 18 December 2026: links for a forgotten password.</p>
   <p>Version 4, 18 December 2026: email addresses and messages.</p>
@@ -104,7 +106,7 @@
 <footer>
   <div class="wrap">
     <span>RecallSpring is free software under the <a href="https://github.com/kek-tilen/RecallSpring/blob/main/LICENSE">AGPL-3.0</a>.</span>
-    <span><a href="../privacy/">Privacy</a> · <a href="./">Data retention</a> · This site uses no cookies and no trackers.</span>
+    <span><a href="../privacy/">Privacy</a> · <a href="./">Data retention</a> · <a href="../terms/">Cloud terms</a> · This site uses no cookies and no trackers.</span>
   </div>
 </footer>
 </body>
