@@ -467,6 +467,7 @@ Provide full mouse/touch alternatives. In-context help should be short, not a tu
 - Pending evaluation: `Answer saved. Feedback is still processing.`
 - Offline: `You're offline. Drafts will sync when connected.`
 - Sync conflict: compare side by side; no silent overwrite.
+- A page that cannot be drawn (built, 2026-12-19): `This page stopped working`, that everything saved is still there, `Reload the page`, `Go to Today` and, folded, details to copy for the operator (the error, where it failed, the path without `?` and `#`, time and browser). Nothing is sent by itself. The menu, the focus timer and the recording go on; only when the menu itself or a page outside it fails does the message take the whole screen.
 - Source parser failed: `Text couldn't be extracted. Try a text-based PDF or paste the content.`
 
 ## Security and privacy UI

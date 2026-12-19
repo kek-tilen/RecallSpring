@@ -1,4 +1,4 @@
-import { Navigate, Outlet, createBrowserRouter, useLocation } from "react-router";
+import { Navigate, Outlet, createBrowserRouter, useLocation, type RouteObject } from "react-router";
 import { ExplainPage } from "./components/Clarity";
 import { Layout } from "./components/Layout";
 import { AnswerPage, SummaryPage } from "./pages/Answer";
@@ -9,6 +9,7 @@ import { ConceptPage } from "./pages/Concept";
 import { CoursePage } from "./pages/Course";
 import { CoursesPage } from "./pages/Courses";
 import { ExamsPage } from "./pages/Exams";
+import { FailedPage } from "./pages/Failed";
 import { FocusPage } from "./pages/Focus";
 import { GuidePage } from "./pages/Guide";
 import { HistoryPage } from "./pages/History";
@@ -55,7 +56,7 @@ function RequireSession() {
   return <Outlet />;
 }
 
-export const router = createBrowserRouter([
+const pages: RouteObject[] = [
   { path: "/login", element: <LoginPage /> },
   { path: "/join", element: <JoinPage /> }, // an invitation link (ADR-016)
   { path: "/request-invitation", element: <RequestInvitationPage /> },
@@ -71,39 +72,48 @@ export const router = createBrowserRouter([
       {
         element: <Layout />,
         children: [
-          { index: true, element: <HomePage /> },
-          { path: "courses", element: <CoursesPage /> },
-          { path: "courses/:courseId", element: <CoursePage /> },
-          { path: "exams", element: <ExamsPage /> },
-          { path: "exams/:targetId", element: <ReadinessPage /> },
-          { path: "exams/:targetId/cheat-sheet", element: <CheatSheetPage /> },
-          { path: "week", element: <WeekPage /> },
-          { path: "concepts/:conceptId", element: <ConceptPage /> },
-          { path: "review", element: <ReviewPage /> },
-          { path: "review/now/:courseId", element: <ReviewRunPage /> },
-          { path: "warm-up/:targetId", element: <WarmUpPage /> },
-          { path: "review/facts/:courseId", element: <FactsRoundPage /> },
-          { path: "simulations", element: <ResultsPage /> },
-          { path: "simulations/:quizId", element: <SimulationPage /> },
-          { path: "library", element: <LibraryPage /> },
-          { path: "library/archived", element: <ArchivedPage /> },
-          { path: "library/import", element: <ImportPage /> },
-          { path: "library/course/:courseId", element: <CourseLibraryPage /> },
-          { path: "library/:sourceId", element: <SourcePage /> },
-          { path: "notes", element: <NotesPage /> },
-          { path: "notes/:noteId", element: <NotePage /> },
-          { path: "chat", element: <ChatPage /> },
-          { path: "chat/:conversationId", element: <ChatPage /> },
-          { path: "focus", element: <FocusPage /> },
-          { path: "answer/:questionId", element: <AnswerPage /> },
-          { path: "summary", element: <SummaryPage /> },
-          { path: "explain", element: <ExplainPage /> },
-          { path: "history", element: <HistoryPage /> },
-          { path: "guide", element: <GuidePage /> },
-          { path: "settings", element: <SettingsPage /> },
-          { path: "*", element: <NotFoundPage /> },
+          {
+            errorElement: <FailedPage />, // the menu stays (2026-12-19)
+            children: [
+              { index: true, element: <HomePage /> },
+              { path: "courses", element: <CoursesPage /> },
+              { path: "courses/:courseId", element: <CoursePage /> },
+              { path: "exams", element: <ExamsPage /> },
+              { path: "exams/:targetId", element: <ReadinessPage /> },
+              { path: "exams/:targetId/cheat-sheet", element: <CheatSheetPage /> },
+              { path: "week", element: <WeekPage /> },
+              { path: "concepts/:conceptId", element: <ConceptPage /> },
+              { path: "review", element: <ReviewPage /> },
+              { path: "review/now/:courseId", element: <ReviewRunPage /> },
+              { path: "warm-up/:targetId", element: <WarmUpPage /> },
+              { path: "review/facts/:courseId", element: <FactsRoundPage /> },
+              { path: "simulations", element: <ResultsPage /> },
+              { path: "simulations/:quizId", element: <SimulationPage /> },
+              { path: "library", element: <LibraryPage /> },
+              { path: "library/archived", element: <ArchivedPage /> },
+              { path: "library/import", element: <ImportPage /> },
+              { path: "library/course/:courseId", element: <CourseLibraryPage /> },
+              { path: "library/:sourceId", element: <SourcePage /> },
+              { path: "notes", element: <NotesPage /> },
+              { path: "notes/:noteId", element: <NotePage /> },
+              { path: "chat", element: <ChatPage /> },
+              { path: "chat/:conversationId", element: <ChatPage /> },
+              { path: "focus", element: <FocusPage /> },
+              { path: "answer/:questionId", element: <AnswerPage /> },
+              { path: "summary", element: <SummaryPage /> },
+              { path: "explain", element: <ExplainPage /> },
+              { path: "history", element: <HistoryPage /> },
+              { path: "guide", element: <GuidePage /> },
+              { path: "settings", element: <SettingsPage /> },
+              { path: "*", element: <NotFoundPage /> },
+            ],
+          },
         ],
       },
     ],
   },
-]);
+];
+
+export const routes: RouteObject[] = [{ errorElement: <FailedPage whole />, children: pages }];
+
+export const router = createBrowserRouter(routes);

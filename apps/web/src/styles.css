@@ -1382,6 +1382,22 @@ tbody tr:hover td {
 .not-found-path { overflow-wrap: anywhere; font-family: var(--mono); font-size: 0.9em; }
 .not-found-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin: 22px 0 18px; }
 .not-found-card .small { font-size: 0.875rem; margin: 0; }
+.failed-title:focus { outline: none; } /* focused for screen readers, not a control */
+.failed-details { text-align: left; border-top: 1px solid var(--border); padding-top: 14px; }
+.failed-details summary { cursor: pointer; color: var(--muted); }
+.failed-details pre {
+  margin: 10px 0;
+  padding: 12px;
+  max-height: 14rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.78rem;
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+.failed-details .small { margin-top: 10px; }
 
 .empty {
   padding: 28px 20px;
