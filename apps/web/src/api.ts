@@ -51,6 +51,20 @@ export function retryDelay(count: number, error: unknown): number {
   return Math.min(1000 * 2 ** count, 30_000);
 }
 
+/** Nothing answered. On one's own computer that is RecallSpring itself; elsewhere the connection or the server. */
+export function notReached(host = window.location.hostname): ApiError {
+  const here = host === "localhost" || host === "127.0.0.1" || host === "[::1]";
+  return new ApiError(
+    0,
+    "offline",
+    here
+      ? "RecallSpring is not reachable. Check that it is running on this computer."
+      : "RecallSpring cannot be reached. Check your internet connection; if other pages open, try again in a few minutes.",
+  );
+}
+
+const UNAVAILABLE = "RecallSpring is not available right now. The problem is on the server's side, not with your device. Try again in a few minutes.";
+
 let onUnauthenticated: (() => void) | null = null;
 
 export function setUnauthenticatedHandler(fn: () => void): void {
@@ -93,7 +107,7 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
       ...(opts.keepalive ? { keepalive: true } : {}),
     });
   } catch {
-    throw new ApiError(0, "offline", "RecallSpring is not reachable. Check that the local server is running.");
+    throw notReached();
   }
   if (res.status === 204) return undefined as T;
   const data: unknown = await res.json().catch(() => null);
@@ -105,6 +119,8 @@ function failure(res: Response, data: unknown, path: string): ApiError {
   const e = (data ?? {}) as { code?: string; message?: string; details?: Record<string, unknown>; request_id?: string };
   // Only a missing or expired session signs out; a wrong password or passkey is an ordinary error.
   if (res.status === 401 && e.code === "not_authenticated" && path !== "/auth/login") onUnauthenticated?.();
+  // A proxy answered for a server that does not: an error page of its own, not RecallSpring's JSON.
+  if (!e.code && res.status >= 502 && res.status <= 504) return new ApiError(res.status, "server_unavailable", UNAVAILABLE);
   return new ApiError(res.status, e.code ?? "error", e.message ?? `Request failed (${res.status}).`, e.details, e.request_id);
 }
 
@@ -126,7 +142,7 @@ export async function streamRequest<T>(path: string, json: unknown, onEvent: (e:
   try {
     res = await fetch(`${API}${path}`, { method: "POST", headers, body: JSON.stringify(json), credentials: "same-origin" });
   } catch {
-    throw new ApiError(0, "offline", "RecallSpring is not reachable. Check that the local server is running.");
+    throw notReached();
   }
   if (!res.ok) throw failure(res, await res.json().catch(() => null), path);
   let result: { done: T } | null = null;

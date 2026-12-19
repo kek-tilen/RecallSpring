@@ -166,6 +166,8 @@ server {
 - If this is the only site on port 443 there, nginx also answers HTTPS for any other name and for the bare IP with
   this certificate and RecallSpring. To refuse those instead, add
   `server { listen 443 ssl default_server; ssl_reject_handshake on; }` to the same file.
+- When the RecallSpring server is off, nginx waits up to 60 s and then shows its own error page. A clear page instead, a
+  message on your phone and one to your learners: [outages.md](outages.md).
 - `X-Forwarded-For $remote_addr` replaces whatever the client sent, so the address RecallSpring sees is the one nginx
   saw.
 - Behind the proxy, RecallSpring sees the request from the proxy's VPN address when Docker forwards the port with
@@ -199,7 +201,7 @@ if you use one, and reconnect assistants with fresh credentials.
   (OAuth) to the connector, which RecallSpring does not offer yet ([remote-connector.md](remote-connector.md)).
 - **On a phone or tablet** (2026-11-29): the web app, installed from the browser, with Review now and Results laid
   out for it. No assistant works from a phone yet, so "Review in…" says "Not yet on phone"; answers saved there wait
-  for a grade until your assistant grades them on a computer. Without a connection the app shows an offline page,
+  for a grade until your assistant grades them on a computer. Without a connection the app says that it cannot be reached,
   and an answer you were typing stays on the phone as a draft (for 7 days) until you save it.
 - **Sign in with ChatGPT**: not from a server. OpenAI sends the sign-in back to `http://127.0.0.1` on the computer
   that runs RecallSpring.

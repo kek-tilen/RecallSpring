@@ -1,0 +1,23 @@
+[Unit]
+Description=Tell the operator when RecallSpring does not answer
+Documentation=https://github.com/kek-tilen/RecallSpring/blob/main/docs/outages.md
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/recallspring-watch
+# A user of its own that exists only while it runs; systemd hands it the settings, which only root may read.
+DynamicUser=yes
+EnvironmentFile=/etc/recallspring-watch.conf
+StateDirectory=recallspring-watch
+TimeoutStartSec=50
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryMax=64M

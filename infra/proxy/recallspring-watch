@@ -1,0 +1,58 @@
+#!/bin/sh
+# Tells the operator's phone when RecallSpring stops answering, and when it answers again (docs/outages.md,
+# 2026-12-19). It runs on another machine than RecallSpring, usually the reverse proxy: a server that is down cannot
+# say so itself. systemd starts it every minute (recallspring-watch.timer).
+#
+# Settings, from the environment (systemd reads them from /etc/recallspring-watch.conf, which only root may read: who
+# knows an ntfy topic can read it):
+#   CHECK_URL  what to ask, e.g. https://study.example.org/api/v1/health/ready
+#   ALERT_URL  where the alert goes: an ntfy topic, or any https address that takes a plain-text POST
+#   MISSES     how many misses in a row before the alert (default 3)
+#   TIME_ZONE  for the times in the messages, e.g. Europe/Paris (default UTC)
+#   NOTE       one more sentence in the alert, e.g. what to look at first
+# The state (how many misses, since when, whether you were told) is in STATE_DIRECTORY.
+set -u
+state=${STATE_DIRECTORY:?}/state
+CHECK_URL=${CHECK_URL:-} ALERT_URL=${ALERT_URL:-} MISSES=${MISSES:-} TIME_ZONE=${TIME_ZONE:-} NOTE=${NOTE:-}
+case $MISSES in '' | *[!0-9]* | 0) MISSES=3 ;; esac
+case $CHECK_URL in http://* | https://*) ;; *) echo "CHECK_URL is missing in the settings" >&2; exit 2 ;; esac
+case $ALERT_URL in https://*) ;; *) echo "ALERT_URL is missing in the settings, or not https" >&2; exit 2 ;; esac
+case $ALERT_URL in *[\"\\[:space:]]*) echo "ALERT_URL has characters an address cannot have" >&2; exit 2 ;; esac
+
+at() { TZ=${TIME_ZONE:-UTC} date -d "@$1" "+$2"; }
+# The address goes to curl on its standard input, so it is in no process list and no log.
+tell() {
+  printf 'url = "%s"\n' "$ALERT_URL" |
+    curl -fsS -o /dev/null -m 15 -H "Title: $1" -H "Content-Type: text/plain; charset=utf-8" --data-raw "$2" -K - 2>/dev/null ||
+    { echo "the alert was not delivered; trying again in a minute" >&2; return 1; }
+}
+save() { printf '%s %s %s %s\n' "$1" "$2" "$3" "$4" > "$state.new" && mv "$state.new" "$state"; }
+
+now=$(date +%s)
+# misses in a row, when they began, whether you were told, when it answered again (0 = it does not yet)
+misses=0 since=0 told=0 back=0
+[ -s "$state" ] && read -r misses since told back < "$state"
+case "$misses$since$told$back" in '' | *[!0-9]*) misses=0 since=0 told=0 back=0 ;; esac
+
+if curl -fsS -o /dev/null -m 10 "$CHECK_URL" 2>/dev/null; then
+  if [ "$told" = 1 ]; then
+    [ "$back" = 0 ] && back=$now
+    minutes=$(((back - since + 59) / 60))
+    tell "RecallSpring answers again" "It did not answer for $minutes min, from $(at "$since" '%d %b %H:%M') to $(at "$back" '%d %b %H:%M'). You can tell your learners in Settings > Server > Message to learners." ||
+      { save "$misses" "$since" 1 "$back"; exit 1; }
+    echo "answers again after $minutes min"
+  fi
+  rm -f "$state"
+  exit 0
+fi
+
+# Down again before you were told that it was back: the same outage goes on.
+[ "$misses" = 0 ] && since=$now
+misses=$((misses + 1))
+if [ "$told" = 0 ] && [ "$misses" -ge "$MISSES" ]; then
+  if tell "RecallSpring does not answer" "No answer since $(at "$since" '%d %b %H:%M').${NOTE:+ $NOTE}"; then
+    told=1
+    echo "does not answer, told the operator"
+  fi
+fi
+save "$misses" "$since" "$told" 0

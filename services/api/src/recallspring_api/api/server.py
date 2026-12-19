@@ -23,7 +23,17 @@ from ..deps import Ctx, WriteCtx, commit_with_response, csrf_ctx, current_ctx, r
 from ..errors import ApiError
 from ..models import InvitationRequest, OAuthClient, User
 from ..schemas import AccountDeleteIn
-from ..services import accounts, alerts, invitation_requests, mail, oauth, passkeys, second_step_removal, sign_up
+from ..services import (
+    accounts,
+    alerts,
+    invitation_requests,
+    mail,
+    oauth,
+    passkeys,
+    second_step_removal,
+    server_message,
+    sign_up,
+)
 from ..services import oauth_apps as oauth_apps_service
 from ..services.events import audit
 from ..services.operators import require_operator
@@ -166,6 +176,37 @@ def close_sign_up(ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)) -
     sign_up.close(db, ctx.user, ctx.request_id)
     db.commit()
     return sign_up.view(db)
+
+
+class MessageIn(BaseModel):
+    """A message to everybody on this server, in plain text, and for how many days Today shows it."""
+
+    title: str = Field(min_length=1, max_length=server_message.MAX_TITLE)
+    text: str = Field(min_length=1, max_length=server_message.MAX_TEXT)
+    days: int = Field(default=7, ge=1, le=server_message.MAX_DAYS)
+
+
+@router.get("/message")
+def message_to_learners(ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
+    _operator(ctx)
+    return server_message.view(db)
+
+
+@router.post("/message")
+def show_message(payload: MessageIn, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """It takes the place of the last one, also for those who closed that."""
+    _operator(ctx)
+    server_message.show(db, ctx.user, payload.title, payload.text, payload.days, ctx.request_id)
+    db.commit()
+    return server_message.view(db)
+
+
+@router.post("/message/take-back")
+def take_message_back(ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
+    _operator(ctx)
+    server_message.take_back(db, ctx.user, ctx.request_id)
+    db.commit()
+    return server_message.view(db)
 
 
 @router.get("/accounts")

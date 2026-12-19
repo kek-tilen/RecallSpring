@@ -10,6 +10,7 @@ from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query
 from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -19,7 +20,17 @@ from ..deps import Ctx, WriteCtx, commit_with_response, csrf_ctx, current_ctx, r
 from ..errors import ApiError, not_found
 from ..models import Attempt, Concept, Course, Quiz
 from ..schemas import ClosedQuestionPatch, ExamStyleIn, PurgeIn, QuizDraftIn, QuizSubmitIn, RetakeIn
-from ..services import calendar, deleted, exam_style, grading, overview, purge, results_search, week
+from ..services import (
+    calendar,
+    deleted,
+    exam_style,
+    grading,
+    overview,
+    purge,
+    results_search,
+    server_message,
+    week,
+)
 from ..services import quizzes as quiz_svc
 from ..services.ownership import course_alive, owned
 from ..services.planner import today_plan
@@ -68,10 +79,22 @@ def delete_now(payload: PurgeIn, ctx: Ctx = Depends(csrf_ctx), db: Session = Dep
 def dashboard(ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
     return {
         "plan": today_plan(db, ctx.user, clock.now(), None, None),
+        "message": server_message.for_today(db, ctx.user),
         "attention": overview.attention(db, ctx.user),
         "counts": overview.counts(db, ctx.user),
         "recent": overview.history(db, ctx.user, 12),
     }
+
+
+class MessageCloseIn(BaseModel):
+    id: uuid.UUID
+
+
+@router.post("/server-message/close", status_code=204)
+def close_server_message(payload: MessageCloseIn, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)) -> None:
+    """Today: the learner read the operator's message (services/server_message.py)."""
+    server_message.close(db, ctx.user, payload.id)
+    db.commit()
 
 
 @router.get("/overview/week")

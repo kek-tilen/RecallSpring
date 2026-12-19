@@ -1,0 +1,17 @@
+/* The operator's message: their line breaks stay, long addresses wrap. */
+.server-message {
+  overflow-wrap: anywhere;
+}
+
+.server-message p {
+  margin: 4px 0 0;
+  white-space: pre-line;
+}
+
+.server-message .home-notice-actions {
+  align-items: center;
+}
+
+.field.server-message-days select {
+  max-width: 160px;
+}

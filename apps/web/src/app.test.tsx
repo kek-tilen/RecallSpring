@@ -1,6 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, request } from "./api";
+import { ApiError, request, notReached } from "./api";
 import { Highlighted, Meter } from "./components/ui";
 import { gradeLabel, gradedBy } from "./format";
 import { safeNext } from "./pages/Login";
@@ -40,7 +40,18 @@ describe("api client", () => {
 
   it("reports an unreachable server plainly", async () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("Failed to fetch"));
-    await expect(request("/dashboard")).rejects.toMatchObject({ code: "offline" });
+    await expect(request("/dashboard")).rejects.toMatchObject({ code: "offline", message: expect.stringContaining("running on this computer") });
+    expect(notReached("study.example.org").message).toContain("Check your internet connection");
+  });
+
+  it("tells a proxy's answer for a server that is down from an error of RecallSpring itself", async () => {
+    const page = () => new Response("<html>502 Bad Gateway</html>", { status: 502, headers: { "Content-Type": "text/html" } });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => page());
+    await expect(request("/dashboard")).rejects.toMatchObject({ code: "server_unavailable", status: 502, message: expect.stringContaining("not with your device") });
+    mockFetch(503, { code: "server_unavailable", message: "From the proxy." }); // infra/proxy/unavailable.json
+    await expect(request("/dashboard")).rejects.toMatchObject({ code: "server_unavailable", message: "From the proxy." });
+    mockFetch(503, { code: "mail_busy", message: "Too many messages were sent today." });
+    await expect(request("/dashboard")).rejects.toMatchObject({ code: "mail_busy" });
   });
 });
 

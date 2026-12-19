@@ -9,6 +9,7 @@ import { DeleteAccountDialog } from "./DeleteForGood";
 import { RemoveSecondStepDialog, SignInLinkDialog } from "./SignInLinkDialog";
 import { OAuthApps } from "./OAuthApps";
 import { OpenSignUp } from "./OpenSignUp";
+import { MessageToLearners } from "./ServerMessage";
 import { Async, Card, Confirm, ErrorNote, Modal } from "./ui";
 import "./TwoStep.css";
 
@@ -69,6 +70,11 @@ export function ServerSettings() {
       {status.data?.deployment === "cloud" && (
         <Card title="Open sign-up" id="sign-up" level={3}>
           <OpenSignUp />
+        </Card>
+      )}
+      {status.data && (status.data.deployment === "cloud" || status.data.accounts.count > 1) && (
+        <Card title="Message to learners" id="server-message" level={3}>
+          <MessageToLearners />
         </Card>
       )}
       <Card title="Accounts" id="accounts" level={3}>

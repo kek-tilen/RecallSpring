@@ -1,10 +1,12 @@
 /*
  * RecallSpring's service worker (2026-11-29). It does one thing: when a page cannot be loaded (no connection, or
  * the server is not reachable behind a proxy: 502-504), it shows offline.html instead of the browser's error page.
+ * A proxy that has a page of its own for that says so with X-RecallSpring-Unavailable, and that page is shown
+ * (infra/proxy, 2026-12-19): it knows that the connection works and the server does not.
  * It never stores the app, the API or any learner data; every request goes to the network first. Answer drafts
  * are kept by the app itself, in this browser's storage.
  */
-const CACHE = "rs-offline-v1";
+const CACHE = "rs-offline-v2";
 const FILES = ["/offline.html", "/offline.css", "/favicon.svg"];
 
 self.addEventListener("install", (event) => {
@@ -25,7 +27,8 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-const unreachable = (response) => response.status >= 502 && response.status <= 504;
+const unreachable = (response) =>
+  response.status >= 502 && response.status <= 504 && !response.headers.has("X-RecallSpring-Unavailable");
 
 self.addEventListener("fetch", (event) => {
   const request = event.request;

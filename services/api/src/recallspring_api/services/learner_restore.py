@@ -71,6 +71,8 @@ SKIP = {
     "invitations",
     "open_sign_up",
     "sign_ups",
+    "server_messages",
+    "server_message_closes",
     "transcriber_nodes",
     "idempotency_records",
     "jobs",

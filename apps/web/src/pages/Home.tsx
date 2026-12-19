@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { request } from "../api";
 import { assistantWords, useAssistant, type AssistantWords } from "../assistant";
 import { EventList } from "./History";
+import { ServerMessageNotice } from "../components/ServerMessage";
 import { StudyIn } from "../components/StudyIn";
 import { Upload } from "../components/Upload";
 import { WaitingForGrade } from "../components/WaitingForGrade";
@@ -811,6 +812,7 @@ export function HomePage() {
                   <p className="home-date">{longToday()}</p>
                   <h1 className="home-greeting">{examGreeting(d.plan.targets, new Date(), name) ?? greeting(new Date().getHours(), name)}</h1>
                   <AccountAttention items={account} />
+                  {d.message && <ServerMessageNotice key={d.message.id} m={d.message} />}
                   {started && <ExamToday d={d} />}
                   {started && !next && <p className="home-sentence">{todaySentence(d)}</p>}
                   {a.key === null && !chosen && started && (

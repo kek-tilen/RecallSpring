@@ -1195,8 +1195,22 @@ export interface BackupFolderCheck {
   sync?: string | null;
 }
 
+/** What the operator tells everybody on this server (services/server_message.py). */
+export interface ServerMessage {
+  id: string;
+  title: string;
+  text: string;
+  created_at: string;
+}
+
+export interface ServerMessageState {
+  message: (ServerMessage & { until: string; ended: boolean; closed_by: number }) | null;
+  learners: number;
+}
+
 export interface Dashboard {
   plan: Plan;
+  message?: ServerMessage | null;
   attention: AttentionItem[];
   counts: Record<"courses" | "sources" | "concepts" | "notes" | "answers" | "grades" | "simulations", number>;
   recent: HistoryRow[];

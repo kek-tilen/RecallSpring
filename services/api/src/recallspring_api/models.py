@@ -249,6 +249,39 @@ class SignUp(Base):
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class ServerMessage(Base):
+    """What the operator tells everybody on the server, shown on Today (services/server_message.py, migration 0081).
+    One row at most: a new message takes the place of the last."""
+
+    __tablename__ = "server_messages"
+
+    id: Mapped[uuid.UUID] = _pk()
+    single: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true", default=True, unique=True)
+    title: Mapped[str] = mapped_column(String(120), nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = _created()
+    shown_until: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (CheckConstraint("single", name="single"),)
+
+
+class ServerMessageClose(Base):
+    """A learner closed the server's message."""
+
+    __tablename__ = "server_message_closes"
+
+    id: Mapped[uuid.UUID] = _pk()
+    message_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("server_messages.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    closed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (UniqueConstraint("message_id", "user_id"),)
+
+
 class SignInLink(Base):
     """A link the operator makes for a learner who cannot sign in (ADR-016 §1 "Getting back in", migration 0066).
     Single use, valid 24 hours; it lets the learner choose a new password. Only a SHA-256 of its code is kept, and a
