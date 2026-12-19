@@ -24,6 +24,7 @@ import { OffsiteCopyRow } from "../components/OffsiteCopy";
 import { DriveRow } from "../components/DriveRow";
 import { ExportRow } from "../components/ExportRow";
 import { SignInRows } from "../components/SignInRows";
+import { TermsCard } from "../components/Terms";
 import { readTheme, saveTheme, THEMES, type ThemeId } from "../theme";
 import type { BackupFolderCheck, BackupKey, BackupStatus, StudySettings } from "../types";
 
@@ -917,9 +918,11 @@ const CARD_SECTION: Record<string, SectionId> = {
   profile: "account",
   "sign-in": "account",
   "two-step": "account",
+  terms: "account",
   service: "account",
   transcription: "account",
   invitations: "server",
+  "sign-up": "server",
   "restore-requests": "server",
   alerts: "server",
   accounts: "server",
@@ -1102,6 +1105,7 @@ export function SettingsPage() {
                 <Card title="Sign-in" id="sign-in" level={3}>
                   <SignInRows />
                 </Card>
+                <TermsCard />
                 <Card title="Running in the background" id="service" level={3}>
                   <ServiceStatus />
                 </Card>

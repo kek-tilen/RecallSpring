@@ -5,6 +5,12 @@ import { get } from "../api";
  * Policy on recallspring.org describe every server; each server names its operator (the controller under the GDPR)
  * with RS_OPERATOR_NAME and RS_OPERATOR_CONTACT. Public: the join and sign-in pages show it before an account. */
 
+export interface Terms {
+  url: string;
+  version: number;
+  min_age: number;
+}
+
 export interface OperatorInfo {
   name: string | null;
   contact: string | null;
@@ -12,6 +18,8 @@ export interface OperatorInfo {
   named: boolean;
   privacy_url: string;
   retention_url: string;
+  /** The terms of use of this server (RS_TERMS_URL), where it has any. */
+  terms?: Terms | null;
 }
 
 export function useOperatorInfo() {
@@ -38,6 +46,15 @@ export function PolicyLinks({ o }: { o: OperatorInfo }) {
       <a href={o.retention_url} target="_blank" rel="noreferrer">
         Data retention
       </a>
+      {o.terms && (
+        <>
+          {" "}
+          ·{" "}
+          <a href={o.terms.url} target="_blank" rel="noreferrer">
+            Terms of use
+          </a>
+        </>
+      )}
     </>
   );
 }

@@ -90,6 +90,19 @@ Decisions of 2026-12-06:
   - *No text messages and no "trust this browser":* the first is weak and needs another processor, the second would
     leave a way in on a device nobody thinks about.
   - *Guide:* docs/two-step-sign-in.md.
+- **Open sign-up (2026-12-19):** an account without an invitation, off until the operator opens it.
+  - *Two locks:* a setting on the server, which no page can change, and the switch in Settings › Server after confirming
+    it is the operator. A wrong click or a borrowed session opens nothing. Closing is one click.
+  - *Ready first:* email, the operator's name, terms of use, a limit of accounts, a good backup and room on the disk.
+  - *Two limits:* all accounts with open invitations, and new ones in 24 hours. The limit of the load tests is higher;
+    what one operator can help with is the real one.
+  - *It pauses itself* and goes on again; the operator's phone hears of each pause once.
+  - *One way to make an account:* invitation and sign-up end in the same code, which counts places one at a time.
+  - *At least 16, by their own statement:* one rule for the whole EU; no date of birth is asked or kept.
+  - *Terms of use* belong to the operator. A server without `RS_TERMS_URL` has none and asks nothing.
+  - *No CAPTCHA at first.* If the limits are not enough, one that runs on the server itself comes before any of another
+    company.
+  - *Guide:* docs/open-sign-up.md.
 
 ### 2. Deleting
 
@@ -262,4 +275,4 @@ export) and node registration per region, and are deployment work.
 - Allowance size after the beta measurements (200 MB is the starting point).
 - When a second server or region is needed: decided by the load tests on the first.
 - Which providers are on the Cloud list beyond the four above.
-- Whether e-mail sign-up comes before or after the first public Cloud release.
+- When sign-up is opened on RecallSpring Cloud, and for how many (built 2026-12-19, closed).

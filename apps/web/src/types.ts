@@ -134,6 +134,28 @@ export interface ServerAccount {
   second_step?: boolean;
   /** When the operator's removal of the second step happens, while it waits. */
   second_step_removal_at?: string | null;
+  /** How the account was made; null = on the server itself. */
+  joined_by?: "invitation" | "sign_up" | null;
+  /** Nothing in it and unused for 60 days. */
+  empty_unused?: boolean;
+}
+
+/** Settings › Server › Open sign-up (services/sign_up.py). */
+export interface SignUpState {
+  /** RS_OPEN_SIGN_UP on a Cloud server; without it nobody can open sign-up from here. */
+  allowed: boolean;
+  state: "open" | "paused" | "closed";
+  reason: string | null;
+  /** Why it is paused, in a sentence. */
+  text: string | null;
+  opened_at: string | null;
+  total: number;
+  daily: number;
+  places_taken: number;
+  places_left: number | null;
+  day: number;
+  week: number;
+  checks: { key: string; ok: boolean; label: string }[];
 }
 
 export interface SessionInfo {

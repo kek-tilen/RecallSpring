@@ -81,6 +81,9 @@ Once an account exists, no new link is made.
 phone notifications under Settings › Server › Alerts. The notification contains no email address. Use the existing
 invitation flow to make a one-time link and send it to the person.
 
+You can also let anybody make an account, within limits you set: [docs/open-sign-up.md](open-sign-up.md). It is off until
+you turn it on.
+
 RecallSpring can also email invitations, sign-in notices and links for a forgotten password: [docs/email.md](email.md)
 (optional).
 

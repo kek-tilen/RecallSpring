@@ -64,6 +64,11 @@ x-app: &app
     # it takes and each learner's space in bytes. Empty = no account limit / the default allowance.
     RS_MAX_ACCOUNTS: ${RS_MAX_ACCOUNTS:-}
     RS_LEARNER_STORAGE_BYTES: ${RS_LEARNER_STORAGE_BYTES:-}
+    # Accounts without an invitation (docs/open-sign-up.md): true lets the operator open sign-up in Settings › Server.
+    # Terms of use every new account accepts (an https address), and their version.
+    RS_OPEN_SIGN_UP: ${RS_OPEN_SIGN_UP:-false}
+    RS_TERMS_URL: ${RS_TERMS_URL:-}
+    RS_TERMS_VERSION: ${RS_TERMS_VERSION:-1}
     # A newer copy of OpenAI's list of ChatGPT's addresses, e.g. /data/openai-ranges.json (docs/remote-connector.md).
     RS_OAUTH_OPENAI_RANGES_FILE: ${RS_OAUTH_OPENAI_RANGES_FILE:-}
   volumes:

@@ -75,6 +75,21 @@ def test_account_and_space_limits_reach_the_containers(monkeypatch) -> None:
     assert s.max_accounts == 500 and s.learner_storage_bytes == 500 * 1024**2
 
 
+def test_open_sign_up_settings_reach_the_containers(monkeypatch) -> None:
+    """RS_OPEN_SIGN_UP and the terms of use (docs/open-sign-up.md) are set in .env; unset, sign-up cannot be opened and
+    there are no terms."""
+    from recallspring_api.config import Settings
+
+    app = COMPOSE.read_text(encoding="utf-8").split("x-app: &app\n", 1)[1].split("\nservices:\n", 1)[0]
+    docs = (COMPOSE.parents[2] / "docs" / "open-sign-up.md").read_text(encoding="utf-8")
+    for name, default in (("RS_OPEN_SIGN_UP", "false"), ("RS_TERMS_URL", ""), ("RS_TERMS_VERSION", "1")):
+        assert f"    {name}: ${{{name}:-{default}}}\n" in app, name
+        assert f"`{name}`" in docs, name
+        monkeypatch.setenv(name, default)
+    s = Settings(_env_file=None)
+    assert s.open_sign_up is False and s.terms_url is None and s.terms_version == 1
+
+
 def test_chatgpts_address_list_reaches_the_containers() -> None:
     """OG3 (2026-12-10): RS_OAUTH_OPENAI_RANGES_FILE names a newer copy of OpenAI's list (docs/remote-connector.md)."""
     app = COMPOSE.read_text(encoding="utf-8").split("x-app: &app\n", 1)[1].split("\nservices:\n", 1)[0]

@@ -8,6 +8,7 @@ import { CopyButton } from "./Copy";
 import { DeleteAccountDialog } from "./DeleteForGood";
 import { RemoveSecondStepDialog, SignInLinkDialog } from "./SignInLinkDialog";
 import { OAuthApps } from "./OAuthApps";
+import { OpenSignUp } from "./OpenSignUp";
 import { Async, Card, Confirm, ErrorNote, Modal } from "./ui";
 import "./TwoStep.css";
 
@@ -64,6 +65,11 @@ export function ServerSettings() {
       {inviting && status.data && <InvitationDialog s={status.data} to={inviting} onClose={() => setInviting(null)} />}
       {status.data?.deployment === "cloud" && (
         <InvitationRequests onInvite={mail && !status.data.invitations.stopped ? setInviting : undefined} />
+      )}
+      {status.data?.deployment === "cloud" && (
+        <Card title="Open sign-up" id="sign-up" level={3}>
+          <OpenSignUp />
+        </Card>
       )}
       <Card title="Accounts" id="accounts" level={3}>
         <Async q={accounts}>{(d) => <Accounts items={d.items} />}</Async>
@@ -469,13 +475,21 @@ function Accounts({ items }: { items: ServerAccount[] }) {
   });
   const resume = useMutation({ mutationFn: (id: string) => request(`/server/accounts/${id}/resume`, { method: "POST" }), onSuccess: refresh });
   const keep = useMutation({ mutationFn: (id: string) => request(`/server/accounts/${id}/second-step-removal/withdraw`, { method: "POST" }), onSettled: refresh });
-  const shown = items.filter((a) => a.username.toLowerCase().includes(search.trim().toLowerCase()));
+  const [onlyEmpty, setOnlyEmpty] = useState(false);
+  const empty = items.filter((a) => a.empty_unused).length;
+  const shown = items.filter((a) => (!onlyEmpty || a.empty_unused) && a.username.toLowerCase().includes(search.trim().toLowerCase()));
   return (
     <div className="stack">
       {items.length > 8 && (
         <label className="field" style={{ maxWidth: 260 }}>
           <span className="sr-only">Search accounts by name</span>
           <input type="search" placeholder="Search by name" value={search} onChange={(e) => setSearch(e.target.value)} />
+        </label>
+      )}
+      {(empty > 0 || onlyEmpty) && (
+        <label className="row small" style={{ gap: 8 }}>
+          <input type="checkbox" checked={onlyEmpty} onChange={(e) => setOnlyEmpty(e.target.checked)} />
+          Only empty accounts, unused for 60 days ({empty})
         </label>
       )}
       <div className="table-wrap">
@@ -498,6 +512,7 @@ function Accounts({ items }: { items: ServerAccount[] }) {
                 <td>
                   <b>{a.username}</b> {a.operator && <span className="chip">operator</span>}
                   {a.invitation_note && <div className="tiny muted">From the invitation for {a.invitation_note}</div>}
+                  {a.joined_by === "sign_up" && <div className="tiny muted">Signed up</div>}
                 </td>
                 <td>{a.created_at ? dateLabel(a.created_at) : "–"}</td>
                 <td>{a.last_active_at ? relativeDay(a.last_active_at) : "never"}</td>

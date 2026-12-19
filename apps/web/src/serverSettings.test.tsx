@@ -190,6 +190,18 @@ describe("Settings › Server (ADR-016)", () => {
     expect(posts).toEqual(["/auth/confirm", "/server/accounts/u2/delete"]);
   });
 
+  it("filters the empty accounts nobody used for 60 days", async () => {
+    const items: unknown[] = accounts.items;
+    items.push({ ...accounts.items[1], id: "u9", username: "empty.one", invited: false, invitation_note: null, joined_by: "sign_up", empty_unused: true });
+    settings(true);
+    const row = (await screen.findByText("empty.one")).closest("tr")!;
+    expect(row.textContent).toContain("Signed up");
+    fireEvent.click(screen.getByLabelText("Only empty accounts, unused for 60 days (1)"));
+    expect(screen.getByText("empty.one")).toBeTruthy();
+    expect(screen.queryByText("marko.k")).toBeNull();
+    items.pop();
+  });
+
   it("is not there for a learner", async () => {
     const calls = settings(false);
     expect(await screen.findByRole("heading", { level: 2, name: "Study" })).toBeTruthy();

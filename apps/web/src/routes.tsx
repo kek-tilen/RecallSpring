@@ -31,6 +31,7 @@ import { WarmUpPage } from "./pages/WarmUp";
 import { FactsRoundPage } from "./pages/Facts";
 import { SettingsPage } from "./pages/Settings";
 import { ResultsPage } from "./pages/Results";
+import { SignUpPage } from "./pages/SignUp";
 import { SimulationPage } from "./pages/Simulations";
 import { WeekPage } from "./pages/Week";
 import { WelcomePage } from "./pages/Welcome";
@@ -59,6 +60,7 @@ function RequireSession() {
 const pages: RouteObject[] = [
   { path: "/login", element: <LoginPage /> },
   { path: "/join", element: <JoinPage /> }, // an invitation link (ADR-016)
+  { path: "/sign-up", element: <SignUpPage /> }, // without an invitation, while the operator has it open
   { path: "/request-invitation", element: <RequestInvitationPage /> },
   { path: "/forgot-password", element: <ForgotPasswordPage /> },
   { path: "/new-password", element: <NewPasswordPage /> },

@@ -14,13 +14,19 @@ import { OperatorNote } from "../components/Privacy";
 
 type Refusal = "disabled" | "not_local" | "needs_code";
 
-interface SetupStatus {
+export interface SetupStatus {
   needs_setup: boolean;
   refusal: Refusal | null;
   /** Cloud: a visitor without an account may ask for an invitation (2026-12-17). */
   invitation_requests?: boolean;
   /** This server sends email, so it can send a link to someone who forgot their password (2026-12-18). */
   password_by_email?: boolean;
+  /** Anybody can make an account here right now (2026-12-19). */
+  sign_up?: boolean;
+}
+
+export function useSetupStatus() {
+  return useQuery({ queryKey: ["auth-setup"], queryFn: () => get<SetupStatus>("/auth/setup"), retry: false, staleTime: 30_000 });
 }
 
 /** The code of a setup link (`/login#setup=K7QF-2MXD-91PA`, printed by the Docker install). It is read once and taken
@@ -47,7 +53,7 @@ export function LoginPage() {
   // A new install has no account yet: the first visit (on this computer, or with a setup link) creates it.
   const [setupCode] = useState(takeSetupCode);
   const [second, setSecond] = useState<SecondStepWays | null>(null); // the password was right; the second step is next
-  const setup = useQuery({ queryKey: ["auth-setup"], queryFn: () => get<SetupStatus>("/auth/setup"), retry: false, staleTime: 30_000 });
+  const setup = useSetupStatus();
   if (setup.isPending) {
     return (
       <main className="login">
@@ -60,7 +66,8 @@ export function LoginPage() {
     return <main className="login">{refusal ? <SetupElsewhere refusal={refusal} /> : <FirstRunForm setupCode={setupCode} />}</main>;
   }
   if (second) return <SecondStep ways={second} onBack={() => setSecond(null)} />;
-  return <SignIn invitations={setup.data?.invitation_requests === true} forgot={setup.data?.password_by_email === true} onSecondStep={setSecond} />;
+  const noAccount = setup.data?.sign_up ? "sign-up" : setup.data?.invitation_requests ? "invitation" : null;
+  return <SignIn noAccount={noAccount} forgot={setup.data?.password_by_email === true} onSecondStep={setSecond} />;
 }
 
 /** Where a finished sign-in goes: the page the visitor wanted. */
@@ -227,7 +234,12 @@ function SetupElsewhere({ refusal }: { refusal: Refusal }) {
   );
 }
 
-function SignIn({ invitations, forgot, onSecondStep }: { invitations: boolean; forgot: boolean; onSecondStep: (ways: SecondStepWays) => void }) {
+/** ``noAccount``: what someone without an account can do here, if anything. */
+function SignIn({ noAccount, forgot, onSecondStep }: {
+  noAccount: "sign-up" | "invitation" | null;
+  forgot: boolean;
+  onSecondStep: (ways: SecondStepWays) => void;
+}) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [params] = useSearchParams();
@@ -297,7 +309,13 @@ function SignIn({ invitations, forgot, onSecondStep }: { invitations: boolean; f
           </p>
         )}
         <p className="muted tiny">This sign-in is RecallSpring's own. It is separate from any AI assistant or provider.</p>
-        {invitations && (
+        {noAccount === "sign-up" && (
+          <p className="small no-account" style={{ margin: 0 }}>
+            No account yet? <Link to={`/sign-up${nextParam(params)}`}>Create an account</Link>
+            {fromAssistant ? ". Then you go on connecting your assistant." : "."}
+          </p>
+        )}
+        {noAccount === "invitation" && (
           <p className="small no-account" style={{ margin: 0 }}>
             No account yet? <Link to={`/request-invitation${nextParam(params)}`}>Request an invitation</Link>
             {fromAssistant ? ". Once you have an account, connect your assistant again." : "."}

@@ -274,5 +274,11 @@ and confirmed 33 of 38 earlier findings fixed (5 partly). Fixed from its list:
   it; the operator uses the server. Risks accepted: a code typed into a fake page can be passed on at once (passkeys
   are offered first); someone with the mailbox can keep stopping a removal the learner asked for; after a restore
   without the server's key the app has to be set up again.
-- Open before open sign-up (ADR-016): an off-site copy
+- Open sign-up (2026-12-19, ADR-016 §1, migration 0080): two locks (`RS_OPEN_SIGN_UP`, then Settings › Server), two
+  limits, and pauses that end by themselves. Only people who are at least 16, by their own statement. Rejected: a CAPTCHA
+  of another company (it would see every visitor), lists of throw-away addresses (out of date at once, and they refuse
+  private ones), deleting empty accounts by itself. Risks accepted: someone with many real mailboxes makes several
+  accounts up to the daily limit; someone who asks for codes in bulk can pause sign-up, but not sign-in, passwords or
+  invitations; a sign-in name shows as taken once the address is confirmed.
+- Open before sign-up is opened on a real server (ADR-016): checked terms and privacy notice, an off-site copy
   of the deletion journal; a complete export (chats, Focus, History).
