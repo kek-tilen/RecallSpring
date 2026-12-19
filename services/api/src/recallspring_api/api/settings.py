@@ -46,6 +46,7 @@ from ..services import (
     operators,
     passkeys,
     space,
+    terms,
     timezones,
 )
 from ..services.events import audit
@@ -58,6 +59,28 @@ router = APIRouter(tags=["settings"])
 def your_space(ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
     """How much of the learner's allowance their files take, by kind (ADR-016 §3)."""
     return space.usage(db, ctx.user)
+
+
+class TermsIn(BaseModel):
+    """The two boxes: at least 16, and the version of the terms of use the page showed."""
+
+    adult: bool
+    version: int
+
+
+@router.get("/settings/terms")
+def terms_of_use(ctx: Ctx = Depends(current_ctx)) -> dict[str, Any]:
+    """This server's terms of use, if it has any, and which version the learner accepted (services/terms.py)."""
+    return terms.view(ctx.user)
+
+
+@router.post("/settings/terms")
+def accept_terms(payload: TermsIn, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
+    user = db.get(User, ctx.user.id, with_for_update=True)
+    assert user is not None
+    terms.accept(db, user, payload.adult, payload.version, ctx.request_id)
+    db.commit()
+    return terms.view(user)
 
 
 @router.post("/settings/account/delete")

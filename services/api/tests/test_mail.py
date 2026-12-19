@@ -431,7 +431,7 @@ def test_a_failed_message_is_tried_again_then_given_up(
     with new_session() as db:
         row = db.scalar(select(MailMessage))
         assert row is not None and row.failed_at is not None and row.to_email is None and row.body is None
-        assert mail.trouble(db) == "E-mail cannot be sent."
+        assert mail.trouble(db) == "Email cannot be sent."
     assert "ana@example.org" not in caplog.text and "SMTPServerDisconnected" in caplog.text
     assert owner_api.get("/server/invitations").json()["items"][0]["mail"] == "failed"
     assert owner_api.get("/server").json()["mail"]["failed_today"] == 1
@@ -481,11 +481,11 @@ def test_old_rows_and_addresses_are_removed(owner_api: Api, box: Box, frozen: Fr
 def test_the_operator_hears_when_mail_does_not_go_out(box: Box, monkeypatch: pytest.MonkeyPatch) -> None:
     posts: list[str] = []
     monkeypatch.setattr(alerts, "_post", lambda _url, message: posts.append(message) or True)
-    monkeypatch.setattr(mail, "trouble", lambda _db: "E-mail cannot be sent.")
+    monkeypatch.setattr(mail, "trouble", lambda _db: "Email cannot be sent.")
     on = {k: k == "mail" for k in alerts.KINDS}
     monkeypatch.setattr(alerts, "_config", lambda: {"url": "https://ntfy.example/x", "on": on})
     assert alerts.check_all() == {"mail": True}
-    assert posts == ["E-mail cannot be sent. Open Settings › Server › E-mail."]
+    assert posts == ["Email cannot be sent. Open Settings › Server › Email."]
 
 
 def test_the_operator_can_send_a_test(owner_api: Api, box: Box) -> None:

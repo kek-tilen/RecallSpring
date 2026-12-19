@@ -136,6 +136,12 @@ class User(Base):
     # The first steps (/welcome) were finished or skipped (migration 0074, 2026-12-10); None = the web app opens them
     # after sign-in. Accounts that existed before 0074 count as done.
     onboarded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # How the account was made (migration 0080): "invitation" or "sign_up" (services/sign_up.py); None = on the server
+    # itself (the first run, the command line).
+    joined_by: Mapped[str | None] = mapped_column(String(16))
+    # The version of the operator's terms of use the learner accepted, and when (services/terms.py); None = none yet.
+    terms_version: Mapped[int | None] = mapped_column(SmallInteger)
+    terms_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _updated()
 
@@ -146,6 +152,7 @@ class User(Base):
 
     __table_args__ = (
         CheckConstraint("role IN ('learner','operator')", name="role"),
+        CheckConstraint("joined_by IS NULL OR joined_by IN ('invitation','sign_up')", name="joined_by"),
         # Sign-in names in small letters (ADR-016 §10, migration 0069): one rule for sign-in, limits and folders.
         CheckConstraint("username = lower(username)", name="username_folded"),
         CheckConstraint(
@@ -207,6 +214,39 @@ class InvitationRequest(Base):
     notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (Index("uq_invitation_requests_email_folded", func.lower(email), unique=True),)
+
+
+class OpenSignUp(Base):
+    """Whether anybody may make an account, and how many (services/sign_up.py, migration 0080). One row at most; none
+    = closed. ``opened_at`` is when the operator opened it, NULL = closed. The server has to allow it as well
+    (``RS_OPEN_SIGN_UP``)."""
+
+    __tablename__ = "open_sign_up"
+
+    id: Mapped[uuid.UUID] = _pk()
+    single: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true", default=True, unique=True)
+    opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    total_limit: Mapped[int] = mapped_column(Integer, nullable=False)
+    daily_limit: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("single", name="single"),
+        CheckConstraint("total_limit >= 1 AND daily_limit >= 1", name="limits"),
+    )
+
+
+class SignUp(Base):
+    """Someone making an account without an invitation (migration 0080): started when they ask for a code for their
+    address, ``used_at`` when the account was made. The address itself is only in ``mail_codes``. The page holds the
+    other half of ``token_sha256``, so a code works only where it was asked for. Gone a day after ``expires_at``."""
+
+    __tablename__ = "sign_ups"
+
+    id: Mapped[uuid.UUID] = _pk()
+    token_sha256: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    created_at: Mapped[datetime] = _created()
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class SignInLink(Base):
@@ -320,9 +360,9 @@ class AccountNotice(Base):
 
 
 class MailCode(Base):
-    """A code sent to an e-mail address (ADR-016 §1, migration 0077): ``join`` and ``confirm`` are six digits typed into
-    the page (30 minutes, 5 tries); ``undo``, ``cancel_link``, ``new_password`` (0078) and ``cancel_removal`` (0079) are
-    long codes in a link.
+    """A code sent to an e-mail address (ADR-016 §1, migration 0077): ``join`` (with an invitation or, since 0080, a
+    started sign-up) and ``confirm`` are six digits typed into the page (30 minutes, 5 tries); ``undo``,
+    ``cancel_link``, ``new_password`` (0078) and ``cancel_removal`` (0079) are long codes in a link.
     Only hashes are kept. ``email`` is the address being confirmed or written to, or for ``undo`` the one to put
     back."""
 
@@ -341,6 +381,9 @@ class MailCode(Base):
     )
     removal_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("second_step_removals.id", ondelete="CASCADE"), index=True
+    )
+    sign_up_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("sign_ups.id", ondelete="CASCADE"), index=True
     )
     email: Mapped[str] = mapped_column(String(254), nullable=False)
     code_sha256: Mapped[str] = mapped_column(String(64), nullable=False, index=True)

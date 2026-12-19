@@ -108,6 +108,13 @@ class Settings(BaseSettings):
     # ADR-016 §3a: how many accounts this server takes (RS_MAX_ACCOUNTS); None = no limit (one owner's install).
     # Allowances are not reserved: the operator sets this from the disk size, the allowance and the measured use.
     max_accounts: int | None = Field(default=None, ge=1)
+    # Open sign-up (services/sign_up.py, 2026-12-19): whether the operator may open it at all (Settings › Server).
+    # Only a Cloud server can; false = accounts come from invitations only, and no page can change that.
+    open_sign_up: bool = False
+    # The operator's terms of use (services/terms.py): an https address. Unset = nobody is asked to accept any.
+    # Raise the version when learners have to accept them again.
+    terms_url: str | None = Field(default=None, max_length=300, pattern=r"^https://[^\s/]+(/\S*)?$")
+    terms_version: int = Field(default=1, ge=1, le=30_000)
     # Anki decks and ChatGPT exports are read in a separate process too (ingest/isolated.py, 2026-12-06).
     import_timeout_seconds: int = 300
     # "subprocess" isolates parser crashes and enforces the timeout; "inprocess" is only for fast tests.
@@ -203,6 +210,7 @@ class Settings(BaseSettings):
         "smtp_username",
         "smtp_password",
         "mail_from",
+        "terms_url",
         mode="before",
     )
     @classmethod

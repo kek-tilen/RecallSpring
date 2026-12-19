@@ -69,6 +69,8 @@ SKIP = {
     "mail_codes",
     "mail_messages",
     "invitations",
+    "open_sign_up",
+    "sign_ups",
     "transcriber_nodes",
     "idempotency_records",
     "jobs",

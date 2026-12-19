@@ -35,6 +35,7 @@ def test_an_unnamed_server_says_so_to_anyone(client: TestClient) -> None:
         "named": False,
         "privacy_url": "https://recallspring.org/privacy/",
         "retention_url": "https://recallspring.org/retention/",
+        "terms": None,
     }
 
 

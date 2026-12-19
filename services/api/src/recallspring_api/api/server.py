@@ -23,7 +23,7 @@ from ..deps import Ctx, WriteCtx, commit_with_response, csrf_ctx, current_ctx, r
 from ..errors import ApiError
 from ..models import InvitationRequest, OAuthClient, User
 from ..schemas import AccountDeleteIn
-from ..services import accounts, alerts, invitation_requests, mail, oauth, passkeys, second_step_removal
+from ..services import accounts, alerts, invitation_requests, mail, oauth, passkeys, second_step_removal, sign_up
 from ..services import oauth_apps as oauth_apps_service
 from ..services.events import audit
 from ..services.operators import require_operator
@@ -133,6 +133,39 @@ def withdraw_invitation(
     row = accounts.withdraw_invitation(db, ctx.user, invitation_id, ctx.request_id)
     db.commit()
     return accounts.invitation_view(row, None)
+
+
+class SignUpOpenIn(BaseModel):
+    """How many accounts this server may have with open sign-up, and how many new ones in 24 hours."""
+
+    total: int = Field(ge=1, le=sign_up.MAX_LIMIT)
+    daily: int = Field(ge=1, le=sign_up.MAX_LIMIT)
+
+
+@router.get("/sign-up")
+def sign_up_state(ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
+    _operator(ctx)
+    return sign_up.view(db)
+
+
+@router.post("/sign-up/open")
+def open_sign_up(payload: SignUpOpenIn, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Let anybody make an account, or change the limits. The operator confirms it is them first; RS_OPEN_SIGN_UP has
+    to allow it and everything it needs has to work (services/sign_up.py)."""
+    _operator(ctx)
+    passkeys.require_confirmed(ctx.session)
+    sign_up.open_up(db, ctx.user, payload.total, payload.daily, ctx.request_id)
+    db.commit()
+    return sign_up.view(db)
+
+
+@router.post("/sign-up/close")
+def close_sign_up(ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """At once and without confirming: closing is never the risky direction."""
+    _operator(ctx)
+    sign_up.close(db, ctx.user, ctx.request_id)
+    db.commit()
+    return sign_up.view(db)
 
 
 @router.get("/accounts")

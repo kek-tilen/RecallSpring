@@ -140,6 +140,8 @@ def test_only_the_operator_manages_invitations_and_accounts(owner_api: Api) -> N
         "invitation_note",
         "second_step",
         "second_step_removal_at",
+        "joined_by",
+        "empty_unused",
     }  # nothing of their material
     assert accounts_seen[1]["last_active_at"] is not None  # the learner just used RecallSpring
 

@@ -38,6 +38,8 @@ from ..services import (
     oauth,
     passkeys,
     second_step,
+    sign_up,
+    terms,
     timezones,
 )
 from ..services.events import audit
@@ -781,6 +783,7 @@ def operator_info() -> dict[str, Any]:
         "named": s.operator_name is not None and contact is not None,
         "privacy_url": PRIVACY_URL,
         "retention_url": RETENTION_URL,
+        "terms": terms.current(),
     }
 
 
@@ -788,13 +791,15 @@ def operator_info() -> dict[str, Any]:
 def setup_status(request: Request, db: Session = Depends(get_db)) -> dict[str, object]:
     """Whether this install still needs its first account, whether this browser may create it, and whether a
     visitor without an account may ask for an invitation (Cloud only, 2026-12-17). ``password_by_email``: whether
-    this server can send a link to someone who forgot their password."""
+    this server can send a link to someone who forgot their password. ``sign_up``: whether anybody can make an
+    account right now (services/sign_up.py); the page then offers that instead of an invitation."""
     needs = not _has_users(db)
     return {
         "needs_setup": needs,
         "refusal": _first_run_refusal(request) if needs else None,
         "invitation_requests": get_settings().deployment == "cloud",
         "password_by_email": not needs and mail.ready(),
+        "sign_up": not needs and sign_up.open_now(db),
     }
 
 
@@ -877,12 +882,35 @@ def request_invitation(payload: InvitationRequestIn, request: Request, db: Sessi
     return JSONResponse({"accepted": True}, status_code=202, headers={"Cache-Control": "no-store"})
 
 
-class JoinIn(BaseModel):
-    code: str = Field(min_length=1, max_length=accounts.MAX_CODE_CHARS)
+class NewAccountIn(BaseModel):
+    """``adult`` and ``terms_version``: the two boxes, where this server has terms of use (services/terms.py)."""
+
     username: str = Field(min_length=3, max_length=64, pattern=r"^[A-Za-z0-9._@-]+$")
     password: str = Field(min_length=12, max_length=256)
     timezone: str = Field(min_length=1, max_length=64)
+    adult: bool = False
+    terms_version: int | None = None
+
+    def account(self) -> accounts.NewAccount:
+        accepted = terms.check(self.adult, self.terms_version)
+        return accounts.NewAccount(self.username, self.password, self.timezone, accepted)
+
+
+class JoinIn(NewAccountIn):
+    code: str = Field(min_length=1, max_length=accounts.MAX_CODE_CHARS)
     email_code: str | None = Field(default=None, min_length=6, max_length=12)
+
+
+class SignUpEmailIn(BaseModel):
+    """``token``: from the answer before, when the page asks for another code."""
+
+    email: str = Field(min_length=3, max_length=254)
+    token: str | None = Field(default=None, max_length=accounts.MAX_CODE_CHARS)
+
+
+class SignUpIn(NewAccountIn):
+    token: str = Field(min_length=1, max_length=accounts.MAX_CODE_CHARS)
+    email_code: str = Field(min_length=6, max_length=12)
 
 
 class JoinEmailIn(BaseModel):
@@ -1010,12 +1038,52 @@ def join(payload: JoinIn, request: Request, db: Session = Depends(get_db)) -> JS
         raise ApiError(403, "cross_site", "Open the invitation link in RecallSpring itself.")
     limiter, key = _link_limit(request, "invite")
     try:
-        user = accounts.join(db, payload.code, payload.username, payload.password, payload.timezone, payload.email_code)
+        user = accounts.join(db, payload.code, payload.account(), payload.email_code)
     except ApiError as exc:
         if exc.code == "invitation_invalid":
             limiter.record_failure(key)
         raise
     return _signed_in(db, user, request, 201, method="invitation")
+
+
+@router.post("/sign-up/email", status_code=202)
+def send_sign_up_code(
+    payload: SignUpEmailIn, request: Request, background: BackgroundTasks, db: Session = Depends(get_db)
+) -> JSONResponse:
+    """Start making an account without an invitation: send a code to the address. The answer is the same whether or
+    not the address already has an account here; only its mailbox learns that."""
+    if _cross_site(request, same_origin_ok=True):
+        raise ApiError(403, "cross_site", "Open the sign-up page in RecallSpring itself.")
+    limiter: LoginRateLimiter = request.app.state.sign_up_limiter
+    client = _client(request)
+    limiter.sweep()
+    if limiter.blocked(client):
+        raise ApiError(429, "too_many_attempts", "Too many codes were asked for from here. Try again in an hour.")
+    token = sign_up.send_code(db, payload.email, payload.token)
+    db.commit()
+    limiter.record_failure(client)  # every code that was sent counts; a mistyped address does not
+    background.add_task(mail.deliver)
+    return JSONResponse({"token": token}, status_code=202, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/sign-up", status_code=201, response_model=SessionOut)
+def finish_sign_up(payload: SignUpIn, request: Request, db: Session = Depends(get_db)) -> JSONResponse:
+    """Make the account with the code from the message and sign it in."""
+    if _cross_site(request, same_origin_ok=True):
+        raise ApiError(403, "cross_site", "Open the sign-up page in RecallSpring itself.")
+    limiter, key = _link_limit(request, "sign-up")
+    names: LoginRateLimiter = request.app.state.taken_name_limiter
+    if names.blocked(_client(request)):
+        raise ApiError(429, "too_many_attempts", "Too many sign-in names that are taken. Try again in an hour.")
+    try:
+        user = sign_up.finish(db, payload.token, payload.email_code, payload.account())
+    except ApiError as exc:
+        if exc.code in ("sign_up_expired", "mail_code_wrong", "mail_code_expired"):
+            limiter.record_failure(key)
+        elif exc.code == "username_taken":
+            names.record_failure(_client(request))
+        raise
+    return _signed_in(db, user, request, 201, method="sign_up")
 
 
 @router.post("/sign-in-link")

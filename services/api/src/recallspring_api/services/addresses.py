@@ -36,14 +36,14 @@ from sqlalchemy.orm import Session
 from .. import clock
 from ..config import get_settings
 from ..errors import ApiError
-from ..models import AuthSession, Invitation, MailCode, SecondStepRemoval, SignInLink, User
+from ..models import AuthSession, Invitation, MailCode, SecondStepRemoval, SignInLink, SignUp, User
 from . import account_notices, mail
 from .events import audit
 
 CODE_MINUTES = 30
 MAX_TRIES = 5
 PER_ADDRESS = ((3, timedelta(hours=1)), (8, timedelta(days=1)))
-PER_OWNER = ((6, timedelta(hours=1)), (12, timedelta(days=1)))  # one account or invitation, whatever the addresses
+PER_OWNER = ((6, timedelta(hours=1)), (12, timedelta(days=1)))  # one account, invitation or sign-up, any addresses
 UNDO_DAYS = 7
 
 
@@ -74,11 +74,13 @@ def end_password_links(db: Session, user_id: uuid.UUID, now: datetime) -> None:
 # ---------------------------------------------------------------- six digits to an address
 
 
-def _mine(user: User | None, invitation: Invitation | None) -> Any:
-    if user is not None:
-        return MailCode.user_id == user.id
-    assert invitation is not None
-    return MailCode.invitation_id == invitation.id
+Owner = User | Invitation | SignUp  # whose code it is: an account, or someone about to make one
+
+
+def _mine(owner: Owner) -> Any:
+    if isinstance(owner, User):
+        return MailCode.user_id == owner.id
+    return (MailCode.invitation_id if isinstance(owner, Invitation) else MailCode.sign_up_id) == owner.id
 
 
 def _not_too_many(db: Session, email: str, mine: Any) -> None:
@@ -91,8 +93,11 @@ def _not_too_many(db: Session, email: str, mine: Any) -> None:
                 raise ApiError(429, "too_many_codes", "Several codes were already sent. Wait a while, then try again.")
 
 
-def _send_code(db: Session, purpose: str, email: str, user: User | None, invitation: Invitation | None) -> None:
-    mine, now = _mine(user, invitation), clock.now()
+def _send_code(db: Session, purpose: str, email: str, owner: Owner) -> None:
+    mine, now = _mine(owner), clock.now()
+    user_id = owner.id if isinstance(owner, User) else None
+    invitation_id = owner.id if isinstance(owner, Invitation) else None
+    start = f"{mail.SIGN_UP}_" if isinstance(owner, SignUp) else ""  # these have a share of the day's messages
     _not_too_many(db, email, mine)
     db.execute(
         update(MailCode).where(mine, MailCode.purpose == purpose, MailCode.used_at.is_(None)).values(used_at=now)
@@ -100,18 +105,19 @@ def _send_code(db: Session, purpose: str, email: str, user: User | None, invitat
     row = MailCode(
         id=uuid.uuid4(),
         purpose=purpose,
-        user_id=user.id if user else None,
-        invitation_id=invitation.id if invitation else None,
+        user_id=user_id,
+        invitation_id=invitation_id,
+        sign_up_id=owner.id if isinstance(owner, SignUp) else None,
         email=email,
         created_at=now,
         expires_at=now + timedelta(minutes=CODE_MINUTES),
     )
-    if in_use(db, email, user.id if user else None):
+    if in_use(db, email, user_id):
         # The page says the same as always; only this mailbox learns that the address is taken. No code can fit.
         row.code_sha256 = _digest(secrets.token_urlsafe(32))
         mail.enqueue(
             db,
-            "address_in_use",
+            f"{start}address_in_use",
             email,
             "This address already has a RecallSpring account",
             [
@@ -127,7 +133,7 @@ def _send_code(db: Session, purpose: str, email: str, user: User | None, invitat
         row.code_sha256 = _digits_digest(row.id, code)
         mail.enqueue(
             db,
-            "code",
+            f"{start}code",
             email,
             "Your RecallSpring code",  # without the digits: subjects show on locked phones
             [
@@ -135,20 +141,20 @@ def _send_code(db: Session, purpose: str, email: str, user: User | None, invitat
                 f"Type it into RecallSpring within {CODE_MINUTES} minutes to confirm this address.",
                 "If you did not ask for it, ignore this message. Do not give the code to anyone.",
             ],
-            user_id=user.id if user else None,
-            invitation_id=invitation.id if invitation else None,
+            user_id=user_id,
+            invitation_id=invitation_id,
             expires_at=row.expires_at,
         )
     db.add(row)
     db.flush()
 
 
-def _check_code(db: Session, purpose: str, code: str, user: User | None, invitation: Invitation | None) -> MailCode:
-    """The open code of this account or invitation, if ``code`` fits. A wrong try is counted and committed before it
-    is refused, so it counts whatever the caller does next."""
+def _check_code(db: Session, purpose: str, code: str, owner: Owner) -> MailCode:
+    """The open code of this account, invitation or sign-up, if ``code`` fits. A wrong try is counted and
+    committed before it is refused, so it counts whatever the caller does next."""
     row = db.scalar(
         select(MailCode)
-        .where(_mine(user, invitation), MailCode.purpose == purpose, MailCode.used_at.is_(None))
+        .where(_mine(owner), MailCode.purpose == purpose, MailCode.used_at.is_(None))
         .order_by(MailCode.created_at.desc())
         .limit(1)
         .with_for_update()
@@ -181,7 +187,7 @@ def start_join(db: Session, invitation: Invitation, raw: str) -> None:
     mail.require_ready()
     if invitation.email:
         raise ApiError(409, "address_known", "This invitation was sent to your address, so it is already confirmed.")
-    _send_code(db, "join", mail.check_address(raw), None, invitation)
+    _send_code(db, "join", mail.check_address(raw), invitation)
 
 
 def joined_address(db: Session, invitation: Invitation, code: str | None) -> str | None:
@@ -194,12 +200,24 @@ def joined_address(db: Session, invitation: Invitation, code: str | None) -> str
     else:
         if not code:
             raise ApiError(422, "mail_code_needed", "Confirm your email address first.")
-        row = _check_code(db, "join", code, None, invitation)
+        row = _check_code(db, "join", code, invitation)
         row.used_at = clock.now()
         email = row.email
-    if in_use(db, email):
-        raise ApiError(409, "email_in_use", "This address already has an account here. Sign in to it instead.")
     return email
+
+
+# ---------------------------------------------------------------- signing up without an invitation (sign_up.py)
+
+
+def start_sign_up(db: Session, sign_up: SignUp, email: str) -> None:
+    _send_code(db, "join", email, sign_up)
+
+
+def sign_up_address(db: Session, sign_up: SignUp, code: str) -> str:
+    """The confirmed address of the account about to be made. The code is used up."""
+    row = _check_code(db, "join", code, sign_up)
+    row.used_at = clock.now()
+    return row.email
 
 
 # ---------------------------------------------------------------- in Settings › Sign-in
@@ -240,12 +258,12 @@ def start_change(db: Session, user: User, raw: str) -> None:
     email = mail.check_address(raw)
     if user.email and user.email.lower() == email.lower():
         raise ApiError(409, "email_same", "This is already your confirmed address.")
-    _send_code(db, "confirm", email, user, None)
+    _send_code(db, "confirm", email, user)
 
 
 def confirm_change(db: Session, user: User, code: str, request_id: str | None) -> None:
     user = _locked(db, user)
-    row = _check_code(db, "confirm", code, user, None)
+    row = _check_code(db, "confirm", code, user)
     old, now = user.email, clock.now()
     row.used_at = now
     user.email, user.email_confirmed_at, user.email_put_back_at = row.email, now, None

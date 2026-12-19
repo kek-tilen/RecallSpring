@@ -16,7 +16,10 @@ sees or sets a password.
 
 **How full the server may get** (§3a): allowances are not reserved. At 70 % of the learners' disk the operator is
 told; at 80 % new invitations stop. ``RS_MAX_ACCOUNTS`` caps the accounts (open invitations count, so the operator
-cannot hand out more links than there are places).
+cannot hand out more links than there are places). Places are counted and given away one at a time (``lock_places``),
+so two people never get the last one.
+
+Where the operator opened it, an account can also be made without an invitation: services/sign_up.py.
 """
 
 from __future__ import annotations
@@ -33,7 +36,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, exists, func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
@@ -44,11 +48,14 @@ from ..errors import ApiError
 from ..models import (
     AuthSession,
     ConnectorToken,
+    Course,
     Invitation,
     MailMessage,
+    Note,
     SecondStep,
     SecondStepRemoval,
     SignInLink,
+    Source,
     User,
 )
 from ..security import fold_username, hash_password
@@ -66,6 +73,8 @@ NEAR_LIMIT = 0.90  # an account this close to its allowance is marked in the lis
 TOUCH_EVERY = timedelta(minutes=15)
 MAX_CODE_CHARS = 64
 LIST_INVITATIONS = 50
+EMPTY_AFTER = timedelta(days=60)  # an account with nothing in it, unused this long, is marked in the list
+PLACES_LOCK = 727_170_005  # pg advisory lock: one new account or invitation at a time while places are counted
 
 
 # ---------------------------------------------------------------- codes
@@ -122,13 +131,23 @@ def _open_invitations(db: Session, now: datetime | None = None) -> int:
     )
 
 
+def lock_places(db: Session) -> None:
+    """Until the transaction ends nobody else can take a place."""
+    db.execute(select(func.pg_advisory_xact_lock(PLACES_LOCK)))
+
+
+def places_taken(db: Session) -> int:
+    """Accounts and open invitations: a place promised to someone is taken."""
+    return _account_count(db) + _open_invitations(db)
+
+
 def invitations_stopped(db: Session, disk: Disk | None = None) -> str | None:
     """Why no new invitation can be made right now (``disk_full`` or ``accounts_full``), or None."""
     disk = disk or learners_disk()
     if disk.share >= STOP_AT:
         return "disk_full"
     limit = get_settings().max_accounts
-    if limit is not None and _account_count(db) + _open_invitations(db) >= limit:
+    if limit is not None and places_taken(db) >= limit:
         return "accounts_full"
     return None
 
@@ -255,6 +274,7 @@ def create_invitation(
     if email is not None:
         mail.require_ready()
         email = mail.check_address(email)
+    lock_places(db)
     if stopped := invitations_stopped(db):
         raise ApiError(
             409,
@@ -358,37 +378,72 @@ def open_invitation(db: Session, code: str | None) -> Invitation:
     return row
 
 
-def join(db: Session, code: str, username: str, password: str, timezone: str, email_code: str | None = None) -> User:
-    """Make the account an invitation is for (single use: the row is locked, so two tabs make only one account).
-    Where the server needs a confirmed address, ``email_code`` is the code sent to it (addresses.py)."""
-    row = open_invitation(db, code)
-    timezones.check(timezone)
-    limit = get_settings().max_accounts
-    if limit is not None and _account_count(db) >= limit:
-        raise ApiError(409, "server_full", "This RecallSpring has no room for another account right now.")
-    username = fold_username(username)  # stored in small letters (ADR-016 §10)
-    if db.scalar(select(User.id).where(User.username == username)):
+@dataclass(frozen=True)
+class NewAccount:
+    """What the learner chose on the page. ``terms``: the version of the terms of use they accepted (terms.py)."""
+
+    username: str
+    password: str
+    timezone: str
+    terms: int | None = None
+
+
+def check_name(db: Session, new: NewAccount) -> None:
+    timezones.check(new.timezone)
+    if db.scalar(select(User.id).where(User.username == fold_username(new.username))):
         raise ApiError(409, "username_taken", "This sign-in name is taken. Choose another one.")
-    email, now = addresses.joined_address(db, row, email_code), clock.now()
+
+
+def make_learner(db: Session, new: NewAccount, email: str | None, via: str, details: dict[str, Any]) -> User:
+    """The account itself, for an invitation and for signing up alike. The caller holds ``lock_places`` and has
+    checked that there is room."""
+    check_name(db, new)
+    if email and addresses.in_use(db, email):
+        raise ApiError(409, "email_in_use", "This address already has an account here. Sign in to it instead.")
+    now = clock.now()
     user = User(
-        username=username,
-        password_hash=hash_password(password),
-        timezone=timezone,
+        username=fold_username(new.username),  # stored in small letters (ADR-016 §10)
+        password_hash=hash_password(new.password),
+        timezone=new.timezone,
         role="learner",
         email=email,
         email_confirmed_at=now if email else None,
+        joined_by=via,
+        terms_version=new.terms,
+        terms_accepted_at=now if new.terms else None,
     )
     db.add(user)
-    db.flush()
-    row.used_at, row.used_by, row.email = now, user.id, None
+    try:
+        db.flush()
+    except IntegrityError:  # someone confirmed the same address in Settings this very moment
+        db.rollback()
+        raise ApiError(
+            409, "email_in_use", "This address already has an account here. Sign in to it instead."
+        ) from None
+    accepted = {"terms_version": new.terms} if new.terms else {}
     audit(
         db,
         actor_id=user.id,
         action="user.created",
         target_type="user",
         target_id=user.id,
-        details={"via": "invitation", "invitation_id": str(row.id), "timezone": timezone},
+        details={"via": via, **details, "timezone": new.timezone, **accepted},
     )
+    return user
+
+
+def join(db: Session, code: str, new: NewAccount, email_code: str | None = None) -> User:
+    """Make the account an invitation is for (single use: the row is locked, so two tabs make only one account).
+    Where the server needs a confirmed address, ``email_code`` is the code sent to it (addresses.py)."""
+    row = open_invitation(db, code)
+    lock_places(db)
+    limit = get_settings().max_accounts
+    if limit is not None and _account_count(db) >= limit:
+        raise ApiError(409, "server_full", "This RecallSpring has no room for another account right now.")
+    check_name(db, new)  # before the code from the message is used
+    email = addresses.joined_address(db, row, email_code)
+    user = make_learner(db, new, email, "invitation", {"invitation_id": str(row.id)})
+    row.used_at, row.used_by, row.email = clock.now(), user.id, None
     audit(
         db,
         actor_id=user.id,
@@ -409,6 +464,7 @@ def list_accounts(db: Session) -> list[dict[str, Any]]:
     allowance = space.allowance()
     invited = dict(db.execute(select(Invitation.used_by, Invitation.note).where(Invitation.used_by.isnot(None))).all())
     users = db.scalars(select(User).where(User.deleted_at.is_(None)).order_by(User.created_at, User.id)).all()
+    empty = _empty_unused(db)
     used = {u.id: space.usage(db, u)["used_bytes"] for u in users}
     second = set(db.scalars(select(SecondStep.user_id)))
     removals = {r.user_id: r for r in db.scalars(select(SecondStepRemoval).where(second_step.REMOVAL_WAITS))}
@@ -424,11 +480,27 @@ def list_accounts(db: Session) -> list[dict[str, Any]]:
             "suspended_at": u.suspended_at.isoformat() if u.suspended_at else None,
             "invited": u.id in invited,
             "invitation_note": invited.get(u.id),
+            "joined_by": u.joined_by,
+            "empty_unused": u.id in empty,
             "second_step": u.id in second,
             "second_step_removal_at": removals[u.id].due_at.isoformat() if u.id in removals else None,
         }
         for u in users
     ]
+
+
+def _empty_unused(db: Session) -> set[uuid.UUID]:
+    """Learners' accounts with no course, material or note, unused for 60 days. Only marked: the operator decides."""
+    before = clock.now() - EMPTY_AFTER
+    return set(
+        db.scalars(
+            select(User.id).where(
+                User.role == "learner",
+                func.coalesce(User.last_active_at, User.created_at) < before,
+                *(~exists().where(model.user_id == User.id) for model in (Course, Source, Note)),
+            )
+        )
+    )
 
 
 def learner(db: Session, operator: User, user_id: uuid.UUID, doing: str) -> User:

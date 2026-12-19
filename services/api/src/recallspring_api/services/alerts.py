@@ -37,7 +37,7 @@ from ..config import get_settings
 from ..db import new_session
 from ..errors import ApiError
 from ..models import InvitationRequest, TranscriberNode, User
-from . import mail
+from . import mail, sign_up
 from .events import audit
 from .invitation_requests import cutoff as invitation_cutoff
 
@@ -81,10 +81,15 @@ KINDS: dict[str, tuple[bool, str, str]] = {  # kind: (on by default, label in Se
         "A learner stops turning off their two-step sign-in",
         "A learner stopped turning off their two-step sign-in. Open Settings › Server.",
     ),
+    "sign_up": (
+        True,
+        "Open sign-up pauses by itself (a limit, the disk, backups or email)",
+        "Nobody can sign up right now. {sign_up} Open Settings › Server › Open sign-up.",
+    ),
     "mail": (
         True,
-        "E-mail cannot be sent, or the day's limit of messages is reached",
-        "{mail} Open Settings › Server › E-mail.",
+        "Email cannot be sent, or the day's limit of messages is reached",
+        "{mail} Open Settings › Server › Email.",
     ),
     "transcriber": (
         False,
@@ -218,6 +223,7 @@ def _post(url: str, message: str) -> bool:
         return False
 
 
+SIGN_UP_TOLD = "sign_up:reason"
 SEEN_KEPT = 500  # once_for keys remembered per kind
 
 
@@ -278,6 +284,20 @@ def _backup_problem(now: datetime) -> str | None:
     return None
 
 
+def _tell_sign_up_pause() -> bool | None:
+    """Once for each pause of open sign-up and each reason for it, not again every hour it lasts."""
+    with new_session() as db:
+        trouble = sign_up.trouble(db)
+    state = _read(_state_path())
+    reason, text = trouble or (None, "")
+    if reason == state.get(SIGN_UP_TOLD):
+        return None
+    if reason is not None and not send("sign_up", sign_up=text):
+        return False  # the next round tries again
+    _write_private(_state_path(), {**_read(_state_path()), SIGN_UP_TOLD: reason})
+    return None if reason is None else True
+
+
 def check_all() -> dict[str, bool]:
     """The worker's round: backups, disk space and the transcriber. Nothing is sent when alerts are not set up."""
     cfg = _config()
@@ -318,6 +338,8 @@ def check_all() -> dict[str, bool]:
                         update(InvitationRequest).where(InvitationRequest.id.in_(waiting)).values(notified_at=now)
                     )
                     db.commit()
+    if cfg["on"]["sign_up"] and (told := _tell_sign_up_pause()) is not None:
+        sent["sign_up"] = told
     if cfg["on"]["mail"]:
         with new_session() as db:
             mail_trouble = mail.trouble(db)

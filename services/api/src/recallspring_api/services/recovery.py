@@ -28,6 +28,8 @@ RESET_TABLES = (
     "sign_in_links",
     "mail_messages",  # nothing that waited before the backup is sent again
     "mail_codes",
+    "sign_ups",
+    "open_sign_up",  # closed: the operator may have closed it after the backup, and opens it again
     "passkeys",
     "second_step_removals",  # one that was cancelled after the backup must not go on
     "idempotency_records",

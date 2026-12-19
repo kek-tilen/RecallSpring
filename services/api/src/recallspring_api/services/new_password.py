@@ -73,7 +73,7 @@ def _send_link(db: Session, email: str) -> None:
     )
     if user is None or user.email is None or _too_many(db, user.email):
         return
-    if mail.password_links_today(db) >= mail.password_link_limit():
+    if mail.password_links_today(db) >= mail.share():
         log.warning("a link for a new password was not sent: today's share of messages for them is used up")
         return
     now = clock.now()

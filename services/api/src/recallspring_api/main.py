@@ -76,6 +76,9 @@ def create_app() -> FastAPI:
     app.state.second_step_limiter = LoginRateLimiter(second_step.PER_ACCOUNT, second_step.WINDOW_SECONDS)
     app.state.invitation_request_limiter = LoginRateLimiter(max_failures=5, window_seconds=3600)
     app.state.forgot_password_limiter = LoginRateLimiter(max_failures=5, window_seconds=3600)
+    app.state.sign_up_limiter = LoginRateLimiter(max_failures=5, window_seconds=3600)
+    # Sign-in names somebody signing up found taken: plenty to find a free one, too few to list who is here.
+    app.state.taken_name_limiter = LoginRateLimiter(max_failures=20, window_seconds=3600)
     errors.install(app)
     app.add_middleware(ProxyCheck)  # warns the operator about an untrusted proxy (proxy_check.py, 2026-12-10)
     app.add_middleware(BodyLimit)  # bodies bounded, and big ones only from signed-in callers (2026-12-06)

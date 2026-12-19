@@ -49,6 +49,7 @@ from . import (
     my_drive,
     readiness,
     second_step,
+    terms,
 )
 from .attempts import assessments_for
 from .folders import tree as folder_tree
@@ -826,6 +827,8 @@ def attention(db: Session, user: User) -> list[dict[str, Any]]:
             items.append(item)
     items.extend(account_notices.attention_items(db, user))  # somebody else can set, or set, their password
     if item := second_step.attention_item(db, user):
+        items.append(item)
+    if item := terms.attention_item(user):
         items.append(item)
     if item := addresses.attention_item(user):
         items.append(item)

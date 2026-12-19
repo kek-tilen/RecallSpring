@@ -80,6 +80,7 @@ def test_the_address_is_kept_secret_and_checked(owner_api: Api, phone: Phone, se
         "sign_in_link_cancelled": True,
         "second_step_removal": True,
         "second_step_removal_stopped": True,
+        "sign_up": True,
         "mail": True,
     }
 

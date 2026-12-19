@@ -199,7 +199,7 @@ def test_they_never_use_up_the_days_messages(
     _, api, _ = _ana(box)
     monkeypatch.setattr(mail.get_settings(), "mail_daily_limit", 6)
     with new_session() as db:
-        assert mail.password_link_limit() == 2 and mail.trouble(db) is None
+        assert mail.share() == 2 and mail.trouble(db) is None
     for _ in range(3):
         _forgot(ANA)
     assert len(box.to(ANA)) == 2

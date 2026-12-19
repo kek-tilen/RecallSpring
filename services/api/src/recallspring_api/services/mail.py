@@ -40,7 +40,9 @@ CODES_KEEP = timedelta(days=1)  # the limits per address look a day back; an old
 TIMEOUT = 15.0
 RETRY_AFTER = [timedelta(minutes=m) for m in (1, 5, 15, 60, 240)]  # then it is given up
 BATCH = 25
-PASSWORD_LINK = "password_link"  # the kinds of message anybody can cause without signing in start with this
+# Anybody can cause these without signing in; the kinds of message start with them.
+PASSWORD_LINK = "password_link"
+SIGN_UP = "sign_up"
 _ONE_AT_A_TIME = threading.Lock()  # in this process; a mail server that hangs holds one thread, not many
 TELL_AFTER = 3  # failed tries of one message before the operator's phone gets an alert (alerts.py)
 
@@ -104,15 +106,24 @@ def _today(db: Session, now: datetime) -> int:
     return int(db.scalar(select(func.count(MailMessage.id)).where(MailMessage.created_at > since)) or 0)
 
 
-def password_link_limit() -> int:
-    """Their share of the day's limit, so that nobody can use up what codes and invitations need."""
+def share() -> int:
+    """What links for forgotten passwords may take of the day's limit, and codes for sign-up as well, so that nobody
+    can use up what the other, invitations and notices need."""
     return max(1, get_settings().mail_daily_limit // 3)
 
 
-def password_links_today(db: Session) -> int:
+def _today_of(db: Session, start: str) -> int:
     since = clock.now() - timedelta(days=1)
-    mine = MailMessage.kind.startswith(PASSWORD_LINK, autoescape=True)
+    mine = MailMessage.kind.startswith(start, autoescape=True)
     return int(db.scalar(select(func.count(MailMessage.id)).where(MailMessage.created_at > since, mine)) or 0)
+
+
+def password_links_today(db: Session) -> int:
+    return _today_of(db, PASSWORD_LINK)
+
+
+def sign_up_codes_today(db: Session) -> int:
+    return _today_of(db, SIGN_UP)
 
 
 def enqueue(
@@ -284,17 +295,29 @@ def trouble(db: Session) -> str | None:
     """For the operator's phone: e-mail does not go out, or the day's limit is reached."""
     if not ready():
         return None
-    now = clock.now()
-    if _today(db, now) >= get_settings().mail_daily_limit:
-        return "Today's limit of e-mail messages is reached; codes and invitations wait until tomorrow."
-    if password_links_today(db) >= password_link_limit():
-        return "Today's share of e-mail for forgotten passwords is used up. Someone may be asking for them in bulk."
-    stuck = select(func.count(MailMessage.id)).where(
-        MailMessage.sent_at.is_(None),
-        MailMessage.attempts >= TELL_AFTER,
-        MailMessage.created_at > now - timedelta(days=1),
+    if limit_reached(db):
+        return "Today's limit of email messages is reached; codes and invitations wait until tomorrow."
+    if password_links_today(db) >= share():
+        return "Today's share of email for forgotten passwords is used up. Someone may be asking for them in bulk."
+    return "Email cannot be sent." if stuck(db) else None
+
+
+def limit_reached(db: Session) -> bool:
+    return _today(db, clock.now()) >= get_settings().mail_daily_limit
+
+
+def stuck(db: Session, span: timedelta = timedelta(days=1)) -> bool:
+    """A message written within ``span`` was tried several times and nothing has gone out since it was written. One
+    address that takes no messages is therefore not a mail server that does not work."""
+    tried = db.scalar(
+        select(func.max(MailMessage.created_at)).where(
+            MailMessage.sent_at.is_(None),
+            MailMessage.attempts >= TELL_AFTER,
+            MailMessage.created_at > clock.now() - span,
+        )
     )
-    return "E-mail cannot be sent." if db.scalar(stuck) else None
+    last = db.scalar(select(func.max(MailMessage.sent_at)))
+    return tried is not None and (last is None or last < tried)
 
 
 def expire() -> None:
@@ -360,7 +383,7 @@ def why_not(exc: Exception) -> str:
 
 def send_test(to: str) -> None:
     require_ready()
-    body = "This is a test from RecallSpring. E-mail works.\n\n" + _footer() + "\n"
+    body = "This is a test from RecallSpring. Email works.\n\n" + _footer() + "\n"
     try:
         send_now(to, "Test from RecallSpring", body)
     except (smtplib.SMTPException, OSError) as exc:
