@@ -400,7 +400,9 @@ function SaveCodes({ codes, first, onCancel, onSaved }: { codes: string[]; first
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   const title = useRef<HTMLHeadingElement>(null);
-  useEffect(() => title.current?.scrollIntoView?.({ block: "nearest" }), []); // the QR code before it was taller
+  useEffect(() => {
+    title.current?.scrollIntoView?.({ block: "nearest" }); // the QR code before it was taller
+  }, []);
   return (
     <div className="assistant-steps stack" style={{ gap: 10 }} role="group" aria-labelledby="two-step-codes-h">
       <h4 id="two-step-codes-h" className="backup-key-title" ref={title}>
