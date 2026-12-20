@@ -42,7 +42,8 @@ from ..errors import ApiError
 from ..ingest.storage import blob_path
 from ..models import Course, DriveConnection, DriveItem, Export, Source, SourceFolder, User
 from .events import audit
-from .exports import safe_name, zip_path
+from .exports import zip_path
+from .file_names import safe_name
 
 log = logging.getLogger("recallspring.my_drive")
 

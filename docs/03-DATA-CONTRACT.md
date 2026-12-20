@@ -84,7 +84,8 @@ Persist the raw answer in `attempts` with tight owner authorization, not redunda
 
 ## Retention, deletion and export
 
-- Source/notes/attempts are private; authenticated user can export CSV/JSON/Markdown plus original files in ZIP. Exclude secrets and OAuth credentials from export.
+- Source/notes/attempts are private; an authenticated user can export everything of theirs (original files, Markdown, CSV and JSON in a ZIP; format in `docs/export-format.md`) after confirming with the password or a passkey. Exclude secrets and OAuth credentials from export.
+- **A new table or column decides about the export** (2026-12-20): name the table in `PARTS` or, with a reason, in `LEFT_OUT` of `services/export_data.py`; a secret column goes into `HIDDEN`. `tests/test_export_complete.py` fails until that is done.
 - Default `deleted_at` soft-delete period **30 days** as a proposed owner-configurable policy; app must explain that backups may retain copies according to documented backup schedule.
 - A destructive action must show: entity count, affected questions/notes/source links, scheduled reviews impacted and recoverability duration; require explicit confirm with human-readable text.
 - `DELETE` finalization via explicit maintenance task, never model-triggered. Preserve minimal tombstone events to prevent sync resurrection.

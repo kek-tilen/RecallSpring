@@ -257,6 +257,7 @@ def test_the_export_holds_cheat_sheets_with_notes(owner_api: Api, conn: Connecto
     c = _course(owner_api)
     target = _target(conn, c["id"])
     _write(conn, target, [_point(c, "ATP", "Energy in bonds.")])
+    owner_api.confirm()
     r = owner_api.post("/exports", {"notes": True, "material": False, "answers": False})
     assert r.status_code == 202, r.text
     run_pending()

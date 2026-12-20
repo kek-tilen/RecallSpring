@@ -122,8 +122,9 @@ Decisions of 2026-12-06:
   24 hours; learning events and audit entries of purged material keep the kind and time, not the content.
 - **Backups:** deleted data leaves the backups when the backups that hold it expire; the retention (days) is shown
   in the privacy notice.
-- **Export my data** becomes complete (chats, explanations, exam targets, focus time and history are missing
-  today), because it is also how an account moves between regions (§5).
+- **Export my data** is complete since 2026-12-20 (chats, explanations, exam targets, Focus, History and settings
+  were missing), because it is also how an account moves between regions (§5). What is in it and what is not:
+  `docs/export-format.md`. Reading one in again is not built yet.
 
 AGENTS.md asks for reversible soft delete with audit; that stays the default. A permanent delete is only ever the
 learner's own, confirmed second step (or the account deletion they confirm), and the audit records that it happened.

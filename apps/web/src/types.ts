@@ -1805,13 +1805,27 @@ export interface ExportCourse {
   answers: number;
 }
 
+export type ExportPart = "material" | "notes" | "answers" | "chats" | "activity" | "account";
+
 export interface ExportItem {
   id: string;
   state: "queued" | "running" | "ready" | "failed" | "cancelled" | "expired";
   destination: "download" | "drive";
-  options: { course_ids: string[] | null; material: boolean; notes: boolean; answers: boolean };
+  /** The parts after `answers` since 2026-12-20; an older export has only the first three. */
+  options: { course_ids: string[] | null; deleted?: boolean } & { [P in ExportPart]?: boolean };
   progress: { done_files: number; total_files: number } | null;
-  counts: { files: number; notes: number; cheat_sheets?: number; answers: number } | null;
+  counts: {
+    files: number;
+    notes: number;
+    cheat_sheets?: number;
+    answers: number;
+    chats?: number;
+    simulations?: number;
+    facts?: number;
+    history?: number;
+    /** Files the server could not find; named in the export's README. */
+    missing_files?: number;
+  } | null;
   byte_size: number | null;
   file_name: string | null;
   error: string | null;
@@ -1823,6 +1837,10 @@ export interface ExportItem {
 
 export interface ExportView {
   courses: ExportCourse[];
+  /** Conversations in Chat, of all courses and of none. */
+  chats: number;
+  /** What "Also what waits in Recently deleted" would add. */
+  recently_deleted: { items: number; bytes: number };
   current: ExportItem | null;
   last_export_at: string | null;
   keep_hours: number;

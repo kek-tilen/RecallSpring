@@ -1,4 +1,7 @@
-"""Export (BYOS step 1): the learner's own material, notes and answers as plain files (services/exports.py)."""
+"""Export: everything of one learner as plain files (services/exports.py).
+
+Making one and downloading it need the password or a passkey again (2026-12-20): the ZIP holds everything in one
+place, so a session left open on somebody else's computer must not be enough to take it."""
 
 from __future__ import annotations
 
@@ -12,7 +15,8 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..deps import Ctx, WriteCtx, commit_with_response, current_ctx, replay_if_seen, write_ctx
-from ..services import exports
+from ..services import exports, passkeys
+from ..services.export_data import ALL_PARTS
 
 router = APIRouter(tags=["export"])
 
@@ -22,6 +26,10 @@ class ExportIn(BaseModel):
     material: bool = True
     notes: bool = True
     answers: bool = True
+    chats: bool = True
+    activity: bool = Field(default=True, description="Focus blocks; with an export of everything also History")
+    account: bool = Field(default=True, description="settings and connections; only in an export of everything")
+    deleted: bool = Field(default=False, description="also what waits in Recently deleted")
     destination: Literal["download", "drive"] = "download"
 
 
@@ -34,13 +42,13 @@ def export_view(ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db)) 
 def make_export(payload: ExportIn, ctx: WriteCtx = Depends(write_ctx), db: Session = Depends(get_db)) -> JSONResponse:
     if replayed := replay_if_seen(db, ctx, payload):
         return replayed
+    passkeys.require_confirmed(ctx.session)
     exports.create(
         db,
         ctx.user,
         course_ids=payload.course_ids,
-        material=payload.material,
-        notes=payload.notes,
-        answers=payload.answers,
+        parts=[p for p in ALL_PARTS if getattr(payload, p)],
+        with_deleted=payload.deleted,
         destination=payload.destination,
         request_id=ctx.request_id,
     )
@@ -64,6 +72,7 @@ def download_export(
     export_id: uuid.UUID, ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db)
 ) -> FileResponse:
     row = exports.owned(db, ctx.user, export_id)
+    passkeys.require_confirmed(ctx.session)
     path = exports.mark_downloaded(db, ctx.user, row, ctx.request_id)
     name = exports.file_name(row)
     db.commit()

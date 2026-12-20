@@ -374,20 +374,31 @@ line under *Changes*.
 - **Rollback:** no migration. An older version keeps sign-in records and audit entries again; the compose log limit can
   stay.
 
-### Export (`services/exports.py`, 2026-11-27)
+### Export (`services/exports.py`, 2026-11-27; everything 2026-12-20)
 
-Settings → Data & backups → *Export* makes a ZIP of one learner's own records as plain files: material by course
-(as uploaded, in the learner's folders), notes as Markdown (the body exactly as saved), and answers and grades as
-`answers.csv` (UTF-8 with BOM, the grade in force with `overridden`) and `answers.json` (every assessment, the
-grade in force marked), with a README that says AI grades are not a validated test score. All courses or a choice,
-and any of the three parts. With notes, each exam's cheat sheet as Markdown (2026-11-28).
+Settings → Data & backups → *Export* makes a ZIP of everything of one learner as plain files: material, notes, cheat
+sheets, explanations, answers and grades, simulations, facts, chats, Focus, History and settings, and the same records
+as JSON. What is in it, what is not and the format for programs: `docs/export-format.md`. All courses or a choice, and
+any of the parts.
 
-- Made by the worker (`make_export` job), no model calls, one at a time per learner, only that learner's rows (never
-  another learner's, the audit log, tokens or settings). Refused when there is not enough disk space (507).
+- **Confirm it is you:** making an export and downloading it need the password or a passkey within the last 5 minutes
+  (`403 confirm_required`), because a session left open must not be enough to take everything. The learner's confirmed
+  address gets a message when one is made (at most three in 24 hours). Assistants cannot make or read one.
+- **Complete by test:** which rows are the learner's follows the references of the database, as when an account is
+  deleted (`services/purge.py`). Every table is in `PARTS` or in `LEFT_OUT` with a reason
+  (`services/export_data.py`), or `tests/test_export_complete.py` fails.
+- **Never in it:** another learner's records, password hashes, passkeys' keys, tokens, API keys (nor their last
+  characters), two-step sign-in, invitations and other records of the server, and the answer key of a question the
+  learner has not answered.
+- A file that is missing from storage does not stop the export: the README, the page and `data/manifest.json` name it,
+  and the worker logs an error. Look for it in a backup.
+- Made by the worker (`make_export` job), no model calls, one at a time per learner, read at one moment of the database
+  and in pieces, so a large account does not need much memory. Refused when there is not enough disk space (507).
 - Written as `.part`, then renamed, under `storage_dir/exports/<user id>/`; **not encrypted** (the row says so).
   Kept 24 hours, then deleted by the worker; *Delete it now* deletes it at once. A download needs the signed-in
   session (`Cache-Control: no-store`). Today shows a ready export until it is downloaded, and a failed one.
 - History: `export.created`, `export.downloaded`, `export.sent_to_drive`.
+- **Rollback:** no migration. An older version makes the smaller export again and asks for no confirmation.
 
 ### Your cloud folder (`services/my_drive.py`, migration 0040, 2026-11-27; Dropbox 0041, OneDrive 0042, a synced folder 0043, 2026-11-28)
 

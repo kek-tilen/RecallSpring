@@ -396,8 +396,10 @@ def _work(to_cut: Any, export_id: Any, render: Any, audio: Any) -> None:
         from ..services import transcription
 
         transcription.prepare(uuid.UUID(to_cut))
-    if export_id is not None:  # an export reports its own outcome on its row (services/exports.py)
-        exports.build(uuid.UUID(export_id))
+    if export_id is not None:  # an export reports its own outcome on its row (services/export_build.py)
+        from ..services import export_build
+
+        export_build.build(uuid.UUID(export_id))
     if render is not None:  # the outcome is kept next to the pages (pages.py), so it never fails the job
         pages.prepare(*render)
     if audio is not None:  # likewise kept with the waveform (waveform.py); the exact length goes on the source

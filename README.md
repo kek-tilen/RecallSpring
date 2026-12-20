@@ -118,7 +118,8 @@ A full study session, from a lesson with a diagram to an exam simulation and its
 **Own your data**
 
 - **Private by default.** Runs on `127.0.0.1`; nothing is sent to the RecallSpring authors.
-- **Export** your material by course, notes as Markdown, and answers and grades as CSV and JSON.
+- **Export everything** in one ZIP: files as you uploaded them, notes and chats as Markdown, answers, grades and
+  History as tables, and the same records as JSON ([what is in it](docs/export-format.md)).
 - **Your cloud folder:** a readable copy of your material, by course, in your own Google Drive, Dropbox or
   OneDrive, or a synced folder (iCloud Drive and other sync apps).
 - **Backups** every night, checked by a test restore, optionally encrypted and copied to the cloud.

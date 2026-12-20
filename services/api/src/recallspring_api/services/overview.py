@@ -7,6 +7,7 @@ English and links to the records themselves.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterator
 from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -53,6 +54,7 @@ from . import (
 )
 from .attempts import assessments_for
 from .folders import tree as folder_tree
+from .history_text import BY_OPERATOR_TEXT, event_text
 from .learning import effective_status
 from .operators import is_operator
 from .quizzes import results_view
@@ -417,115 +419,6 @@ def attempt_rows(db: Session, attempt_ids: list[uuid.UUID]) -> list[dict[str, An
     return out
 
 
-_EVENT_TEXT = {
-    "course.created": "Course created",
-    "source.added": "Material added",
-    "source.parsed": "Text extracted",
-    "source.reprocess": "Extraction started again",
-    "note.created": "Note created",
-    "note.saved": "Note saved",
-    "note.conflict": "Note edit conflict kept both versions",
-    "question.generated": "Question written",
-    "attempt.submitted": "Answer saved",
-    "evaluation.failed": "Feedback unavailable (answer kept)",
-    "assessment.recorded": "Answer graded",
-    "assessment.challenged": "You challenged a grade",
-    "assessment.corrected": "You corrected a grade",
-    "assessment.self_assessed": "You assessed your answer",
-    "review.deferred": "Review deferred",
-    "quiz.created": "Simulation created",
-    "quiz.submitted": "Simulation submitted",
-    "concept.studied": "Concept studied",
-    "concept.known": "Concept marked as known",
-    "target.profile_recorded": "Exam profile recorded",
-    "study_session.summarised": "Study session summarised",
-    "target.created": "Study target created",
-    "target.updated": "Study target updated",
-    "connector.limit_changed": "Connector limit changed",
-    "connector.token_created": "Connector token created",
-    "connector.token_revoked": "Connector token revoked",
-    "connector.disconnected": "Assistant disconnected",
-    "connector.signed_in": "Assistant signed in",
-    "connector.sign_in_ended": "Assistant's sign-in ended",
-    "connector.sign_in_token_reused": "Assistant's sign-in token used twice",
-    "concepts.marked_known": "You marked concepts as known",
-    "study.settings_changed": "Study settings changed",
-    "study.availability_changed": "Study time changed",
-    "study.focus_changed": "Focus changed",
-    "course.goal_changed": "Interest goal changed",
-    "course.studied_in_changed": "Usually studied in changed",
-    "backup.created": "Backup made",
-    "backup.failed": "Backup failed",
-    "backup.folder_changed": "Backup folder changed",
-    "backup.schedule_changed": "Backup schedule changed",
-    "backup.encryption_on": "Backup encryption turned on",
-    "backup.key_replaced": "New recovery key for backups",
-    "backup.cloud_connected": "Cloud copy connected",
-    "backup.cloud_disconnected": "Cloud copy disconnected",
-    "backup.cloud_failed": "Cloud copy failed",
-    "backup.cloud_files_deleted": "Cloud copy files deleted",
-    "backup.unencrypted_removed": "Unencrypted backups removed",
-    "restore.requested": "You asked for a restore from a backup",
-    "restore.withdrawn": "You withdrew your restore request",
-    "restore.done": "Restored from a backup",
-    "review.defer": "Review deferred",
-    "assessment.grade_override": "Grade overridden",
-    "auth.login": "Signed in",
-    "auth.logout": "Signed out",
-    "export.created": "Export started",
-    "export.downloaded": "Export downloaded",
-    "export.sent_to_drive": "Export sent to your cloud folder",
-    "drive.connected": "Your cloud folder connected",
-    "drive.disconnected": "Your cloud folder disconnected",
-    "drive.failed": "Copying to your cloud folder failed",
-    "drive.copy_existing": "Copying earlier material to your cloud folder",
-    "drive.folder_changed": "Synced folder for learners changed",
-    "auth.passkey_added": "Passkey added",
-    "auth.passkey_renamed": "Passkey renamed",
-    "auth.passkey_removed": "Passkey removed",
-    "auth.second_step_on": "Two-step sign-in turned on",
-    "auth.second_step_off": "Two-step sign-in turned off",
-    "auth.second_step_app": "Authenticator app set up",
-    "auth.second_step_app_removed": "Authenticator app removed",
-    "auth.second_step_codes": "New recovery codes made",
-    "auth.recovery_code_used": "Recovery code used",
-    "auth.second_step_removal_stopped": "Turning off two-step sign-in stopped",
-    "account.second_step_removal_started": "Turning off two-step sign-in started for a learner",
-    "account.second_step_removal_withdrawn": "Turning off two-step sign-in taken back for a learner",
-    "auth.password_changed": "Password changed",
-    "auth.password_reset": "Password reset on the server",
-    "auth.password_reset_by_link": "New password set with a link from the operator",
-    "auth.password_reset_by_email": "New password set with a link sent by email",
-    "auth.sign_in_link_cancelled": "Sign-in link from the operator cancelled",
-    "auth.email_changed": "Email address confirmed",
-    "auth.email_removed": "Email address removed",
-    "auth.email_undone": "Earlier email address put back from a message",
-    "auth.email_kept": "Email address that was put back confirmed",
-    "account.sign_in_link_created": "Sign-in link made for a learner",
-    "account.suspended": "Account suspended",
-    "account.resumed": "Account resumed",
-    "account.deleted": "Account deleted",
-    "focus.completed": "Focus block finished",
-    "focus.stopped": "Focus block stopped early",
-    "focus.deleted": "Focus block removed",
-    "focus.restored": "Focus block restored",
-    "facts.created": "Facts added",
-    "fact.updated": "Fact changed",
-    "fact.deleted": "Fact removed",
-    "fact.restored": "Fact restored",
-    "facts.pace": "New facts a day changed",
-}
-
-# What the operator did to an account, as its learner reads it in their own History (2026-12-18).
-_BY_OPERATOR_TEXT = {
-    "account.sign_in_link_created": "The operator made a link to set a new password",
-    "account.second_step_removal_started": "The operator started turning off your two-step sign-in",
-    "account.second_step_removal_withdrawn": "The operator no longer turns off your two-step sign-in",
-    "account.second_step_removed": "Two-step sign-in turned off on the server",
-    "account.suspended": "The operator suspended your account",
-    "account.resumed": "The operator let you sign in again",
-}
-
 # Why an assistant's sign-in ended (ADR-016 §9), for History.
 SIGN_IN_ENDED = {
     "disconnected": "disconnected in Settings",
@@ -732,41 +625,33 @@ def _labels(db: Session, items: list[tuple[str, uuid.UUID | None]]) -> dict[uuid
     return labels
 
 
-def history(db: Session, user: User, limit: int) -> list[dict[str, Any]]:
-    events = list(
-        db.scalars(
-            select(LearningEvent)
-            .where(LearningEvent.user_id == user.id)
-            .order_by(LearningEvent.occurred_at.desc())
-            .limit(limit)
-        )
+_SIGN_INS = ("auth.login", "auth.logout", "auth.login_failed", "auth.second_step_failed")
+
+
+def _own_audit(user: User) -> Any:
+    """What the learner did, and what the operator did to their account."""
+    return or_(
+        AuditEvent.actor_id == user.id,
+        and_(
+            AuditEvent.target_type == "user",
+            AuditEvent.target_id == user.id,
+            AuditEvent.action.in_(BY_OPERATOR_TEXT),
+        ),
     )
-    audits = list(
-        db.scalars(
-            select(AuditEvent)
-            .where(
-                or_(
-                    AuditEvent.actor_id == user.id,
-                    and_(
-                        AuditEvent.target_type == "user",
-                        AuditEvent.target_id == user.id,
-                        AuditEvent.action.in_(_BY_OPERATOR_TEXT),
-                    ),
-                )
-            )
-            .order_by(AuditEvent.occurred_at.desc())
-            .limit(limit)
-        )
-    )
+
+
+def _history_rows(
+    db: Session, user: User, events: list[LearningEvent], audits: list[AuditEvent]
+) -> list[dict[str, Any]]:
     labels = _labels(
         db, [(e.entity_type, e.entity_id) for e in events] + [(a.target_type or "", a.target_id) for a in audits]
     )
-    rows = [
+    return [
         {
             "at": e.occurred_at.isoformat(),
             "kind": "learning",
             "type": e.event_type,
-            "text": _EVENT_TEXT.get(e.event_type, e.event_type),
+            "text": event_text(e.event_type),
             "detail": _detail(e.event_type, e.payload),
             "entity_type": e.entity_type,
             "entity_id": str(e.entity_id),
@@ -780,7 +665,7 @@ def history(db: Session, user: User, limit: int) -> list[dict[str, Any]]:
             "at": a.occurred_at.isoformat(),
             "kind": "audit",
             "type": a.action,
-            "text": (_EVENT_TEXT if a.actor_id == user.id else _BY_OPERATOR_TEXT).get(a.action, a.action),
+            "text": event_text(a.action, by_operator=a.actor_id != user.id),
             "detail": _detail(a.action, a.details)
             if a.action.startswith(
                 ("backup.", "focus.", "auth.", "drive.", "facts.", "connector.sign", "restore.", "account.")
@@ -791,10 +676,55 @@ def history(db: Session, user: User, limit: int) -> list[dict[str, Any]]:
             "label": labels.get(a.target_id) if a.target_id else None,
         }
         for a in audits
-        if a.action not in ("auth.login", "auth.logout", "auth.login_failed", "auth.second_step_failed")
     ]
+
+
+def history(db: Session, user: User, limit: int) -> list[dict[str, Any]]:
+    events = list(
+        db.scalars(
+            select(LearningEvent)
+            .where(LearningEvent.user_id == user.id)
+            .order_by(LearningEvent.occurred_at.desc())
+            .limit(limit)
+        )
+    )
+    audits = list(
+        db.scalars(select(AuditEvent).where(_own_audit(user)).order_by(AuditEvent.occurred_at.desc()).limit(limit))
+    )
+    rows = _history_rows(db, user, events, [a for a in audits if a.action not in _SIGN_INS])
     rows.sort(key=lambda r: r["at"], reverse=True)
     return rows[:limit]
+
+
+def whole_history(db: Session, user: User, at_once: int = 500) -> Iterator[dict[str, Any]]:
+    """Everything History holds, oldest first, for an export (2026-12-20); sign-ins too, which the page leaves out."""
+    entries = [
+        (at, 0, id_)
+        for at, id_ in db.execute(
+            select(LearningEvent.occurred_at, LearningEvent.id).where(LearningEvent.user_id == user.id)
+        )
+    ]
+    entries += [
+        (at, 1, id_) for at, id_ in db.execute(select(AuditEvent.occurred_at, AuditEvent.id).where(_own_audit(user)))
+    ]
+    entries.sort(key=lambda e: e[:2])
+    for start in range(0, len(entries), at_once):
+        some = entries[start : start + at_once]
+        events = {
+            e.id: e
+            for e in db.scalars(select(LearningEvent).where(LearningEvent.id.in_([i for _, k, i in some if k == 0])))
+        }
+        audits = {
+            a.id: a for a in db.scalars(select(AuditEvent).where(AuditEvent.id.in_([i for _, k, i in some if k == 1])))
+        }
+        rows = _history_rows(
+            db,
+            user,
+            [events[i] for _, k, i in some if k == 0 and i in events],
+            [audits[i] for _, k, i in some if k == 1 and i in audits],
+        )
+        rows.sort(key=lambda r: r["at"])
+        yield from rows
 
 
 def counts(db: Session, user: User) -> dict[str, int]:

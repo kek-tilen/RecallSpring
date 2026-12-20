@@ -201,6 +201,10 @@ class Api:
     def login(self, username: str, password: str = PASSWORD) -> Any:
         return self.client.post("/api/v1/auth/login", json={"username": username, "password": password})
 
+    def confirm(self, password: str = PASSWORD) -> None:
+        """Confirm it is you: for five minutes the few things that need it are open (an export, passkeys, ...)."""
+        assert self.post("/auth/confirm", {"password": password}).status_code == 200
+
     def headers(self, key: uuid.UUID | str | None = None) -> dict[str, str]:
         return {"X-CSRF-Token": self.client.cookies.get("rs_csrf") or "", "Idempotency-Key": str(key or uuid.uuid4())}
 

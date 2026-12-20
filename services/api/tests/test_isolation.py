@@ -214,6 +214,7 @@ def _world(a: Api, a_conn: ConnectorApi, tmp_path: Any, frozen: FrozenClock) -> 
     w["focus_session_id"] = focus["id"]
     w["folder_id"] = _ok(a.post("/folders", {"course_id": course, "name": f"Folder {SECRET}"}))["id"]
     w["group_id"] = _ok(a.post("/groups", {"kind": "interest", "name": f"Group {SECRET}"}))["id"]
+    a.confirm()  # making an export and downloading it need it
     w["export_id"] = _id(_ok(a.post("/exports", {"notes": True, "material": False, "answers": False})), "current")
     second = _ok(a.paste(course, f"# Week 2\n\nMore {SECRET} text.\n", title=f"Week 2 {SECRET}"))
     run_pending()
@@ -538,6 +539,7 @@ def test_no_learner_reaches_another_learners_records(two: Any, tmp_path: Any, fr
     kinds = {name for _, path, _ in _operations() for name in re.findall(r"{(\w+)}", path)} - NOT_IDS
     assert kinds - set(w) == set(), "add a record of this kind to _world()"
 
+    a.confirm()
     first = _a_view(a, a_conn, w)
     before = _a_view(a, a_conn, w)
     volatile = {k for k in before if before[k] != first[k]}  # A's own reads change these (usage counters, History)
@@ -565,6 +567,7 @@ def test_no_learner_reaches_another_learners_records(two: Any, tmp_path: Any, fr
     # mean validation stopped the call before ownership was ever checked, so the sweep proved nothing there).
     assert unexpected == [], "\n".join(unexpected)
 
+    a.confirm()
     after = _a_view(a, a_conn, w)
     # The operator's account list and restore requests show B too (B was active meanwhile): not A's records. The
     # dashboard's recent activity is A's History, where A's own export downloads above are listed.

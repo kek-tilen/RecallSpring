@@ -17,12 +17,13 @@ from recallspring_api.db import new_session
 from recallspring_api.main import create_app
 from recallspring_api.models import AuditEvent, Export
 from recallspring_api.services import exports
-from recallspring_api.services.exports import Names, safe_name
+from recallspring_api.services.file_names import Names, safe_name
 
 from .conftest import Api, FrozenClock, make_user, run_pending
 
 
 def _zip(api: Api, export_id: str) -> zipfile.ZipFile:
+    api.confirm()
     r = api.client.get(f"/api/v1/exports/{export_id}/download")
     assert r.status_code == 200, r.text
     assert r.headers["content-type"] == "application/zip"
@@ -31,6 +32,7 @@ def _zip(api: Api, export_id: str) -> zipfile.ZipFile:
 
 
 def _make(api: Api, **body: Any) -> dict[str, Any]:
+    api.confirm()
     r = api.post("/exports", body)
     assert r.status_code == 202, r.text
     return r.json()["current"]
@@ -79,12 +81,19 @@ def test_export_holds_material_notes_and_answers(owner_api: Api) -> None:
     assert current["state"] == "queued"
     run_pending()
     current = owner_api.get("/exports").json()["current"]
-    assert current["state"] == "ready" and current["counts"] == {
+    assert current["state"] == "ready"
+    counts = {k: v for k, v in current["counts"].items() if k != "history"}
+    assert counts == {
         "files": 2,
         "notes": 1,
         "cheat_sheets": 0,
         "answers": 2,
+        "chats": 0,
+        "simulations": 0,
+        "facts": 0,
+        "missing_files": 0,
     }
+    assert current["counts"]["history"] > 5
     waiting = owner_api.get("/dashboard").json()["attention"]
     assert any(a["kind"] == "export" and a["title"] == "Your export is ready" for a in waiting)
 
@@ -98,7 +107,7 @@ def test_export_holds_material_notes_and_answers(owner_api: Api) -> None:
     assert note.endswith("Glycolysis - part 1.md")
     assert zf.read(note).decode() == "My own words, kept exactly.\n"
     assert zf.read(next(n for n in names if n.endswith("Lab sheet.txt"))) == b"Measure the CO2 output."
-    assert "not a\nvalidated test score" in zf.read(f"{root}/README.txt").decode()
+    assert "is not a validated test score" in zf.read(f"{root}/README.txt").decode()
 
     rows = list(csv.DictReader(io.StringIO(zf.read(f"{root}/Biology 101/answers.csv").decode("utf-8-sig"))))
     assert rows[0]["grade"] == "3" and rows[0]["grade_label"] == "Solid" and rows[0]["overridden"] == "yes"
@@ -121,18 +130,33 @@ def test_choose_courses_and_parts(owner_api: Api) -> None:
     _note(owner_api, a, "Forces", "F = ma")
     _note(owner_api, b, "Rome", "753 BC")
     owner_api.paste(a, "# Mechanics\nNewton.")
-    current = _make(owner_api, course_ids=[a], material=False, answers=False)
-    assert current["options"] == {"course_ids": [a], "material": False, "notes": True, "answers": False}
+    current = _make(
+        owner_api, course_ids=[a], material=False, answers=False, chats=False, activity=False, account=False
+    )
+    assert current["options"] == {
+        "course_ids": [a],
+        "material": False,
+        "notes": True,
+        "answers": False,
+        "chats": False,
+        "activity": False,
+        "account": False,
+        "deleted": False,
+    }
     run_pending()
     current = owner_api.get("/exports").json()["current"]
     names = _zip(owner_api, current["id"]).namelist()
     assert any("/Physics/notes/" in n for n in names)
-    assert not any("History" in n or "/material/" in n or n.endswith(".csv") or n.endswith(".json") for n in names)
+    assert not any("/History/" in n or "/material/" in n or n.endswith(".csv") or "answers" in n for n in names)
+    tables = {n.rsplit("/", 1)[1] for n in names if "/data/" in n}
+    assert tables >= {"courses.json", "notes.json", "manifest.json"} and "attempts.json" not in tables
 
 
 def test_one_at_a_time_and_refusals(owner_api: Api, client: TestClient) -> None:
     cid = owner_api.post("/courses", {"title": "Physics"}).json()["id"]
-    nothing = owner_api.post("/exports", {"material": False, "notes": False, "answers": False})
+    owner_api.confirm()
+    parts = ("material", "notes", "answers", "chats", "activity", "account")
+    nothing = owner_api.post("/exports", dict.fromkeys(parts, False))
     assert nothing.status_code == 422 and nothing.json()["code"] == "nothing_to_export"
     unknown = owner_api.post("/exports", {"course_ids": [str(uuid.uuid4())]})
     assert unknown.status_code == 404
@@ -145,6 +169,7 @@ def test_one_at_a_time_and_refusals(owner_api: Api, client: TestClient) -> None:
     with TestClient(create_app()) as other_client:
         other = Api(other_client)
         assert other.login("second").status_code == 200
+        other.confirm()
         assert other_client.get(f"/api/v1/exports/{first['id']}/download").status_code == 404
         assert other.post("/exports", {"course_ids": [cid]}).status_code == 404  # not their course
         assert other.get("/exports").json()["courses"] == []

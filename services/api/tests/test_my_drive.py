@@ -238,12 +238,14 @@ def test_exports_go_to_drive_when_chosen(owner_api: Api, drive: FakeDrive) -> No
     note = {"course_id": cid, "client_note_id": str(uuid.uuid4()), "title": "Forces", "body": "F = ma"}
     assert owner_api.post("/notes", note).status_code == 201
     _connect(owner_api, drive)
+    owner_api.confirm()
     refused = owner_api.post("/exports", {"destination": "drive"})
     assert refused.status_code == 409 and refused.json()["code"] == "drive_not_connected"
     assert owner_api.get("/exports").json()["drive"] is False
     assert owner_api.post("/drive/settings", {"exports": True}).json()["exports"] is True
     assert owner_api.get("/exports").json()["drive"] is True
 
+    owner_api.confirm()
     assert owner_api.post("/exports", {"destination": "drive"}).status_code == 202
     run_pending()
     current = owner_api.get("/exports").json()["current"]
@@ -256,6 +258,7 @@ def test_exports_go_to_drive_when_chosen(owner_api: Api, drive: FakeDrive) -> No
     assert "export.sent_to_drive" in _actions()
 
     drive.revoked = True  # Drive fails: the ZIP stays here to download
+    owner_api.confirm()
     assert owner_api.post("/exports", {"destination": "drive"}).status_code == 202
     run_pending()
     current = owner_api.get("/exports").json()["current"]

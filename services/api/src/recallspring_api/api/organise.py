@@ -33,7 +33,7 @@ from ..schemas import (
 from ..services import cheat_sheets, interests, overview, rationale, readiness
 from ..services import targets as target_svc
 from ..services.events import audit
-from ..services.exports import safe_name
+from ..services.file_names import safe_name
 from ..services.ownership import owned
 from ..services.targets import target_view
 

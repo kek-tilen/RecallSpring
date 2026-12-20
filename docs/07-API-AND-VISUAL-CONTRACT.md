@@ -137,7 +137,10 @@ Prefix `/api/v1`. JSON UTF-8; bearer app session via secure HttpOnly cookie, CSR
 | PUT | `/settings/focus` | `{course_id, until}`: one course or interest first until a day (≤ 60 days), `course_id` null ends it; audited |
 | POST | `/sync/push` | Idempotent offline outbox replay |
 | GET | `/sync/changes?cursor=` | Incremental account-scoped updates |
-| POST | `/exports` | Export job, user initiated |
+| GET | `/exports` | `{courses: [{id, title, files, bytes, notes, answers}], chats, recently_deleted: {items, bytes}, current, last_export_at, keep_hours, drive}`; `current` is the latest export with its `state`, `progress` and `counts` |
+| POST | `/exports` | Make an export: `{course_ids?, material, notes, answers, chats, activity, account, deleted, destination}`. Without `course_ids` everything of the account; every part is on by default, `deleted` (Recently deleted) is off. With `course_ids` History, the account and Recently deleted stay out. `403 confirm_required` without a confirmation in the last 5 minutes, `409 export_running`, `422 nothing_to_export`, `507 not_enough_space` |
+| POST | `/exports/{id}/cancel` | Stop it, or delete the finished ZIP now |
+| GET | `/exports/{id}/download` | The ZIP, for 24 hours (then `410 export_gone`); `403 confirm_required` as above |
 | POST | `/deletion-requests` | Preview impact, then separate confirm |
 | GET/POST | `/folders` | The learner's library folders with path, file count and archived state (`?course_id=`) / create one `{course_id, parent_id, name}` (Idempotency-Key; `422 folder_too_deep` beyond 5 levels, `422 too_many_folders` beyond 300 per course; `409 folder_exists` for the same name in the same place) |
 | PATCH | `/folders/{id}` | Rename or move `{name?, parent_id?}` within its course (no cycles); audited |

@@ -556,6 +556,12 @@ NOTICES: dict[str, tuple[str, str, str]] = {  # kind: (subject, what happened, w
         "Sign in, look through what else opens your account in Settings › Account & system › Sign-in, and turn "
         "two-step sign-in on again. If you did not expect this, change your password too and write to the operator.",
     ),
+    "export_made": (
+        "A copy of your RecallSpring data was made",
+        "Somebody signed in to your RecallSpring account {name} and confirmed it with the password or a passkey to "
+        "make an export: a copy of your data to download or to send to your cloud folder. It is kept for 24 hours.",
+        "If it was you, you do not need to do anything. " + NOT_YOU,
+    ),
     "suspended": (
         "Your RecallSpring account is suspended",
         "The operator suspended your RecallSpring account {name}: you cannot sign in for now. Nothing was deleted.",

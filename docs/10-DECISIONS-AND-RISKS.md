@@ -280,5 +280,12 @@ and confirmed 33 of 38 earlier findings fixed (5 partly). Fixed from its list:
   private ones), deleting empty accounts by itself. Risks accepted: someone with many real mailboxes makes several
   accounts up to the daily limit; someone who asks for codes in bulk can pause sign-up, but not sign-in, passwords or
   invitations; a sign-in name shows as taken once the address is confirmed.
+- A complete export (2026-12-20, ADR-016 §2, no migration): everything of the learner is the default, for people
+  (Markdown, CSV) and for programs (`data/`, `docs/export-format.md`). Every table of the database is in it or left
+  out with a reason, and a test fails for a new one that is neither. Making and downloading one needs the password or
+  a passkey again, and the learner is told by email. Decided: what waits in Recently deleted goes in only when asked
+  for; the answer key of a question not answered yet stays out, also in an open simulation, and the README says so.
+  Rejected: encrypting the ZIP with a password (a forgotten one loses the copy, and not every system opens such a
+  ZIP). Risk accepted: whoever has the ZIP has everything, so it is kept 24 hours and the page says it is not encrypted.
 - Open before sign-up is opened on a real server (ADR-016): checked terms and privacy notice, an off-site copy
-  of the deletion journal; a complete export (chats, Focus, History).
+  of the deletion journal, and a way for a suspended learner to get their export without the operator.

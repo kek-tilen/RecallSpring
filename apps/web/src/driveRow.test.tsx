@@ -46,6 +46,8 @@ const on = (over: Partial<DriveView> = {}): DriveView => ({
 });
 const device = { user_code: "WDJB-MJHT", verification_url: "https://www.google.com/device", expires_at: "2026-11-27T09:30:00+00:00", interval: 5 };
 
+const confirmed = { passkeys: [], confirmed_until: new Date(Date.now() + 290_000).toISOString() }; // an export needs it
+
 function serve(first: unknown, routes: Record<string, (body: unknown) => unknown> = {}) {
   const calls: { method: string; url: string; body: unknown }[] = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -57,7 +59,7 @@ function serve(first: unknown, routes: Record<string, (body: unknown) => unknown
       const [want, path] = p.startsWith("PUT ") ? ["PUT", p.slice(4)] : ["POST", p];
       return method === want && url.endsWith(path);
     });
-    const out = hit ? hit[1](body) : first;
+    const out = hit ? hit[1](body) : url.endsWith("/auth/passkeys") ? confirmed : first;
     return new Response(JSON.stringify(out), { status: 200, headers: { "Content-Type": "application/json" } });
   });
   return calls;
@@ -274,13 +276,22 @@ describe("Your cloud folder row", () => {
 
 describe("Export to the cloud folder", () => {
   const courses = [{ id: "c1", title: "Biology", files: 10, bytes: 300 * 1024 ** 2, notes: 4, answers: 20 }];
-  const view = (drive: boolean): ExportView => ({ courses, current: null, last_export_at: null, keep_hours: 24, drive });
+  const view = (drive: boolean): ExportView => ({
+    courses,
+    chats: 0,
+    recently_deleted: { items: 0, bytes: 0 },
+    current: null,
+    last_export_at: null,
+    keep_hours: 24,
+    drive,
+  });
 
   it("offers To my cloud folder only when it is on", async () => {
     const calls = serve(view(true), { "/exports": () => view(true) });
     show(<ExportRow />);
     fireEvent.click(await screen.findByRole("button", { name: "Export" }));
     expect(screen.getByLabelText(/To my cloud folder/)).toBeTruthy();
+    await waitFor(() => expect((screen.getByRole("button", { name: "Make the export" }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByRole("button", { name: "Make the export" }));
     await waitFor(() => expect((calls.find((c) => c.method === "POST")?.body as { destination: string }).destination).toBe("drive"));
   });
