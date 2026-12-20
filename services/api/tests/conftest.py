@@ -178,6 +178,12 @@ def frozen(monkeypatch: pytest.MonkeyPatch) -> FrozenClock:
     return fc
 
 
+def in_days(days: int) -> str:
+    """The date that many days from now. For an exam ahead in a test without ``frozen``: a fixed date becomes the
+    day of the exam one day, and then a date in the past."""
+    return (clock.now() + timedelta(days=days)).date().isoformat()
+
+
 def make_user(username: str, timezone: str = "Europe/Ljubljana") -> User:
     with new_session() as db:
         user = User(username=username, password_hash=hash_password(PASSWORD), timezone=timezone)

@@ -14,7 +14,7 @@ from recallspring_api.ingest.jobs import run_pending
 from recallspring_api.main import create_app
 from recallspring_api.models import AuditEvent
 
-from .conftest import Api, ConnectorApi, FrozenClock, make_user
+from .conftest import Api, ConnectorApi, FrozenClock, in_days, make_user
 from .test_transcription import _recording
 
 VTT = b"WEBVTT\n\n00:00:00.000 --> 00:00:04.000\nCells divide.\n"
@@ -88,7 +88,7 @@ def test_cheat_sheet_options_change_only_what_is_sent(owner_api: Api, conn: Conn
             "course_id": course,
             "kind": "kolokvij",
             "name": "1. kolokvij",
-            "due_date": "2026-12-20",
+            "due_date": in_days(30),
             "scope_description": "Everything",
             "scope": [],
         },

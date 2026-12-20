@@ -7,7 +7,7 @@ from sqlalchemy import select
 from recallspring_api.db import new_session
 from recallspring_api.models import AuditEvent
 
-from .conftest import Api, ConnectorApi
+from .conftest import Api, ConnectorApi, in_days
 from .pdfs import make_pdf
 from .test_planning_and_simulations import course_with_concepts, target
 
@@ -20,7 +20,7 @@ PROFILE = {
 
 def exam_with_profile(api: Api, conn: ConnectorApi, title: str = "Network security") -> tuple[str, dict]:
     course, _ = course_with_concepts(api, conn, ["Ports"], title=title)
-    t = target(conn, course, "1. kolokvij", "2026-12-20", [])
+    t = target(conn, course, "1. kolokvij", in_days(30), [])
     assert conn.post(f"/targets/{t['id']}/profile", PROFILE).status_code == 201
     return course, t
 
@@ -68,7 +68,7 @@ def test_the_paper_must_be_material_of_the_exams_course(owner_api: Api, conn: Co
 
 def test_an_assistant_can_record_the_source_directly(owner_api: Api, conn: ConnectorApi) -> None:
     course, _ = course_with_concepts(owner_api, conn, ["Ports"])
-    t = target(conn, course, "Izpit", "2027-01-20", [])
+    t = target(conn, course, "Izpit", in_days(60), [])
     paper = owner_api.upload(course, "izpit.pdf", make_pdf(["Exam"]), category="past_paper").json()
     assert conn.post(f"/targets/{t['id']}/profile", {**PROFILE, "source_id": paper["id"]}).status_code == 201
     assert profile_of(owner_api, course)["source"]["id"] == paper["id"]
@@ -76,7 +76,7 @@ def test_an_assistant_can_record_the_source_directly(owner_api: Api, conn: Conne
 
 def test_linking_needs_an_analysis(owner_api: Api, conn: ConnectorApi) -> None:
     course, _ = course_with_concepts(owner_api, conn, ["Ports"])
-    t = target(conn, course, "Izpit", "2027-01-20", [])
+    t = target(conn, course, "Izpit", in_days(60), [])
     r = owner_api.client.put(
         f"/api/v1/targets/{t['id']}/profile/source", json={"source_id": None}, headers=owner_api.headers()
     )

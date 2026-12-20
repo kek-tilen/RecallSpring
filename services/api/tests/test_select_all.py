@@ -12,7 +12,7 @@ from recallspring_api.db import new_session
 from recallspring_api.learning import select_all
 from recallspring_api.models import Question
 
-from .conftest import Api, ConnectorApi, FrozenClock
+from .conftest import Api, ConnectorApi, FrozenClock, in_days
 from .test_planning_and_simulations import course_with_concepts, target
 from .test_review_runs import _answer, _two_due
 
@@ -150,7 +150,7 @@ def test_editing_a_closed_question_keeps_earlier_grades(owner_api: Api, conn: Co
 
 def test_the_assistants_suggestion_applies_when_the_analysis_is_confirmed(owner_api: Api, conn: ConnectorApi) -> None:
     course, ids = course_with_concepts(owner_api, conn, ["OS detection"])
-    t = target(conn, course, "Midterm 2", "2026-12-20", [{"kind": "concept", "concept_id": ids["OS detection"]}])
+    t = target(conn, course, "Midterm 2", in_days(30), [{"kind": "concept", "concept_id": ids["OS detection"]}])
     style = {
         "rule": "penalty",
         "count_display": "points",
@@ -173,7 +173,7 @@ def test_the_assistants_suggestion_applies_when_the_analysis_is_confirmed(owner_
 
 def test_a_suggestion_can_be_set_aside(owner_api: Api, conn: ConnectorApi) -> None:
     course, ids = course_with_concepts(owner_api, conn, ["OS detection"])
-    t = target(conn, course, "Midterm 2", "2026-12-20", [{"kind": "concept", "concept_id": ids["OS detection"]}])
+    t = target(conn, course, "Midterm 2", in_days(30), [{"kind": "concept", "concept_id": ids["OS detection"]}])
     style = {"rule": "voids", "count_display": "shown", "evidence": ["Page 1: a wrong answer voids the question."]}
     conn.post(
         f"/targets/{t['id']}/profile",

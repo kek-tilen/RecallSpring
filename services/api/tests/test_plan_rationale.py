@@ -10,7 +10,7 @@ from recallspring_api.db import new_session
 from recallspring_api.models import TargetProfile
 from recallspring_api.services.planner import PRIORITY_RULES
 
-from .conftest import Api, ConnectorApi
+from .conftest import Api, ConnectorApi, in_days
 from .pdfs import make_pdf
 from .test_planning_and_simulations import course_with_concepts, target
 
@@ -18,7 +18,7 @@ from .test_planning_and_simulations import course_with_concepts, target
 def _exam(api: Api, conn: ConnectorApi) -> tuple[str, dict[str, str], dict]:
     course, ids = course_with_concepts(api, conn, ["Port scanning", "Ports", "Dorking", "Hashing"])
     assert conn.post("/concepts/known", {"concept_ids": [ids["Ports"]], "reason": "lectures"}).status_code == 200
-    return course, ids, target(conn, course, "1. kolokvij", "2026-12-20", [])
+    return course, ids, target(conn, course, "1. kolokvij", in_days(30), [])
 
 
 def _codes(body: dict) -> list[str]:

@@ -8,7 +8,7 @@ from recallspring_api.db import new_session
 from recallspring_api.models import AuditEvent, TargetProfile
 from recallspring_api.services.targets import topic_weight
 
-from .conftest import Api, ConnectorApi
+from .conftest import Api, ConnectorApi, in_days
 from .office import PNG_1PX
 from .pdfs import make_pdf
 from .test_planning_and_simulations import course_with_concepts, target
@@ -16,7 +16,7 @@ from .test_planning_and_simulations import course_with_concepts, target
 
 def _exam(api: Api, conn: ConnectorApi) -> tuple[str, dict[str, str], dict]:
     course, ids = course_with_concepts(api, conn, ["Port scanning", "Ports", "Dorking"], known=True)
-    return course, ids, target(conn, course, "1. kolokvij", "2026-12-20", [])
+    return course, ids, target(conn, course, "1. kolokvij", in_days(30), [])
 
 
 def test_weights_follow_points_and_recurrence() -> None:

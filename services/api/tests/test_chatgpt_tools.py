@@ -20,7 +20,7 @@ from recallspring_api.db import new_session
 from recallspring_api.models import AuditEvent
 from recallspring_api.services import chat_tools
 
-from .conftest import Api, ConnectorApi
+from .conftest import Api, ConnectorApi, in_days
 from .test_chatgpt_signin import FakeOpenAI, reply_events, sign_in
 from .test_planning_and_simulations import course_with_concepts, target
 
@@ -510,7 +510,7 @@ def test_notes_from_the_chat_and_simulation_results_in_a_study_conversation(owne
 def test_chatgpt_reads_why_this_plan_through_readiness(owner_api: Api, conn: ConnectorApi, fake: ToolFake) -> None:
     sign_in(owner_api, fake)
     course, _ = course_with_concepts(owner_api, conn, ["Port scanning"])
-    target(conn, course, "1. kolokvij", "2026-12-20", [])
+    target(conn, course, "1. kolokvij", in_days(30), [])
     fake.rounds = [
         calls(1, ("c1", "get_exam_readiness", {"course_id": course, "why": True})),
         reply_events("Here is why.", 2),

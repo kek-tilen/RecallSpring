@@ -11,7 +11,7 @@ from recallspring_api.db import new_session
 from recallspring_api.ingest.jobs import run_pending
 from recallspring_api.models import AuditEvent
 
-from .conftest import Api, ConnectorApi
+from .conftest import Api, ConnectorApi, in_days
 from .test_planning_and_simulations import course_with_concepts, target
 
 NMAP = "## The -A option\n\n-A enables OS detection, version detection, script scanning and traceroute.\n"
@@ -61,7 +61,7 @@ def test_topics_backed_only_by_the_web_are_named_in_the_rationale(owner_api: Api
     created = conn.post(
         f"/courses/{course}/concepts", {"concepts": [{"term": "nmap -A", "source_section_ids": [section]}]}
     ).json()["concepts"]
-    t = target(conn, course, "1. kolokvij", "2026-12-20", [])
+    t = target(conn, course, "1. kolokvij", in_days(30), [])
     topics = [
         {"label": "Scan options", "concept_ids": [created[0]["id"]], "points": 6, "where": "Q3"},
         {"label": "Scanning", "concept_ids": [ids["Port scanning"]], "points": 10, "where": "Q1"},
@@ -82,7 +82,7 @@ def test_the_assistant_explains_the_plan_at_the_first_session_and_after_a_change
 ) -> None:
     course, ids = course_with_concepts(owner_api, conn, ["Port scanning"])
     assert conn.get(f"/courses/{course}/context").json()["explain_plan"] is None  # no exam yet
-    t = target(conn, course, "1. kolokvij", "2026-12-20", [])
+    t = target(conn, course, "1. kolokvij", in_days(30), [])
 
     first = conn.get(f"/courses/{course}/context").json()["explain_plan"]
     assert first["now"] is True and first["why"] == "First study session for this exam."
