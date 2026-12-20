@@ -82,6 +82,7 @@ PARTS: dict[str, str] = {
     "availability_overrides": ACCOUNT,
     "change_proposals": ACCOUNT,
     "restore_requests": ACCOUNT,
+    "suspensions": ACCOUNT,
     "exports": ACCOUNT,
     "passkeys": ACCOUNT,
     "oauth_grants": ACCOUNT,
@@ -134,6 +135,7 @@ LEFT_OUT: dict[str, str] = {
 # table -> {column: why it is not there}
 HIDDEN: dict[str, dict[str, str]] = {
     "users": {"password_hash": _SECRET},
+    "suspensions": {"created_by": "the operator's account on this server"},
     "passkeys": dict.fromkeys(("credential_id", "public_key", "sign_count"), _SECRET),
     "connector_tokens": {"token_hash": _SECRET},
     "ai_grading_settings": {"key_hint": "the end of your API key"},

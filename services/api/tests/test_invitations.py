@@ -19,7 +19,7 @@ from recallspring_api.main import create_app
 from recallspring_api.models import AuditEvent, ConnectorToken, Invitation, User
 from recallspring_api.services import accounts
 
-from .conftest import PASSWORD, Api, make_user
+from .conftest import PASSWORD, SUSPEND, Api, make_user
 
 NEW_PASSWORD = "a brand new passphrase here"
 
@@ -136,6 +136,7 @@ def test_only_the_operator_manages_invitations_and_accounts(owner_api: Api) -> N
         "bytes",
         "near_limit",
         "suspended_at",
+        "suspension",
         "invited",
         "invitation_note",
         "second_step",
@@ -171,11 +172,11 @@ def test_suspend_ends_everything_and_resume_lets_them_back(owner_api: Api) -> No
     client, learner, user = _learner()
     with client:
         token = learner.post("/settings/connector/tokens", {"label": "Claude Desktop"}).json()["token"]
-        r = owner_api.post(f"/server/accounts/{user.id}/suspend")
+        r = owner_api.post(f"/server/accounts/{user.id}/suspend", SUSPEND)
         assert r.status_code == 200 and r.json()["suspended_at"] is not None
         assert learner.get("/auth/session").status_code == 401  # signed out everywhere
-        refused = learner.login("marko")
-        assert refused.status_code == 403 and refused.json()["code"] == "account_suspended"
+        again = learner.login("marko")  # only to take their data and go (test_suspension.py)
+        assert again.status_code == 200 and again.json()["user"]["suspended"] is True
         hello = client.get("/api/v1/connector/hello", headers={"Authorization": f"Bearer {token}"})
         assert hello.status_code == 401
         with new_session() as db:
@@ -183,7 +184,7 @@ def test_suspend_ends_everything_and_resume_lets_them_back(owner_api: Api) -> No
         assert owner_api.post(f"/server/accounts/{user.id}/resume").json()["suspended_at"] is None
         assert learner.login("marko").status_code == 200
     me = owner_api.get("/auth/session").json()["user"]["id"]
-    own = owner_api.post(f"/server/accounts/{me}/suspend")
+    own = owner_api.post(f"/server/accounts/{me}/suspend", SUSPEND)
     assert own.status_code == 409 and own.json()["code"] == "operator_account"
 
 

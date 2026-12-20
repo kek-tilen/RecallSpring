@@ -9,8 +9,7 @@ address.
 The operator sees the **accounts**: name, since when, last active, the space their files take, and whether they are
 suspended. Never their material: no file names, courses or notes.
 
-**Suspend** signs the account out everywhere and revokes its connector tokens; nothing is deleted, and *Resume* lets
-it sign in again (assistants are connected again with a new token). A learner who forgot their password gets a
+**Suspend** and *Resume* are in services/suspension.py. A learner who forgot their password gets a
 **sign-in link** from the operator: once, within 24 hours, it lets them choose a new password; the operator never
 sees or sets a password.
 
@@ -56,6 +55,7 @@ from ..models import (
     SecondStepRemoval,
     SignInLink,
     Source,
+    Suspension,
     User,
 )
 from ..security import fold_username, hash_password
@@ -468,6 +468,7 @@ def list_accounts(db: Session) -> list[dict[str, Any]]:
     used = {u.id: space.usage(db, u)["used_bytes"] for u in users}
     second = set(db.scalars(select(SecondStep.user_id)))
     removals = {r.user_id: r for r in db.scalars(select(SecondStepRemoval).where(second_step.REMOVAL_WAITS))}
+    suspended = {s.user_id: s for s in db.scalars(select(Suspension).where(Suspension.ended_at.is_(None)))}
     return [
         {
             "id": str(u.id),
@@ -478,6 +479,7 @@ def list_accounts(db: Session) -> list[dict[str, Any]]:
             "bytes": used.get(u.id, 0),
             "near_limit": used.get(u.id, 0) >= allowance * NEAR_LIMIT,
             "suspended_at": u.suspended_at.isoformat() if u.suspended_at else None,
+            "suspension": _suspension(suspended.get(u.id)) if u.suspended_at else None,
             "invited": u.id in invited,
             "invitation_note": invited.get(u.id),
             "joined_by": u.joined_by,
@@ -487,6 +489,18 @@ def list_accounts(db: Session) -> list[dict[str, Any]]:
         }
         for u in users
     ]
+
+
+def _suspension(row: Suspension | None) -> dict[str, Any] | None:
+    """What the operator wrote; None for an account suspended before a reason was needed (migration 0082)."""
+    if row is None:
+        return None
+    return {
+        "ground": row.ground,
+        "reason": row.reason,
+        "closed": row.closed,
+        "delete_at": row.delete_at.isoformat() if row.delete_at else None,
+    }
 
 
 def _empty_unused(db: Session) -> set[uuid.UUID]:
@@ -531,7 +545,7 @@ def withdraw_sign_in_links(db: Session, user_id: uuid.UUID, now: datetime) -> No
     )
 
 
-def _shut_out(db: Session, user_id: uuid.UUID, now: datetime) -> tuple[int, int]:
+def shut_out(db: Session, user_id: uuid.UUID, now: datetime) -> tuple[int, int]:
     """End every way into the account: sessions, connector tokens and sign-in links. Returns (sessions, tokens)."""
     sessions = end_sessions(db, user_id, now)
     tokens = (
@@ -548,68 +562,41 @@ def _shut_out(db: Session, user_id: uuid.UUID, now: datetime) -> tuple[int, int]
     return sessions, tokens
 
 
-def suspend(db: Session, operator: User, user_id: uuid.UUID, request_id: str | None) -> User:
-    user = learner(db, operator, user_id, "suspended")
-    if user.suspended_at is not None:
-        return user
-    now = clock.now()
-    user.suspended_at = now
-    sessions, tokens = _shut_out(db, user.id, now)
-    audit(
-        db,
-        actor_id=operator.id,
-        action="account.suspended",
-        target_type="user",
-        target_id=user.id,
-        details={"sessions": sessions, "connector_tokens": tokens},
-        request_id=request_id,
-    )
-    addresses.tell(db, user, "suspended")
-    return user
-
-
-def resume(db: Session, operator: User, user_id: uuid.UUID, request_id: str | None) -> User:
-    user = learner(db, operator, user_id, "resumed")
-    if user.suspended_at is None:
-        return user
-    user.suspended_at = None
-    audit(
-        db, actor_id=operator.id, action="account.resumed", target_type="user", target_id=user.id, request_id=request_id
-    )
-    addresses.tell(db, user, "resumed")
-    return user
-
-
 # ---------------------------------------------------------------- deleting an account (ADR-016 §2)
 
 
-def _typed_name_matches(user: User, typed: str) -> None:
+def typed_name_matches(user: User, typed: str) -> None:
     if " ".join(typed.split()).casefold() != user.username.casefold():
         raise ApiError(422, "confirm_mismatch", f"Type {user.username} to delete this account.")
 
 
-def _mark_for_removal(db: Session, user: User, actor: User, request_id: str | None) -> None:
-    """Nobody gets in any more; the worker removes everything within minutes (services/purge.py ``run_due``)."""
+def mark_for_removal(db: Session, user: User, actor: User | None, request_id: str | None, **details: object) -> None:
+    """Nobody gets in any more; the worker removes everything within minutes (services/purge.py ``run_due``). No
+    ``actor``: the operator planned it 14 days before (services/suspension.py)."""
     now = clock.now()
     user.deleted_at = now
-    sessions, tokens = _shut_out(db, user.id, now)
+    sessions, tokens = shut_out(db, user.id, now)
     audit(
         db,
-        actor_id=actor.id,
+        actor_id=actor.id if actor else None,
         action="account.deleted",
         target_type="user",
         target_id=user.id,
-        details={"by": "self" if actor.id == user.id else "operator", "sessions": sessions, "connector_tokens": tokens},
+        details={
+            "by": "self" if actor is not None and actor.id == user.id else "operator",
+            "sessions": sessions,
+            "connector_tokens": tokens,
+            **details,
+        },
         request_id=request_id,
     )
-    addresses.tell(db, user, "deleted_by_you" if actor.id == user.id else "deleted_by_operator")
     removed.record("account_deleted", "users", [(user.id, user.id)])
 
 
 def delete_own_account(db: Session, user: User, typed: str, request_id: str | None) -> None:
     """Delete my account: the learner types their sign-in name (and confirmed it is them just before)."""
     user = db.get(User, user.id, with_for_update=True) or user
-    _typed_name_matches(user, typed)
+    typed_name_matches(user, typed)
     if is_operator(user):
         others = db.scalar(
             select(func.count(User.id)).where(User.role == "operator", User.id != user.id, User.deleted_at.is_(None))
@@ -621,16 +608,30 @@ def delete_own_account(db: Session, user: User, typed: str, request_id: str | No
                 "The operator's account runs this server and cannot be deleted here. Its data goes with the "
                 "server itself.",
             )
-    _mark_for_removal(db, user, user, request_id)
+    mark_for_removal(db, user, user, request_id)
+    addresses.tell(db, user, "deleted_by_you")
 
 
-def delete_account(db: Session, operator: User, user_id: uuid.UUID, typed: str, request_id: str | None) -> None:
-    """The operator deletes a learner's account (typed sign-in name, the operator confirmed it is them)."""
+def delete_account(
+    db: Session,
+    operator: User,
+    user_id: uuid.UUID,
+    typed: str,
+    why: str,
+    reason: str | None,
+    request_id: str | None,
+) -> None:
+    """The operator deletes a learner's account at once (typed sign-in name, the operator confirmed it is them):
+    because the learner ``asked``, or because the ``law`` or somebody's ``safety`` does not let it wait the usual 14
+    days (suspension.plan_deletion). Then the learner is told the ``reason``."""
     user = learner(db, operator, user_id, "deleted")
     if user.deleted_at is not None:
         raise ApiError(404, "not_found", "Account not found.")
-    _typed_name_matches(user, typed)
-    _mark_for_removal(db, user, operator, request_id)
+    typed_name_matches(user, typed)
+    if why != "asked" and not reason:
+        raise ApiError(422, "reason_needed", "Say why it cannot wait: the learner reads it.")
+    mark_for_removal(db, user, operator, request_id, why=why)
+    addresses.tell(db, user, "deleted_by_operator", reason if why != "asked" else None)
 
 
 # ---------------------------------------------------------------- getting back in

@@ -287,5 +287,11 @@ and confirmed 33 of 38 earlier findings fixed (5 partly). Fixed from its list:
   for; the answer key of a question not answered yet stays out, also in an open simulation, and the README says so.
   Rejected: encrypting the ZIP with a password (a forgotten one loses the copy, and not every system opens such a
   ZIP). Risk accepted: whoever has the ZIP has everything, so it is kept 24 hours and the page says it is not encrypted.
-- Open before sign-up is opened on a real server (ADR-016): checked terms and privacy notice, an off-site copy
-  of the deletion journal, and a way for a suspended learner to get their export without the operator.
+- A suspended learner (2026-12-20, ADR-016 §1, migration 0082): may sign in to read why, export their data and delete
+  the account, and nothing else. Decided: a reason is always needed and the learner reads it; *closed completely* is a
+  separate choice for a stolen account; deleting a learner's account waits 14 days unless they asked for it, or the law
+  or somebody's safety does not let it wait; an appeal goes to the operator's contact, without a form in the app.
+  Rejected: an export the operator makes and sends (they would handle the learner's material). Risk accepted: a
+  learner suspended for forbidden material can download it once more.
+- Open before sign-up is opened on a real server (ADR-016): checked terms and privacy notice, and an off-site copy
+  of the deletion journal.

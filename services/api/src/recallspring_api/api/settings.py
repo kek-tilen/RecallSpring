@@ -16,7 +16,16 @@ from ..ai import siwc
 from ..config import get_settings
 from ..connector_auth import daily_limit, limit_off, limit_percent, new_token, used_today
 from ..db import get_db
-from ..deps import Ctx, WriteCtx, commit_with_response, csrf_ctx, current_ctx, replay_if_seen, write_ctx
+from ..deps import (
+    Ctx,
+    WriteCtx,
+    commit_with_response,
+    csrf_ctx,
+    current_ctx,
+    leaving_csrf_ctx,
+    replay_if_seen,
+    write_ctx,
+)
 from ..errors import ApiError
 from ..models import AiConversation, ConnectorToken, User
 from ..schemas import (
@@ -85,7 +94,7 @@ def accept_terms(payload: TermsIn, ctx: Ctx = Depends(csrf_ctx), db: Session = D
 
 @router.post("/settings/account/delete")
 def delete_my_account(
-    payload: AccountDeleteIn, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)
+    payload: AccountDeleteIn, ctx: Ctx = Depends(leaving_csrf_ctx), db: Session = Depends(get_db)
 ) -> Response:
     """Delete my account (ADR-016 §2): the learner confirmed it is them and types their sign-in name. Signed out at
     once; everything is removed by the worker within minutes. Web session only."""

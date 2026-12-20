@@ -336,6 +336,11 @@ Implemented (2026-11-21, ADR-008):
   (…)` or its own pace. Every pace explains completely; only the size of each part changes. A pace asked for in a
   chat holds for that conversation; Claude and Codex offer once to save it (ChatGPT in Chat points to the course
   page or Settings).
+- **A suspended learner** (2026-12-20, migration 0082) sees one page whatever address they open: since when and why
+  (the kind and the operator's own words), the date if the account will be deleted, how to disagree, and *Your data*
+  with Export and Delete my account. No navigation, no search. The page looks again every minute and opens the app
+  when the account is resumed. The operator's *Suspend…*, *Resume…* and *Delete…* are dialogs in Settings → Server →
+  Accounts; Delete waits 14 days unless *Now* is chosen with a reason.
 - **Settings → Profile:** username, session end and editable time zone. Saving a new time zone reloads every view,
   because "today" depends on it.
 - **Settings → Assistants** (2026-11-22, redrawn as rows 2026-11-27): the welcome page's tiles on top (*Assistants

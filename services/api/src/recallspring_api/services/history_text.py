@@ -90,6 +90,8 @@ EVENT_TEXT = {
     "account.suspended": "Account suspended",
     "account.resumed": "Account resumed",
     "account.deleted": "Account deleted",
+    "account.deletion_planned": "Account will be deleted in 14 days",
+    "account.deletion_withdrawn": "Account will not be deleted after all",
     "focus.completed": "Focus block finished",
     "focus.stopped": "Focus block stopped early",
     "focus.deleted": "Focus block removed",
@@ -241,6 +243,8 @@ BY_OPERATOR_TEXT = {
     "account.second_step_removal_withdrawn": "The operator no longer turns off your two-step sign-in",
     "account.second_step_removed": "Two-step sign-in turned off on the server",
     "account.suspended": "The operator suspended your account",
+    "account.deletion_planned": "The operator will delete your account in 14 days",
+    "account.deletion_withdrawn": "The operator will not delete your account after all",
     "account.resumed": "The operator let you sign in again",
 }
 

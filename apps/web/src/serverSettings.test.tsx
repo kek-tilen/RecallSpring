@@ -87,6 +87,7 @@ function settings(operator: boolean, extra: Record<string, unknown> = {}) {
     if (url.endsWith("/suspend")) return json({ ...accounts.items[1], suspended_at: "2026-12-07T10:00:00Z" });
     if (url.endsWith("/auth/confirm")) return json({ remote_host: null, password_changed_at: "2026-11-19T10:00:00Z", password_changed: true, passkeys: [], confirmed_until: "2027-01-01T00:00:00Z" });
     if (url.endsWith("/auth/passkeys")) return json({ remote_host: null, password_changed_at: "2026-11-19T10:00:00Z", password_changed: true, passkeys: [], confirmed_until: null });
+    if (/\/(resume|keep|plan-deletion)$/.test(url)) return json(accounts.items[1]);
     if (url.endsWith("/delete")) return new Response(null, { status: 204 });
     if (url.endsWith("/server/invitations")) return json(invitations);
     if (url.endsWith("/server/invitation-requests")) return json({ items: requests });
@@ -150,13 +151,19 @@ describe("Settings › Server (ADR-016)", () => {
     expect(JSON.parse(post!.body!)).toEqual({ note: "Sara" });
   });
 
-  it("asks before suspending and gives a sign-in link", async () => {
+  it("asks why before suspending", async () => {
     const calls = settings(true);
     fireEvent.click(await screen.findByRole("button", { name: "Suspend marko.k" }));
     const dialog = screen.getByRole("dialog", { name: "Suspend marko.k?" });
     expect(within(dialog).getByText(/Nothing is deleted/)).toBeTruthy();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Suspend" }));
+    const go = within(dialog).getByRole<HTMLButtonElement>("button", { name: "Suspend" });
+    fireEvent.click(within(dialog).getByLabelText("Another reason"));
+    expect(go.disabled).toBe(true); // the learner reads what happened, so it has to be there
+    fireEvent.change(within(dialog).getByLabelText(/What happened/), { target: { value: " Shared the account with a class. " } });
+    fireEvent.click(go);
     await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/server/accounts/u2/suspend"))).toBe(true));
+    const sent = calls.find((c) => c.url.endsWith("/suspend"));
+    expect(JSON.parse(sent!.body!)).toEqual({ ground: "other", reason: "Shared the account with a class.", closed: false });
   });
 
   it("makes a sign-in link only after the operator says how they checked and confirms it is them", async () => {
@@ -175,19 +182,69 @@ describe("Settings › Server (ADR-016)", () => {
     expect(JSON.parse(posts[1]?.body ?? "{}")).toEqual({ checked: "in_person" });
   });
 
-  it("deletes a learner's account with their typed name and the operator's password", async () => {
-    const calls = settings(true);
-    expect(await screen.findByRole("button", { name: "Delete the account marko.k" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Delete the account owner" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Delete the account marko.k" }));
+  const remove = async () => {
+    fireEvent.click(await screen.findByRole("button", { name: "Delete the account marko.k" }));
     const dialog = screen.getByRole("dialog", { name: "Delete the account marko.k?" });
-    expect(within(dialog).getByText(/This cannot be undone/)).toBeTruthy();
     fireEvent.change(within(dialog).getByLabelText(/Type their sign-in name/), { target: { value: "marko.k" } });
     fireEvent.change(within(dialog).getByLabelText("Your password"), { target: { value: "operator words" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Delete account" }));
+    return dialog;
+  };
+  const posts = (calls: { method: string; url: string; body?: string }[]) =>
+    calls.filter((c) => c.method === "POST").map((c) => [c.url.replace(/^.*\/api\/v1/, ""), JSON.parse(c.body ?? "{}")]);
+
+  it("deletes a learner's account in 14 days, with a reason", async () => {
+    const calls = settings(true);
+    const dialog = await remove();
+    expect(screen.queryByRole("button", { name: "Delete the account owner" })).toBeNull();
+    const go = within(dialog).getByRole<HTMLButtonElement>("button", { name: /^Delete on \d/ });
+    expect(go.disabled).toBe(true);
+    fireEvent.click(within(dialog).getByLabelText("Material that may not be kept here"));
+    fireEvent.change(within(dialog).getByLabelText(/What happened/), { target: { value: "Whole books were uploaded." } });
+    fireEvent.click(go);
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Delete the account marko.k?" })).toBeNull());
+    expect(posts(calls)[1]).toEqual([
+      "/server/accounts/u2/plan-deletion",
+      { username: "marko.k", suspend: { ground: "content", reason: "Whole books were uploaded.", closed: false } },
+    ]);
+    expect(screen.queryByText(/Deleted the account marko.k/)).toBeNull(); // not yet
+  });
+
+  it("deletes it at once only for one of three reasons", async () => {
+    const calls = settings(true);
+    const dialog = await remove();
+    fireEvent.click(within(dialog).getByLabelText("Now"));
+    expect(within(dialog).getByText(/This cannot be undone/)).toBeTruthy();
+    const go = within(dialog).getByRole<HTMLButtonElement>("button", { name: "Delete now" });
+    fireEvent.click(within(dialog).getByLabelText("The law does not let it wait"));
+    expect(go.disabled).toBe(true); // then the learner is told why
+    fireEvent.click(within(dialog).getByLabelText("They asked me to"));
+    fireEvent.click(go);
     expect(await screen.findByText(/Deleted the account marko.k/)).toBeTruthy();
-    const posts = calls.filter((c) => c.method === "POST").map((c) => c.url.replace(/^.*\/api\/v1/, ""));
-    expect(posts).toEqual(["/auth/confirm", "/server/accounts/u2/delete"]);
+    expect(posts(calls)).toEqual([
+      ["/auth/confirm", { password: "operator words" }],
+      ["/server/accounts/u2/delete", { username: "marko.k", why: "asked" }],
+    ]);
+  });
+
+  it("shows why an account is suspended and when it goes, and takes the deletion back", async () => {
+    const before = accounts.items[1]!;
+    const suspension = { ground: "safety", reason: "It sent thousands of requests.", closed: true, delete_at: "2027-01-03T10:00:00Z" };
+    accounts.items[1] = { ...before, suspended_at: "2026-12-20T10:00:00Z", suspension } as never;
+    try {
+      const calls = settings(true);
+      const row = (await screen.findByText("marko.k")).closest("tr")!;
+      expect(row.textContent).toContain("Closed completely");
+      expect(row.textContent).toContain("Will be deleted on 3 Jan 2027");
+      expect(row.textContent).toContain("It sent thousands of requests.");
+      fireEvent.click(screen.getByRole("button", { name: "Do not delete marko.k" }));
+      await waitFor(() => expect(posts(calls)[0]?.[0]).toBe("/server/accounts/u2/keep"));
+      fireEvent.click(screen.getByRole("button", { name: "Resume marko.k" }));
+      const dialog = screen.getByRole("dialog", { name: "Resume marko.k?" });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Resume" })); // the old password stops working by default
+      await waitFor(() => expect(posts(calls)[1]).toEqual(["/server/accounts/u2/resume", { new_password: true }]));
+    } finally {
+      accounts.items[1] = before;
+    }
   });
 
   it("filters the empty accounts nobody used for 60 days", async () => {

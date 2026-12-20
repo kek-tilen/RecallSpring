@@ -37,7 +37,7 @@ export function CodeField({ code, setCode, address, autoFocus = false }: { code:
 type Todo = { kind: "send"; address: string } | { kind: "remove" };
 
 function summary(e: EmailView): string {
-  if (e.address && e.put_back) return `${e.address} · put back, waits for you to confirm it`;
+  if (e.address && e.put_back) return `${e.address} · waits for you to confirm it`;
   if (e.address) return `${e.address}${e.confirmed_at ? ` · confirmed ${dateLabel(e.confirmed_at)}` : ""}`;
   return e.required ? "None yet · needed to tell you about changes to your sign-in" : "None · optional, to tell you about changes to your sign-in";
 }
@@ -98,8 +98,8 @@ function PutBack({ v }: { v: SignInView }) {
   return (
     <div className="assistant-steps stack" style={{ gap: 8 }}>
       <p className="small" style={{ margin: 0 }}>
-        This address was put back with a link from a message. Is it yours, and does only you read it? Until you confirm it, a forgotten password cannot be
-        replaced by email.
+        The account may have been in somebody else&apos;s hands. Is this address yours, and do only you read it? Until you confirm it, a forgotten password
+        cannot be replaced by email.
       </p>
       {keep.error && <ErrorNote error={keep.error} />}
       <div className="row">

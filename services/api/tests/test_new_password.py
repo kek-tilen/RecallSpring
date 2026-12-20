@@ -15,7 +15,7 @@ from recallspring_api.db import new_session
 from recallspring_api.models import AccountNotice, AuditEvent, AuthSession, MailCode, MailMessage
 from recallspring_api.services import mail, new_password
 
-from .conftest import PASSWORD, Api, FrozenClock
+from .conftest import PASSWORD, SUSPEND, Api, FrozenClock
 from .softkey import SoftKey
 from .test_invitations import NEW_PASSWORD, _learner, _sign_in_link
 from .test_mail import Box, _ana, _post, _set_address, _user, _visitor, box  # noqa: F401 - box is a fixture
@@ -149,7 +149,7 @@ def test_the_answer_is_the_same_for_every_address(owner_api: Api, box: Box) -> N
     _set_address(bor, box, "bor@example.org")
     owner_api.post("/auth/confirm", {"password": PASSWORD})
     _set_address(owner_api, box, "op@example.org")
-    owner_api.post(f"/server/accounts/{user.id}/suspend")
+    owner_api.post(f"/server/accounts/{user.id}/suspend", SUSPEND)
     box.sent.clear()
     answers = [_forgot(a) for a in ("nobody@example.org", "bor@example.org", ANA, "op@example.org")]
     assert len({(r.status_code, r.text, r.headers.get("cache-control")) for r in answers}) == 1
@@ -300,7 +300,7 @@ def test_a_new_password_ends_the_operators_link_and_the_other_way_round(owner_ap
     assert _login("ana", NEW_PASSWORD) == 200
 
 
-def test_the_operator_and_a_suspended_learner_are_told_why_not(owner_api: Api, box: Box) -> None:  # noqa: F811
+def test_the_operator_and_a_closed_account_are_told_why_not(owner_api: Api, box: Box) -> None:  # noqa: F811
     owner_api.post("/auth/confirm", {"password": PASSWORD})
     _set_address(owner_api, box, "op@example.org")
     _forgot("op@example.org")
@@ -308,7 +308,7 @@ def test_the_operator_and_a_suspended_learner_are_told_why_not(owner_api: Api, b
     assert "reset-password --username" in body and "/new-password#" not in body
     _, _, user = _ana(box)
     code = _link(box)
-    owner_api.post(f"/server/accounts/{user.id}/suspend")
+    owner_api.post(f"/server/accounts/{user.id}/suspend", {**SUSPEND, "closed": True})
     assert _use(code).status_code == 403
     _forgot(ANA)
     subject, body = box.to(ANA)[-1]

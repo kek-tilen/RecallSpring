@@ -33,6 +33,7 @@ import { SettingsPage } from "./pages/Settings";
 import { ResultsPage } from "./pages/Results";
 import { SignUpPage } from "./pages/SignUp";
 import { SimulationPage } from "./pages/Simulations";
+import { SuspendedPage } from "./pages/Suspended";
 import { WeekPage } from "./pages/Week";
 import { WelcomePage } from "./pages/Welcome";
 import { NotFoundPage } from "./pages/NotFound";
@@ -52,6 +53,7 @@ function RequireSession() {
     return <Navigate to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`} replace />;
   }
   setTimezone(session.data.user.timezone);
+  if (session.data.user.suspended) return <SuspendedPage />; // whatever the address
   // A new account starts with the first steps (2026-12-10); links to any other page still open it.
   if (session.data.user.onboarded_at === null && location.pathname === "/") return <Navigate to="/welcome" replace />;
   return <Outlet />;

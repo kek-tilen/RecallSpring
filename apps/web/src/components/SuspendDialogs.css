@@ -1,0 +1,31 @@
+/* A choice in a dialog whose text can take more than one line: the box stays beside the first one. */
+.row.dialog-choice {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 3px 0;
+}
+
+.dialog-choice input {
+  flex: none;
+  margin-top: 3px;
+}
+
+.dialog-hint {
+  font-weight: 400;
+}
+
+/* Accounts table: what the operator wrote when they suspended the account. */
+.account-why {
+  max-width: 260px;
+  overflow-wrap: anywhere;
+}
+
+.account-why details[open] {
+  min-width: 230px;
+}
+
+.account-why p {
+  margin: 4px 0 0;
+  white-space: pre-line;
+}

@@ -184,6 +184,9 @@ def in_days(days: int) -> str:
     return (clock.now() + timedelta(days=days)).date().isoformat()
 
 
+SUSPEND = {"ground": "other", "reason": "Synthetic reason for a test."}
+
+
 def make_user(username: str, timezone: str = "Europe/Ljubljana") -> User:
     with new_session() as db:
         user = User(username=username, password_hash=hash_password(PASSWORD), timezone=timezone)

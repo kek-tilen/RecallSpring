@@ -18,7 +18,7 @@ from recallspring_api.main import create_app
 from recallspring_api.models import AccountNotice, AuditEvent, SignInLink
 from recallspring_api.services import alerts, purge
 
-from .conftest import PASSWORD, Api, FrozenClock
+from .conftest import PASSWORD, SUSPEND, Api, FrozenClock
 from .test_invitations import NEW_PASSWORD, _learner, _sign_in_link
 
 
@@ -160,7 +160,7 @@ def test_a_reset_on_the_server_is_told_too(owner_api: Api, monkeypatch: pytest.M
 
 def test_the_learner_reads_suspending_in_history(owner_api: Api) -> None:
     _, learner, user = _learner()
-    owner_api.post(f"/server/accounts/{user.id}/suspend")
+    owner_api.post(f"/server/accounts/{user.id}/suspend", SUSPEND)
     owner_api.post(f"/server/accounts/{user.id}/resume")
     assert learner.login("marko").status_code == 200
     assert [t for t, _ in _history(learner)] == [

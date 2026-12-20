@@ -8,11 +8,11 @@ the same request returns ``code: null``, so the code is never stored with the id
 from __future__ import annotations
 
 import uuid
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
@@ -22,7 +22,6 @@ from ..db import get_db
 from ..deps import Ctx, WriteCtx, commit_with_response, csrf_ctx, current_ctx, replay_if_seen, write_ctx
 from ..errors import ApiError
 from ..models import InvitationRequest, OAuthClient, User
-from ..schemas import AccountDeleteIn
 from ..services import (
     accounts,
     alerts,
@@ -33,6 +32,7 @@ from ..services import (
     second_step_removal,
     server_message,
     sign_up,
+    suspension,
 )
 from ..services import oauth_apps as oauth_apps_service
 from ..services.events import audit
@@ -49,6 +49,39 @@ class InvitationIn(BaseModel):
     note: str | None = Field(default=None, max_length=120)
     email: str | None = Field(default=None, min_length=3, max_length=254)
     request_id: uuid.UUID | None = None
+
+
+Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=10, max_length=2000)]
+
+
+class SuspendIn(BaseModel):
+    """Why: the kind and what happened, in the operator's words. The learner reads both. ``closed``: nobody signs in,
+    also not for an export (somebody else got into the account)."""
+
+    ground: Literal["not_allowed", "content", "safety", "other"]
+    reason: Reason
+    closed: bool = False
+
+
+class ResumeIn(BaseModel):
+    """``new_password``: the old password and the passkeys stop working."""
+
+    new_password: bool = False
+
+
+class PlanDeletionIn(BaseModel):
+    """``suspend``: needed while the account is not suspended yet."""
+
+    username: str = Field(max_length=200)
+    suspend: SuspendIn | None = None
+
+
+class DeleteNowIn(BaseModel):
+    """Why it does not wait 14 days. With ``law`` or ``safety`` also the ``reason`` the learner reads."""
+
+    username: str = Field(max_length=200)
+    why: Literal["asked", "law", "safety"]
+    reason: Reason | None = None
 
 
 class SignInLinkIn(BaseModel):
@@ -221,10 +254,16 @@ def _account(db: Session, user: User) -> dict[str, Any]:
 
 @router.post("/accounts/{user_id}/suspend")
 def suspend(
-    user_id: uuid.UUID, background: BackgroundTasks, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)
+    user_id: uuid.UUID,
+    payload: SuspendIn,
+    background: BackgroundTasks,
+    ctx: Ctx = Depends(csrf_ctx),
+    db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    """Signed out everywhere and every assistant disconnected at once; nothing is deleted. The learner is told why and
+    can still export their data or delete the account, unless it is closed completely (services/suspension.py)."""
     _operator(ctx)
-    user = accounts.suspend(db, ctx.user, user_id, ctx.request_id)
+    user = suspension.suspend(db, ctx.user, user_id, payload.ground, payload.reason, payload.closed, ctx.request_id)
     db.commit()
     background.add_task(mail.deliver)
     return _account(db, user)
@@ -232,10 +271,53 @@ def suspend(
 
 @router.post("/accounts/{user_id}/resume")
 def resume(
+    user_id: uuid.UUID,
+    background: BackgroundTasks,
+    payload: ResumeIn | None = None,
+    ctx: Ctx = Depends(csrf_ctx),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """The account works again; a planned deletion ends too."""
+    _operator(ctx)
+    user = suspension.resume(db, ctx.user, user_id, bool(payload and payload.new_password), ctx.request_id)
+    db.commit()
+    background.add_task(mail.deliver)
+    return _account(db, user)
+
+
+@router.post("/accounts/{user_id}/plan-deletion")
+def plan_deletion(
+    user_id: uuid.UUID,
+    payload: PlanDeletionIn,
+    background: BackgroundTasks,
+    ctx: Ctx = Depends(csrf_ctx),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Delete a learner's account in 14 days: the operator confirmed it is them and types the account's sign-in name.
+    It is suspended until then, and the learner is told now and 3 days before."""
+    _operator(ctx)
+    passkeys.require_confirmed(ctx.session)
+    given = payload.suspend
+    user = suspension.plan_deletion(
+        db,
+        ctx.user,
+        user_id,
+        payload.username,
+        (given.ground, given.reason, given.closed) if given else None,
+        ctx.request_id,
+    )
+    db.commit()
+    background.add_task(mail.deliver)
+    return _account(db, user)
+
+
+@router.post("/accounts/{user_id}/keep")
+def keep_account(
     user_id: uuid.UUID, background: BackgroundTasks, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)
 ) -> dict[str, Any]:
+    """Take a planned deletion back; the account stays suspended."""
     _operator(ctx)
-    user = accounts.resume(db, ctx.user, user_id, ctx.request_id)
+    user = suspension.keep(db, ctx.user, user_id, ctx.request_id)
     db.commit()
     background.add_task(mail.deliver)
     return _account(db, user)
@@ -243,13 +325,13 @@ def resume(
 
 @router.post("/accounts/{user_id}/delete", status_code=204)
 def delete_account(
-    user_id: uuid.UUID, payload: AccountDeleteIn, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)
+    user_id: uuid.UUID, payload: DeleteNowIn, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)
 ) -> None:
-    """Delete a learner's account: the operator confirmed it is them and types the account's sign-in name. The
-    account is shut out at once and removed by the worker within minutes (ADR-016 §2)."""
+    """Delete a learner's account at once: the operator confirmed it is them, types the account's sign-in name and says
+    why it does not wait 14 days. It is shut out now and removed by the worker within minutes (ADR-016 §2)."""
     _operator(ctx)
     passkeys.require_confirmed(ctx.session)
-    accounts.delete_account(db, ctx.user, user_id, payload.username, ctx.request_id)
+    accounts.delete_account(db, ctx.user, user_id, payload.username, payload.why, payload.reason, ctx.request_id)
     db.commit()
 
 

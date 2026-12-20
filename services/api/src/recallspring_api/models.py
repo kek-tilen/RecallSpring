@@ -126,7 +126,8 @@ class User(Base):
     # ADR-016 §1 (migration 0065): "operator" manages what belongs to the whole server; everyone else is a
     # "learner". Left unset, a new account becomes the operator when there is none yet (the first account).
     role: Mapped[str] = mapped_column(String(16), nullable=False, server_default="learner")
-    # Set by the operator: the account cannot sign in, its sessions and connector tokens are ended.
+    # Set by the operator: its sessions and connector tokens are ended, and its learner can at most take their
+    # data and go (``suspensions`` says why; services/suspension.py).
     suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # When the account last used RecallSpring, on the web or through an assistant (migration 0066); written at most
     # every 15 minutes (services/operators.touch). Shown to the operator in the accounts view.
@@ -149,6 +150,11 @@ class User(Base):
     def operator(self) -> bool:
         """For the user view (``UserOut.operator``)."""
         return self.role == "operator"
+
+    @property
+    def suspended(self) -> bool:
+        """For the user view: the web app then shows one page only."""
+        return self.suspended_at is not None
 
     __table_args__ = (
         CheckConstraint("role IN ('learner','operator')", name="role"),
@@ -366,6 +372,33 @@ class SecondStepRemoval(Base):
             unique=True,
             postgresql_where=text("cancelled_at IS NULL AND done_at IS NULL"),
         ),
+    )
+
+
+class Suspension(Base):
+    """Why the operator suspended an account, whether nobody signs in to it at all, and when it will be deleted
+    (migration 0082; services/suspension.py). One row for each time; it ends when the account is resumed."""
+
+    __tablename__ = "suspensions"
+
+    id: Mapped[uuid.UUID] = _pk()
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    ground: Mapped[str] = mapped_column(String(16), nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)  # in the operator's words; the learner reads it
+    closed: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"), default=False)
+    created_at: Mapped[datetime] = _created()
+    delete_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reminded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        CheckConstraint("ground IN ('not_allowed','content','safety','other')", name="ground"),
+        Index("uq_suspensions_open", "user_id", unique=True, postgresql_where=text("ended_at IS NULL")),
     )
 
 

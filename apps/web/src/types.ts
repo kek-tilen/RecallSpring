@@ -29,6 +29,8 @@ export interface User {
   explanation_pace?: ExplanationPace;
   /** The operator manages the whole server: backups, transcribers, invitations, accounts (ADR-016). */
   operator?: boolean;
+  /** The operator suspended the account: the app shows one page only (pages/Suspended.tsx). */
+  suspended?: boolean;
   /** The first steps (/welcome) were finished or skipped (2026-12-10); null = Home opens them after sign-in. */
   onboarded_at?: string | null;
 }
@@ -120,6 +122,18 @@ export interface ServerMail {
   test_to_you: boolean;
 }
 
+export type SuspensionGround = "not_allowed" | "content" | "safety" | "other";
+
+/** What a suspended learner reads (GET /auth/suspension). */
+export interface SuspensionView {
+  since: string;
+  ground: SuspensionGround;
+  ground_text: string;
+  reason: string;
+  /** When the account will be deleted, while that is planned. */
+  delete_at: string | null;
+}
+
 export interface ServerAccount {
   id: string;
   username: string;
@@ -129,6 +143,8 @@ export interface ServerAccount {
   bytes: number;
   near_limit: boolean;
   suspended_at: string | null;
+  /** What the operator wrote; null for an account suspended before a reason was needed. */
+  suspension?: { ground: SuspensionGround; reason: string; closed: boolean; delete_at: string | null } | null;
   invited: boolean;
   invitation_note: string | null;
   second_step?: boolean;

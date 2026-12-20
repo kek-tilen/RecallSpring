@@ -494,6 +494,7 @@ def server_round(due: dict[str, float]) -> None:
         restore_requests,
         second_step_removal,
         sign_up,
+        suspension,
         transcription,
     )
 
@@ -512,6 +513,7 @@ def server_round(due: dict[str, float]) -> None:
             transcription.stop_deleted_now,  # transcriptions of deleted recordings (services/transcription.py)
             purge.run_due,  # deleted accounts, Recently deleted after 30 days, old write replays (services/purge.py)
             second_step_removal.run_due,  # the second step of a learner who lost everything, after 72 hours
+            suspension.run_due,  # accounts the operator deletes 14 days after telling the learner
             sign_up.expire,  # sign-ups that were started and not finished (services/sign_up.py)
             mail.expire,  # sent messages after 7 days, ended codes after a day, addresses of used invitations
             restore_requests.expire_closed,  # closed restore requests after 30 days

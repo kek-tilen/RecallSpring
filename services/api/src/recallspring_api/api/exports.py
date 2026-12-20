@@ -1,7 +1,8 @@
 """Export: everything of one learner as plain files (services/exports.py).
 
 Making one and downloading it need the password or a passkey again (2026-12-20): the ZIP holds everything in one
-place, so a session left open on somebody else's computer must not be enough to take it."""
+place, so a session left open on somebody else's computer must not be enough to take it. A suspended learner may too
+(``leaving_ctx``)."""
 
 from __future__ import annotations
 
@@ -14,7 +15,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..deps import Ctx, WriteCtx, commit_with_response, current_ctx, replay_if_seen, write_ctx
+from ..deps import Ctx, WriteCtx, commit_with_response, leaving_ctx, leaving_write_ctx, replay_if_seen
 from ..services import exports, passkeys
 from ..services.export_data import ALL_PARTS
 
@@ -34,12 +35,14 @@ class ExportIn(BaseModel):
 
 
 @router.get("/exports")
-def export_view(ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
+def export_view(ctx: Ctx = Depends(leaving_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
     return exports.view(db, ctx.user)
 
 
 @router.post("/exports", status_code=202)
-def make_export(payload: ExportIn, ctx: WriteCtx = Depends(write_ctx), db: Session = Depends(get_db)) -> JSONResponse:
+def make_export(
+    payload: ExportIn, ctx: WriteCtx = Depends(leaving_write_ctx), db: Session = Depends(get_db)
+) -> JSONResponse:
     if replayed := replay_if_seen(db, ctx, payload):
         return replayed
     passkeys.require_confirmed(ctx.session)
@@ -58,7 +61,7 @@ def make_export(payload: ExportIn, ctx: WriteCtx = Depends(write_ctx), db: Sessi
 
 @router.post("/exports/{export_id}/cancel")
 def cancel_export(
-    export_id: uuid.UUID, ctx: WriteCtx = Depends(write_ctx), db: Session = Depends(get_db)
+    export_id: uuid.UUID, ctx: WriteCtx = Depends(leaving_write_ctx), db: Session = Depends(get_db)
 ) -> JSONResponse:
     if replayed := replay_if_seen(db, ctx, None):
         return replayed
@@ -69,7 +72,7 @@ def cancel_export(
 
 @router.get("/exports/{export_id}/download")
 def download_export(
-    export_id: uuid.UUID, ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db)
+    export_id: uuid.UUID, ctx: Ctx = Depends(leaving_ctx), db: Session = Depends(get_db)
 ) -> FileResponse:
     row = exports.owned(db, ctx.user, export_id)
     passkeys.require_confirmed(ctx.session)

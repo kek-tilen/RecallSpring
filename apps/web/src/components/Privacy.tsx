@@ -26,7 +26,7 @@ export function useOperatorInfo() {
   return useQuery({ queryKey: ["operator-info"], queryFn: () => get<OperatorInfo>("/auth/operator"), staleTime: 10 * 60_000, retry: false });
 }
 
-function Contact({ o }: { o: OperatorInfo }) {
+export function Contact({ o }: { o: OperatorInfo }) {
   if (!o.contact) return null;
   const href = o.contact_kind === "email" ? `mailto:${o.contact}` : o.contact;
   return (

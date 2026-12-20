@@ -27,7 +27,7 @@
 
 <main id="main">
   <h1>Privacy Notice</h1>
-  <p class="meta">Version 10 · 20 December 2026 · RecallSpring 1.x</p>
+  <p class="meta">Version 11 · 20 December 2026 · RecallSpring 1.x</p>
 
   <p>RecallSpring is open-source study software, and anyone can run it on their own server. This notice says what
     RecallSpring does with your data on <strong>any</strong> server that runs it unchanged. Where a choice is the
@@ -52,7 +52,8 @@
     <li><strong>Messages to you:</strong> RecallSpring writes to your address only about your account: a code to
       confirm it, your invitation, a link for a new password when someone asks for one with your address, and a notice when your password, a passkey, two-step sign-in or the address itself changes, when a recovery code is
       used or someone with your password types wrong codes, when an export of your data is made, when the
-      operator makes a sign-in link for you, starts turning off your two-step sign-in, or suspends, resumes or deletes your account. No news, and nothing about
+      operator makes a sign-in link for you, starts turning off your two-step sign-in, or suspends (with the reason),
+      resumes or deletes your account, or plans to. No news, and nothing about
       your studies. A message may name your account, never your courses or anything you wrote, and it has no tracking.
       Its text and address are deleted from RecallSpring once it was sent or given up, the rest of its record after 7
       days. When your address changes, the old one is told and can undo that for 7 days.</li>
@@ -76,7 +77,8 @@
       to keep the service running: restoring a backup you ask for, or fixing a fault. In the app the operator sees
       accounts (sign-in name, when last active, space used, whether two-step sign-in is on, whether it came with an
       invitation and whether it is empty and unused), not their content, and the address an invitation was
-      sent to until it is used; they can suspend or delete an account.</li>
+      sent to until it is used; they can suspend or delete an account. Then RecallSpring keeps the reason they gave and
+      when, and shows it to you.</li>
     <li><strong>If you forget your password</strong> and your server sends email, the sign-in page sends a link to your
       confirmed address. It works once, within 1 hour, and whoever can read that mailbox can use it, so keep the mailbox
       safe. With two-step sign-in on, the link also needs your second step. The page never tells anyone whether an address
@@ -140,7 +142,8 @@
       Focus and History as tables; your settings; and the same records as JSON for another program. Passwords, keys and
       sign-in codes are left out, and so is the answer key of questions you have not answered yet; a file in the ZIP
       lists what is left out and why. You confirm with your password or a passkey, and are told by email when an export
-      is made.</li>
+      is made. This also works while your account is suspended, unless somebody else got into it and it is closed
+      completely.</li>
     <li><strong>Correct it:</strong> edit it in the app. You can also override any AI grade.</li>
     <li><strong>Delete it:</strong> delete courses, files, notes, exams, facts, chats and Focus blocks (they wait 30
       days in <em>Recently deleted</em>, or go at once with <em>Delete now</em>). Questions, answers and grades go with
@@ -160,6 +163,8 @@
     it serves a page, under GitHub's own privacy statement.</p>
 
   <h2>Changes</h2>
+  <p>Version 11, 20 December 2026: why an account is suspended is kept and shown to you, and a suspended account can
+    still export its data.</p>
   <p>Version 10, 20 December 2026: an export holds everything of yours, and a message tells you when one is made.</p>
   <p>Version 9, 19 December 2026: terms of use and the age limit of RecallSpring Cloud, and how an account was made.</p>
   <p>Version 8, 19 December 2026: two-step sign-in: what is kept for it, and how it is turned off when you lost everything.</p>

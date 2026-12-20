@@ -1,11 +1,7 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent, type ReactNode } from "react";
-import { get, request } from "../api";
-import { browserError } from "../passkey";
-import type { ServerAccount, SignInView } from "../types";
-import { SecondCode, secondCodeReady } from "./SecondCode";
-import { confirmWithPasskey, confirmWithPassword, passkeyHere, signInKey } from "./SignInRows";
-import { ErrorNote, Modal } from "./ui";
+import { useState, type ReactNode } from "react";
+import { request } from "../api";
+import type { ServerAccount } from "../types";
+import { ConfirmedForm } from "./ConfirmedForm";
 
 const CHECKS = [
   ["in_person", "In person"],
@@ -62,69 +58,27 @@ function CheckedAction({ title, path, button, children, onClose, onDone }: {
   onClose: () => void;
   onDone: (answer: unknown) => void;
 }) {
-  const qc = useQueryClient();
-  const signIn = useQuery({ queryKey: signInKey, queryFn: () => get<SignInView>("/auth/passkeys") });
   const [checked, setChecked] = useState<string | null>(null);
-  const [password, setPassword] = useState("");
-  const [code, setCode] = useState("");
-  const second = signIn.data?.second_step?.on ? signIn.data.second_step : null;
-  const [error, setError] = useState<unknown>(null);
-  const [busy, setBusy] = useState(false);
-
-  async function run(confirm: () => Promise<SignInView>) {
-    setBusy(true);
-    setError(null);
-    try {
-      qc.setQueryData(signInKey, await confirm());
-      onDone(await request(path, { method: "POST", json: { checked } }));
-    } catch (e) {
-      setError(browserError(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    if (checked && password) void run(() => confirmWithPassword(password, second ? code : ""));
-  }
   return (
-    <Modal open title={title} onClose={onClose}>
-      <form className="stack" style={{ gap: 12 }} onSubmit={submit}>
-        <p className="small" style={{ margin: 0 }}>
-          {children}
-        </p>
-        <fieldset className="plain-fieldset">
-          <legend>How did you check it is them?</legend>
-          {CHECKS.map(([value, label]) => (
-            <label key={value} className="row small" style={{ gap: 8 }}>
-              <input type="radio" name="checked" value={value} checked={checked === value} onChange={() => setChecked(value)} />
-              {label}
-            </label>
-          ))}
-        </fieldset>
-        <label className="field">
-          Your password
-          <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
-        </label>
-        {second && <SecondCode ways={{ app: !!second.app_added_at }} code={code} setCode={setCode} />}
-        {passkeyHere(signIn.data) && (
-          <p className="small" style={{ margin: 0 }}>
-            Or{" "}
-            <button type="button" className="btn small" disabled={!checked || busy} onClick={() => void run(confirmWithPasskey)}>
-              confirm with a passkey
-            </button>
-          </p>
-        )}
-        {error != null && <ErrorNote error={error} />}
-        <div className="row" style={{ justifyContent: "flex-end" }}>
-          <button type="button" className="btn" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="submit" className="btn primary" disabled={!checked || !password || (!!second && !secondCodeReady(code)) || busy}>
-            {busy ? button[1] : button[0]}
-          </button>
-        </div>
-      </form>
-    </Modal>
+    <ConfirmedForm
+      title={title}
+      ready={checked !== null}
+      button={button}
+      action={async () => onDone(await request(path, { method: "POST", json: { checked } }))}
+      onClose={onClose}
+    >
+      <p className="small" style={{ margin: 0 }}>
+        {children}
+      </p>
+      <fieldset className="plain-fieldset">
+        <legend>How did you check it is them?</legend>
+        {CHECKS.map(([value, label]) => (
+          <label key={value} className="row small" style={{ gap: 8 }}>
+            <input type="radio" name="checked" value={value} checked={checked === value} onChange={() => setChecked(value)} />
+            {label}
+          </label>
+        ))}
+      </fieldset>
+    </ConfirmedForm>
   );
 }

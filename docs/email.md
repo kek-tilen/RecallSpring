@@ -5,7 +5,8 @@ RecallSpring works without email. With a mail server it can:
 - send an invitation straight to the person, so only they ever see the link;
 - confirm each account's email address with a six-digit code;
 - tell a learner when their password, a passkey or their address changes, when you make a sign-in link for them
-  (they can cancel it from the message), and when you suspend, resume or delete their account;
+  (they can cancel it from the message), and when you suspend or resume their account (with your
+  reason), plan to delete it, take that back or delete it;
 - send a link to someone who forgot their password;
 - send the code of [open sign-up](open-sign-up.md), if you open it.
 

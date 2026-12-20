@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from .. import clock, setup_link
 from ..config import get_settings
 from ..db import get_db
-from ..deps import Ctx, csrf_ctx, current_ctx
+from ..deps import Ctx, csrf_ctx, leaving_csrf_ctx, leaving_ctx
 from ..errors import ApiError
 from ..models import AuthSession, SecondStep, User
 from ..schemas import FirstRunIn, LoginIn, SessionOut, UserOut
@@ -39,11 +39,11 @@ from ..services import (
     passkeys,
     second_step,
     sign_up,
+    suspension,
     terms,
     timezones,
 )
 from ..services.events import audit
-from ..services.operators import refuse_suspended
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -102,7 +102,7 @@ def _signed_in(
     Every way of signing in ends here (password, passkey, links, first run), so this is also where two-step sign-in is
     asked for: ``second`` is what was given (``app``, ``recovery_code``, ``passkey``). Without it the browser gets no
     session, only a started sign-in. With it, it is them for the usual 5 minutes."""
-    refuse_suspended(user)
+    suspension.refuse_closed(db, user)
     settings = get_settings()
     secure = settings.cookie_secure or request.url.scheme == "https"
     # Waits for someone turning two-step sign-in on this moment, who then ends this session or is seen here.
@@ -248,7 +248,7 @@ def _passkey_of(db: Session, user: User, origin: str | None, purpose: str, given
 
 
 @router.post("/logout", status_code=204)
-def logout(ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)) -> Response:
+def logout(ctx: Ctx = Depends(leaving_csrf_ctx), db: Session = Depends(get_db)) -> Response:
     session = db.merge(ctx.session)
     session.revoked_at = clock.now()
     audit(db, actor_id=ctx.user.id, action="auth.logout", request_id=ctx.request_id)
@@ -260,8 +260,14 @@ def logout(ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)) -> Respo
 
 
 @router.get("/session", response_model=SessionOut)
-def session_info(ctx: Ctx = Depends(current_ctx)) -> SessionOut:
+def session_info(ctx: Ctx = Depends(leaving_ctx)) -> SessionOut:
     return SessionOut(user=UserOut.model_validate(ctx.user), expires_at=ctx.session.expires_at)
+
+
+@router.get("/suspension")
+def suspension_info(ctx: Ctx = Depends(leaving_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Why the account is suspended and, when that is planned, when it will be deleted; null while it is not."""
+    return {"suspension": suspension.view(db, ctx.user)}
 
 
 # ---------------------------------------------------------------- passkeys and password (docs/08 -> Passkeys)
@@ -449,7 +455,7 @@ def confirm_password(
     payload: ConfirmIn,
     request: Request,
     background: BackgroundTasks,
-    ctx: Ctx = Depends(csrf_ctx),
+    ctx: Ctx = Depends(leaving_csrf_ctx),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """ "Confirm it is you" with the password (and a code, with two-step sign-in on): changes to how the account is
@@ -471,7 +477,7 @@ def confirm_password(
 
 @router.post("/confirm/passkey/options")
 def confirm_passkey_options(
-    ctx: Ctx = Depends(csrf_ctx), origin: str | None = Header(default=None), db: Session = Depends(get_db)
+    ctx: Ctx = Depends(leaving_csrf_ctx), origin: str | None = Header(default=None), db: Session = Depends(get_db)
 ) -> JSONResponse:
     body = passkeys.authentication_options(origin, "confirm", db, ctx.user, ctx.session)
     return JSONResponse(body, headers={"Cache-Control": "no-store"})
@@ -481,7 +487,7 @@ def confirm_passkey_options(
 def confirm_passkey(
     payload: PasskeyFinishIn,
     request: Request,
-    ctx: Ctx = Depends(csrf_ctx),
+    ctx: Ctx = Depends(leaving_csrf_ctx),
     origin: str | None = Header(default=None),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
@@ -503,7 +509,7 @@ def confirm_passkey(
 
 
 @router.get("/passkeys")
-def list_passkeys(ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
+def list_passkeys(ctx: Ctx = Depends(leaving_ctx), db: Session = Depends(get_db)) -> dict[str, Any]:
     return _sign_in_view(db, ctx)
 
 

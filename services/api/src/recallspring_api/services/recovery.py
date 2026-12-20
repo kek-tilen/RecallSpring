@@ -12,7 +12,7 @@ from sqlalchemy import Connection, Engine, delete, literal, select, text, update
 from sqlalchemy.orm import Session
 
 from .. import backup, clock
-from ..models import Base, Invitation, SecondStep, Source, TranscriberNode, User
+from ..models import Base, Invitation, SecondStep, Source, Suspension, TranscriberNode, User
 from . import purge, removed
 
 PREFIX = "recallspring-recovery:"
@@ -73,6 +73,8 @@ def prepare(engine: Engine, entries: dict[tuple[str, uuid.UUID], removed.Entry])
         # Two-step sign-in stays on: without passkeys, the app or a recovery code opens the account. Codes used after
         # the backup would work again, so the learner is asked to make new ones (services/second_step.py).
         db.execute(update(SecondStep).values(codes_restored=True))
+        # A planned deletion may have been taken back after the backup: the operator plans it again.
+        db.execute(update(Suspension).values(delete_at=None, reminded_at=None))
         now = clock.now()
         db.execute(
             update(Invitation)

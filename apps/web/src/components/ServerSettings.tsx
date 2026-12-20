@@ -5,8 +5,8 @@ import { ApiError, get, request } from "../api";
 import { bytes, dateLabel, dateTime, plural, relativeDay, timeOnly } from "../format";
 import type { ServerAccount, ServerInvitation, ServerMail, ServerStatus } from "../types";
 import { CopyButton } from "./Copy";
-import { DeleteAccountDialog } from "./DeleteForGood";
 import { RemoveSecondStepDialog, SignInLinkDialog } from "./SignInLinkDialog";
+import { DeleteLearnerDialog, GROUNDS, ResumeDialog, SuspendDialog } from "./SuspendDialogs";
 import { OAuthApps } from "./OAuthApps";
 import { OpenSignUp } from "./OpenSignUp";
 import { MessageToLearners } from "./ServerMessage";
@@ -472,14 +472,9 @@ function Accounts({ items }: { items: ServerAccount[] }) {
   const [removing, setRemoving] = useState<ServerAccount | null>(null);
   const [link, setLink] = useState<{ account: ServerAccount; url: string } | null>(null);
   const refresh = () => void qc.invalidateQueries({ queryKey: KEY });
-  const suspend = useMutation({
-    mutationFn: (id: string) => request(`/server/accounts/${id}/suspend`, { method: "POST" }),
-    onSuccess: () => {
-      setSuspending(null);
-      refresh();
-    },
-  });
+  const [resuming, setResuming] = useState<ServerAccount | null>(null);
   const resume = useMutation({ mutationFn: (id: string) => request(`/server/accounts/${id}/resume`, { method: "POST" }), onSuccess: refresh });
+  const undelete = useMutation({ mutationFn: (id: string) => request(`/server/accounts/${id}/keep`, { method: "POST" }), onSettled: refresh });
   const keep = useMutation({ mutationFn: (id: string) => request(`/server/accounts/${id}/second-step-removal/withdraw`, { method: "POST" }), onSettled: refresh });
   const [onlyEmpty, setOnlyEmpty] = useState(false);
   const empty = items.filter((a) => a.empty_unused).length;
@@ -526,6 +521,18 @@ function Accounts({ items }: { items: ServerAccount[] }) {
                   {bytes(a.bytes)} {a.near_limit && <span className="chip warn">near limit</span>}
                 </td>
                 <td>{a.suspended_at ? <span className="chip bad">Suspended</span> : <span className="chip good">Active</span>}
+                  {a.suspension && (
+                    <div className="tiny muted account-why">
+                      {a.suspension.closed && <div>Closed completely</div>}
+                      {a.suspension.delete_at && <div className="warn-text">Will be deleted on {dateLabel(a.suspension.delete_at)}</div>}
+                      <details>
+                        <summary>Why</summary>
+                        <p>
+                          {GROUNDS.find(([g]) => g === a.suspension?.ground)?.[1]}. {a.suspension.reason}
+                        </p>
+                      </details>
+                    </div>
+                  )}
                   {a.second_step && (
                     <div className="tiny muted" style={{ whiteSpace: "nowrap" }}>
                       Two-step sign-in
@@ -542,9 +549,22 @@ function Accounts({ items }: { items: ServerAccount[] }) {
                   <div className="account-actions">
                   {!a.operator &&
                     (a.suspended_at ? (
-                      <button type="button" className="btn small" disabled={resume.isPending} onClick={() => resume.mutate(a.id)} aria-label={`Resume ${a.username}`}>
-                        Resume
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          className="btn small"
+                          disabled={resume.isPending}
+                          onClick={() => (a.suspension?.closed ? setResuming(a) : resume.mutate(a.id))}
+                          aria-label={`Resume ${a.username}`}
+                        >
+                          {a.suspension?.closed ? "Resume…" : "Resume"}
+                        </button>{" "}
+                        {a.suspension?.delete_at && (
+                          <button type="button" className="btn small" disabled={undelete.isPending} onClick={() => undelete.mutate(a.id)} aria-label={`Do not delete ${a.username}`}>
+                            Do not delete
+                          </button>
+                        )}
+                      </>
                     ) : (
                       <>
                         <button type="button" className="btn small" onClick={() => setLinking(a)} aria-label={`Sign-in link for ${a.username}`}>
@@ -565,7 +585,7 @@ function Accounts({ items }: { items: ServerAccount[] }) {
                           </>
                         )}
                         <button type="button" className="btn small danger" onClick={() => setSuspending(a)} aria-label={`Suspend ${a.username}`}>
-                          Suspend
+                          Suspend…
                         </button>
                       </>
                     ))}
@@ -573,7 +593,7 @@ function Accounts({ items }: { items: ServerAccount[] }) {
                     <>
                       {" "}
                       <button type="button" className="btn small ghost" onClick={() => setDeleting(a)} aria-label={`Delete the account ${a.username}`}>
-                        Delete…
+                        {a.suspension?.delete_at ? "Delete now…" : "Delete…"}
                       </button>
                     </>
                   )}
@@ -594,6 +614,7 @@ function Accounts({ items }: { items: ServerAccount[] }) {
       )}
       {resume.error && <ErrorNote error={resume.error} />}
       {keep.error && <ErrorNote error={keep.error} />}
+      {undelete.error && <ErrorNote error={undelete.error} />}
       {removing && (
         <RemoveSecondStepDialog
           account={removing}
@@ -615,35 +636,36 @@ function Accounts({ items }: { items: ServerAccount[] }) {
         />
       )}
       {deleting && (
-        <DeleteAccountDialog
-          open
+        <DeleteLearnerDialog
           account={deleting}
-          own={false}
           onClose={() => setDeleting(null)}
-          onDeleted={() => {
-            setDeleted(deleting.username);
+          onDone={(how) => {
+            setDeleted(how === "deleted" ? deleting.username : null); // a planned one shows its day in the table
             setDeleting(null);
             refresh();
           }}
         />
       )}
-      <Confirm
-        open={!!suspending}
-        title={`Suspend ${suspending?.username ?? ""}?`}
-        confirmLabel="Suspend"
-        danger
-        busy={suspend.isPending}
-        onConfirm={() => suspending && suspend.mutate(suspending.id)}
-        onClose={() => {
-          setSuspending(null);
-          suspend.reset();
-        }}
-      >
-        <p style={{ marginTop: 0 }}>
-          They are signed out everywhere and their assistants are disconnected at once. Nothing is deleted: Resume lets them sign in again (they connect their assistants again).
-        </p>
-        {suspend.error && <ErrorNote error={suspend.error} />}
-      </Confirm>
+      {suspending && (
+        <SuspendDialog
+          account={suspending}
+          onClose={() => setSuspending(null)}
+          onDone={() => {
+            setSuspending(null);
+            refresh();
+          }}
+        />
+      )}
+      {resuming && (
+        <ResumeDialog
+          account={resuming}
+          onClose={() => setResuming(null)}
+          onDone={() => {
+            setResuming(null);
+            refresh();
+          }}
+        />
+      )}
       <Modal open={!!link} title={`A sign-in link for ${link?.account.username ?? ""}`} onClose={() => setLink(null)}>
         {link && (
           <>

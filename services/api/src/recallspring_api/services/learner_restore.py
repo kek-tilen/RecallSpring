@@ -64,6 +64,7 @@ SKIP = {
     "second_steps",
     "recovery_codes",
     "second_step_removals",
+    "suspensions",
     "sign_in_links",
     "account_notices",
     "mail_codes",

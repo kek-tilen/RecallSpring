@@ -15,7 +15,7 @@ them so that unknown ones can be removed. With two-step sign-in on, the link als
 - an account whose address was put back from a message (addresses.py): someone in an old, broken-into mailbox could
   otherwise put it back and then take the account. It lasts until someone inside the account confirms the address;
   waiting does not help;
-- a suspended account.
+- an account that is closed completely (suspension.py). A suspended learner gets one: they may export their data.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ from ..db import new_session
 from ..errors import ApiError
 from ..models import MailCode, User
 from ..security import hash_password
-from . import account_notices, accounts, addresses, mail, oauth, second_step
+from . import account_notices, accounts, addresses, mail, oauth, second_step, suspension
 from .events import audit
 from .operators import is_operator
 
@@ -109,11 +109,11 @@ def _send_link(db: Session, email: str) -> None:
 
 def _refused(db: Session, user: User) -> tuple[str, str, list[str]] | None:
     """Why this account gets no link: (kind of message, subject, what to do instead)."""
-    if user.suspended_at is not None:
+    if suspension.closed(db, user):
         return (
             "password_link_suspended",
             "Your RecallSpring account is suspended",
-            ["The account is suspended, so its password cannot be changed now. Write to the operator."],
+            ["Nobody can sign in to the account now, so its password cannot be changed. Write to the operator."],
         )
     if is_operator(user) and second_step.find(db, user.id) is None:
         return (
@@ -130,8 +130,8 @@ def _refused(db: Session, user: User) -> tuple[str, str, list[str]] | None:
             "password_link_paused",
             "Your RecallSpring password cannot be changed by email now",
             [
-                "This address was put back from a message, and nobody has confirmed it inside the account since. Until "
-                "then a link by email would be unsafe.",
+                "The account may have been in somebody else's hands, and nobody has confirmed this address inside it "
+                "since. Until then a link by email would be unsafe.",
                 f"Sign in with your password or a passkey and confirm the address in {WHERE} › Email. If you cannot "
                 "sign in, write to the operator.",
             ],

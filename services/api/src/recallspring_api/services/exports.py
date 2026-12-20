@@ -181,11 +181,12 @@ def view(db: Session, user: User) -> dict[str, Any]:
 
 
 def _drive_ready(db: Session, user: User) -> bool:
-    """Whether "To my Drive" is offered: the learner's Drive is connected and they chose "Exports go here too"."""
+    """Whether "To my Drive" is offered: the learner's Drive is connected and they chose "Exports go here too".
+    A suspended learner only downloads."""
     from . import my_drive
 
     conn = my_drive.connection(db, user.id)
-    return conn is not None and conn.exports and conn.state != "revoked"
+    return not user.suspended and conn is not None and conn.exports and conn.state != "revoked"
 
 
 def owned(db: Session, user: User, export_id: uuid.UUID) -> Export:
@@ -265,7 +266,7 @@ def _tell(db: Session, user: User) -> None:
         .where(AuditEvent.actor_id == user.id, AuditEvent.action == "export.created", AuditEvent.occurred_at > today)
     )
     if (made or 0) < TELL_AT_MOST:
-        addresses.tell(db, user, "export_made")
+        addresses.tell(db, user, "export_made_suspended" if user.suspended else "export_made")
 
 
 def cancel(db: Session, user: User, export_id: uuid.UUID) -> Export:

@@ -21,7 +21,7 @@ from .db import get_db
 from .errors import ApiError, request_id_var
 from .models import AuthSession, IdempotencyRecord, User
 from .security import CSRF_HEADER, SESSION_COOKIE, constant_time_equal, find_active_session, sha256_hex
-from .services import accounts
+from .services import accounts, suspension
 from .services.operators import refuse_suspended
 
 
@@ -46,7 +46,7 @@ class WriteCtx(Ctx):
     path: str
 
 
-def current_ctx(request: Request, db: Session = Depends(get_db)) -> Ctx:
+def _session_ctx(request: Request, db: Session, leaving: bool) -> Ctx:
     token = request.cookies.get(SESSION_COOKIE)
     session = find_active_session(db, token) if token else None
     if session is None:
@@ -54,16 +54,40 @@ def current_ctx(request: Request, db: Session = Depends(get_db)) -> Ctx:
     user = db.get(User, session.user_id)
     if user is None:
         raise ApiError(401, "not_authenticated", "Sign in to continue.")
-    refuse_suspended(user)
+    if leaving:
+        suspension.refuse_closed(db, user)
+    else:
+        refuse_suspended(user)
     limits.count_request(user.id)
     accounts.touch(user)
     return Ctx(user=user, session=session, request_id=request_id_var.get())
+
+
+def current_ctx(request: Request, db: Session = Depends(get_db)) -> Ctx:
+    return _session_ctx(request, db, leaving=False)
+
+
+def leaving_ctx(request: Request, db: Session = Depends(get_db)) -> Ctx:
+    """Also for a suspended learner, who may read why, export their data and delete the account. Only the few routes
+    of that page ask for this one; with ``current_ctx`` a route is closed to them (services/suspension.py)."""
+    return _session_ctx(request, db, leaving=True)
 
 
 def csrf_ctx(
     ctx: Ctx = Depends(current_ctx),
     csrf_token: str | None = Header(default=None, alias=CSRF_HEADER),
 ) -> Ctx:
+    return _csrf_checked(ctx, csrf_token)
+
+
+def leaving_csrf_ctx(
+    ctx: Ctx = Depends(leaving_ctx),
+    csrf_token: str | None = Header(default=None, alias=CSRF_HEADER),
+) -> Ctx:
+    return _csrf_checked(ctx, csrf_token)
+
+
+def _csrf_checked(ctx: Ctx, csrf_token: str | None) -> Ctx:
     if ctx.session is None or not csrf_token or not constant_time_equal(sha256_hex(csrf_token), ctx.session.csrf_hash):
         raise ApiError(403, "csrf_failed", "The request could not be verified. Reload the page and retry.")
     return ctx
@@ -72,6 +96,14 @@ def csrf_ctx(
 def write_ctx(
     request: Request,
     ctx: Ctx = Depends(csrf_ctx),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+) -> WriteCtx:
+    return to_write_ctx(request, ctx, idempotency_key)
+
+
+def leaving_write_ctx(
+    request: Request,
+    ctx: Ctx = Depends(leaving_csrf_ctx),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ) -> WriteCtx:
     return to_write_ctx(request, ctx, idempotency_key)

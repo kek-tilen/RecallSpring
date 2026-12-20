@@ -10,7 +10,8 @@ on, everything that asks ``require_operator`` refuses with ``second_step_require
 studies and reaches their own settings, where it is turned on; then it cannot be turned off, only replaced
 (second_step.py). On one's own server it is a suggestion, not a condition.
 
-A suspended account (``users.suspended_at``) cannot sign in, and requests with its sessions or tokens are refused.
+A suspended account (``users.suspended_at``) uses nothing of RecallSpring: requests with its sessions or tokens are
+refused, except for the one page where its learner takes their data and goes (services/suspension.py).
 """
 
 from __future__ import annotations
@@ -60,5 +61,5 @@ def refuse_suspended(user: User) -> None:
         raise ApiError(401, "not_authenticated", "Sign in to continue.")
     if user.suspended_at is not None:
         raise ApiError(
-            403, "account_suspended", "This account is suspended. Ask the operator of this RecallSpring about it."
+            403, "account_suspended", "This account is suspended. Write to the operator of this RecallSpring about it."
         )

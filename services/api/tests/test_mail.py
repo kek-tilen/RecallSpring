@@ -24,7 +24,7 @@ from recallspring_api.main import create_app
 from recallspring_api.models import AuditEvent, Invitation, InvitationRequest, MailCode, MailMessage, User
 from recallspring_api.services import addresses, alerts, mail, purge
 
-from .conftest import PASSWORD, Api, FrozenClock
+from .conftest import PASSWORD, SUSPEND, Api, FrozenClock
 from .test_invitations import NEW_PASSWORD, _learner, _sign_in_link
 
 SITE = "https://study.example.org"
@@ -382,7 +382,7 @@ def test_cancelling_too_late_says_so(owner_api: Api, box: Box) -> None:
 def test_account_changes_are_told_by_email(owner_api: Api, box: Box, monkeypatch: pytest.MonkeyPatch) -> None:
     _, api, user = _ana(box)
     api.post("/auth/password", {"current_password": PASSWORD, "new_password": NEW_PASSWORD})
-    owner_api.post(f"/server/accounts/{user.id}/suspend")
+    owner_api.post(f"/server/accounts/{user.id}/suspend", SUSPEND)
     owner_api.post(f"/server/accounts/{user.id}/resume")
     monkeypatch.setattr(cli.getpass, "getpass", lambda _: PASSWORD)
     assert cli.reset_password("ana") == 0
@@ -400,7 +400,7 @@ def test_the_last_message_outlives_the_account(owner_api: Api, box: Box) -> None
     _, _, user = _ana(box)
     box.fail = OSError("down")
     owner_api.post("/auth/confirm", {"password": PASSWORD})
-    assert owner_api.post(f"/server/accounts/{user.id}/delete", {"username": "ana"}).status_code == 204
+    assert owner_api.post(f"/server/accounts/{user.id}/delete", {"username": "ana", "why": "asked"}).status_code == 204
     purge.run_due()
     with new_session() as db:
         assert db.get(User, user.id) is None

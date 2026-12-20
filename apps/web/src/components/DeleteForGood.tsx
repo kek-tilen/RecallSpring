@@ -3,11 +3,9 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router";
 import { get, request } from "../api";
 import { bytes } from "../format";
-import { browserError } from "../passkey";
 import { useSession } from "../queries";
-import type { SignInView, SpaceUsage } from "../types";
-import { SecondCode, secondCodeReady } from "./SecondCode";
-import { confirmWithPasskey, confirmWithPassword, passkeyHere, signInKey } from "./SignInRows";
+import type { SpaceUsage } from "../types";
+import { ConfirmedForm, nameMatches } from "./ConfirmedForm";
 import { ErrorNote, Modal } from "./ui";
 
 /**
@@ -72,7 +70,7 @@ export function TypedDeleteDialog({
         </div>
         <label className="field">
           {label}
-          <input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} data-autofocus />
+          <input type="text" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} data-autofocus />
         </label>
         {error != null && <ErrorNote error={error} />}
         <div className="row" style={{ justifyContent: "flex-end" }}>
@@ -166,114 +164,54 @@ export function YourSpaceRow() {
 
 // ---------------------------------------------------------------- deleting an account
 
-/**
- * Delete an account: the learner's own (Account & system) or, for the operator, a learner's (Settings › Server).
- * Asks for the account's sign-in name and for the password (or a passkey) of whoever is signed in.
- */
-export function DeleteAccountDialog({
-  open,
-  account,
-  own,
-  onClose,
-  onDeleted,
-}: {
-  open: boolean;
-  account: { id?: string; username: string };
-  own: boolean;
-  onClose: () => void;
-  onDeleted: () => void;
-}) {
-  const signIn = useQuery({ queryKey: signInKey, queryFn: () => get<SignInView>("/auth/passkeys"), enabled: open });
+/** Delete my account: asks for the sign-in name, and for the password or a passkey. */
+function DeleteMyAccountDialog({ username, leaving, onClose, onDeleted }: { username: string; leaving: boolean; onClose: () => void; onDeleted: () => void }) {
   const [typed, setTyped] = useState("");
-  const [password, setPassword] = useState("");
-  const [code, setCode] = useState("");
-  const second = signIn.data?.second_step?.on ? signIn.data.second_step : null;
-  const [error, setError] = useState<unknown>(null);
-  const [busy, setBusy] = useState(false);
-  const nameOk = typed.trim().toLowerCase() === account.username.toLowerCase();
-  const close = () => {
-    setTyped("");
-    setPassword("");
-    setCode("");
-    setError(null);
-    onClose();
-  };
-  async function run(confirm: () => Promise<unknown>) {
-    setBusy(true);
-    setError(null);
-    try {
-      await confirm();
-      const path = own ? "/settings/account/delete" : `/server/accounts/${account.id}/delete`;
-      await request<void>(path, { method: "POST", json: { username: typed.trim() } });
-      setTyped("");
-      setPassword("");
-      onDeleted();
-    } catch (e) {
-      setError(browserError(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    if (nameOk && password) void run(() => confirmWithPassword(password, second ? code : ""));
-  }
   return (
-    <Modal open={open} title={own ? "Delete your account?" : `Delete the account ${account.username}?`} onClose={close}>
-      <form className="stack" style={{ gap: 12 }} onSubmit={submit}>
-        <div className="small stack" style={{ gap: 8 }}>
-          {own ? (
-            <>
-              <p style={{ margin: 0 }}>
-                <strong>This cannot be undone.</strong> At once you are signed out everywhere and your assistants are disconnected. Within 24
-                hours everything of yours is removed: courses, files, notes, answers, grades, chats, exams and history.
-              </p>
-              <p style={{ margin: 0 }}>
-                Want a copy first? <Link to="/settings#export" onClick={close}>Export my data</Link> (one ZIP with everything).
-              </p>
-            </>
-          ) : (
-            <p style={{ margin: 0 }}>
-              <strong>This cannot be undone.</strong> They are signed out at once and their assistants are disconnected. Within 24 hours
-              everything of theirs is removed: courses, files, notes, answers, grades, chats, exams and history.
-            </p>
-          )}
-        </div>
-        <label className="field">
-          Type {own ? "your" : "their"} sign-in name <strong>{account.username}</strong>
-          <input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} data-autofocus />
-        </label>
-        <label className="field">
-          {own ? "Password" : "Your password"}
-          <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
-        </label>
-        {second && <SecondCode ways={{ app: !!second.app_added_at }} code={code} setCode={setCode} />}
-        {passkeyHere(signIn.data) && (
-          <p className="small" style={{ margin: 0 }}>
-            Or{" "}
-            <button type="button" className="btn small" disabled={!nameOk || busy} onClick={() => void run(confirmWithPasskey)}>
-              confirm with a passkey
-            </button>
-          </p>
-        )}
-        <p className="tiny muted" style={{ margin: 0 }}>
-          The server's backups keep a copy until they expire. The audit keeps only that an account was deleted, and when.
+    <ConfirmedForm
+      title="Delete your account?"
+      ready={nameMatches(typed, username)}
+      button={["Delete my account", "Deleting…"]}
+      danger
+      passwordLabel="Password"
+      note="The server's backups keep a copy until they expire. The audit keeps only that an account was deleted, and when."
+      action={async () => {
+        await request<void>("/settings/account/delete", { method: "POST", json: { username: typed.trim() } });
+        onDeleted();
+      }}
+      onClose={onClose}
+    >
+      <div className="small stack" style={{ gap: 8 }}>
+        <p style={{ margin: 0 }}>
+          <strong>This cannot be undone.</strong> At once you are signed out everywhere and your assistants are disconnected. Within 24 hours
+          everything of yours is removed: courses, files, notes, answers, grades, chats, exams and history.
         </p>
-        {error != null && <ErrorNote error={error} />}
-        <div className="row" style={{ justifyContent: "flex-end" }}>
-          <button type="button" className="btn" onClick={close}>
-            Cancel
-          </button>
-          <button type="submit" className="btn danger" disabled={!nameOk || !password || (!!second && !secondCodeReady(code)) || busy}>
-            {busy ? "Deleting…" : own ? "Delete my account" : "Delete account"}
-          </button>
-        </div>
-      </form>
-    </Modal>
+        <p style={{ margin: 0 }}>
+          Want a copy first?{" "}
+          {leaving ? (
+            "Make an export and download it before you delete the account."
+          ) : (
+            <>
+              <Link to="/settings#export" onClick={onClose}>
+                Export my data
+              </Link>{" "}
+              (one ZIP with everything).
+            </>
+          )}
+        </p>
+      </div>
+      <label className="field">
+        <span>
+          Type your sign-in name <strong>{username}</strong>
+        </span>
+        <input type="text" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} data-autofocus />
+      </label>
+    </ConfirmedForm>
   );
 }
 
-export function DeleteMyAccountRow() {
+/** `leaving`: on the page of a suspended learner. */
+export function DeleteMyAccountRow({ leaving = false }: { leaving?: boolean }) {
   const session = useSession();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -302,17 +240,18 @@ export function DeleteMyAccountRow() {
       <button type="button" className="btn small danger" onClick={() => setOpen(true)}>
         Delete my account…
       </button>
-      <DeleteAccountDialog
-        open={open}
-        account={{ username: user.username }}
-        own
-        onClose={() => setOpen(false)}
-        onDeleted={() => {
-          // A full load: nothing of the deleted account stays in this tab's memory.
-          qc.clear();
-          window.location.replace("/login?account=deleted");
-        }}
-      />
+      {open && (
+        <DeleteMyAccountDialog
+          username={user.username}
+          leaving={leaving}
+          onClose={() => setOpen(false)}
+          onDeleted={() => {
+            // A full load: nothing of the deleted account stays in this tab's memory.
+            qc.clear();
+            window.location.replace("/login?account=deleted");
+          }}
+        />
+      )}
     </div>
   );
 }

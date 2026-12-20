@@ -47,6 +47,10 @@ Decisions of 2026-12-06:
 - **Accounts view** (operator): user name, created, last active, storage used, suspended or not. *Suspend* ends
   every session and revokes every connector token; *Delete account* is the learner's own flow (§2) or the
   operator's with the same confirmation.
+  - *A suspended learner (2026-12-20):* reads why, exports their data or deletes the account, and nothing else. The
+    operator must give a reason. An account somebody else got into is closed completely instead.
+  - *The operator's deletion (2026-12-20)* waits 14 days, with the account suspended and the learner told twice, unless
+    the learner asked for it or the law or somebody's safety does not let it wait.
 - **Getting back in:** for the beta the operator resets a password (`recallspring reset-password` or the accounts
   view, which shows a one-time setup link instead of a password). Where email is set up, a
   learner does it themselves (below). Two-step sign-in (below) came before open sign-up (2026-12-18).

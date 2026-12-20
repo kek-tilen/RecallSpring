@@ -82,7 +82,8 @@ function useConfirm(why: string) {
   };
 }
 
-export function ExportRow() {
+/** `leaving`: on the page of a suspended learner, who has no Today that would tell them. */
+export function ExportRow({ leaving = false }: { leaving?: boolean }) {
   const qc = useQueryClient();
   const view = useQuery({
     queryKey: KEY,
@@ -119,7 +120,7 @@ export function ExportRow() {
       {panel && v && (
         <div className="assistant-steps stack" style={{ gap: 10 }}>
           {active && c ? (
-            <Running c={c} onStop={() => stop.mutate(c.id)} stopping={stop.isPending} />
+            <Running c={c} leaving={leaving} onStop={() => stop.mutate(c.id)} stopping={stop.isPending} />
           ) : ready && c && !newOne ? (
             <Ready c={c} keepHours={v.keep_hours} onNew={() => setNewOne(true)} onRemove={() => stop.mutate(c.id)} />
           ) : (
@@ -281,13 +282,13 @@ function Choose({ v, onDone, onCancel }: { v: ExportView; onDone: () => void; on
   );
 }
 
-function Running({ c, onStop, stopping }: { c: ExportItem; onStop: () => void; stopping: boolean }) {
+function Running({ c, leaving, onStop, stopping }: { c: ExportItem; leaving: boolean; onStop: () => void; stopping: boolean }) {
   const p = c.progress;
   const pct = p?.total_files ? Math.round((100 * p.done_files) / p.total_files) : 0;
   return (
     <>
       <p className="small" style={{ margin: 0 }}>
-        Putting it together. You can leave this page; Today says when it is ready.
+        Putting it together. {leaving ? "You can close this page and come back for it later." : "You can leave this page; Today says when it is ready."}
       </p>
       <progress max={100} value={pct} aria-label="Export progress" style={{ width: "100%" }} />
       <p className="tiny muted" role="status" style={{ margin: 0 }}>

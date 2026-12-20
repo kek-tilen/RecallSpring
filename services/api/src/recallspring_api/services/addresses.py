@@ -11,7 +11,8 @@ quietly. Undoing signs the account out everywhere.
 
 It also works for someone who broke into the old mailbox, perhaps the very reason the address was changed. So an
 address that was put back gets notices again but no link for a new password (new_password.py) until someone signed in,
-with the password or a passkey, says it is theirs (``keep``) or confirms another one. Waiting does not help.
+with the password or a passkey, says it is theirs (``keep``) or confirms another one. Waiting does not help. The same
+holds after the operator resumed an account somebody else got into (suspension.py).
 
 **Notices** go to the confirmed address when the password, a passkey or the address changes, and when the operator
 makes a sign-in link (which can be cancelled from the message), suspends or deletes the account, and when two-step
@@ -562,15 +563,23 @@ NOTICES: dict[str, tuple[str, str, str]] = {  # kind: (subject, what happened, w
         "make an export: a copy of your data to download or to send to your cloud folder. It is kept for 24 hours.",
         "If it was you, you do not need to do anything. " + NOT_YOU,
     ),
-    "suspended": (
-        "Your RecallSpring account is suspended",
-        "The operator suspended your RecallSpring account {name}: you cannot sign in for now. Nothing was deleted.",
-        "Write to the operator if you have questions.",
+    "export_made_suspended": (  # they cannot change anything themselves
+        "A copy of your RecallSpring data was made",
+        "Somebody signed in to your suspended RecallSpring account {name} and confirmed it with the password or a "
+        "passkey to make an export: a copy of your data to download. It is kept for 24 hours.",
+        "If it was you, you do not need to do anything. If it was not you, write to the operator at once.",
     ),
     "resumed": (
         "Your RecallSpring account works again",
-        "The operator resumed your RecallSpring account {name}. You can sign in again.",
+        "The operator resumed your RecallSpring account {name}. Everything works again.",
         "Connect your assistants again if you use them.",
+    ),
+    "resumed_new_password": (
+        "Your RecallSpring account works again",
+        "The operator resumed your RecallSpring account {name}. Your earlier password and your passkeys no longer open "
+        "it, because somebody else may have had them.",
+        "The operator gives you a link to choose a new password. Then look through what else opens your account in "
+        "Settings › Account & system › Sign-in, and confirm your email address there.",
     ),
     "deleted_by_you": (
         "Your RecallSpring account is being deleted",
@@ -585,7 +594,7 @@ NOTICES: dict[str, tuple[str, str, str]] = {  # kind: (subject, what happened, w
 }
 
 
-def tell(db: Session, user: User, kind: str) -> None:
+def tell(db: Session, user: User, kind: str, why: str | None = None) -> None:
     """Queue a notice to the account's confirmed address, if it has one. Never refuses what it is about."""
     if not user.email or not mail.ready():
         return
@@ -596,7 +605,7 @@ def tell(db: Session, user: User, kind: str) -> None:
         kind,
         user.email,
         subject,
-        [what.format(name=user.username), then],
+        [what.format(name=user.username), *([f"Why: {why}"] if why else []), then],
         user_id=None if gone else user.id,
         expires_at=clock.now() + timedelta(days=1) if gone else None,
         notice=True,

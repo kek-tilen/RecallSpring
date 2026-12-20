@@ -21,7 +21,7 @@ from recallspring_api.models import AuditEvent, SecondStep, SecondStepRemoval, U
 from recallspring_api.services import alerts, mail, second_step, second_step_removal
 
 from . import test_second_step as steps
-from .conftest import PASSWORD, Api, FrozenClock, make_user
+from .conftest import PASSWORD, SUSPEND, Api, FrozenClock, make_user
 from .test_mail import Box, _ana, _post, box  # noqa: F401  (box is the fixture)
 from .test_second_step import _browser, _confirm, _delete, _row, _signed_in, _state, _turn_on_with_app, _use
 from .test_second_step import app as _app
@@ -285,7 +285,7 @@ def test_it_ends_when_there_is_nothing_left_to_take_off(operator: Api, frozen: F
     if how == "turned_off":
         assert _delete(api, "/auth/second-step").status_code == 200
     else:
-        assert operator.post(f"/server/accounts/{ana.id}/suspend").status_code == 200
+        assert operator.post(f"/server/accounts/{ana.id}/suspend", SUSPEND).status_code == 200
         assert _start(operator, ana).json()["code"] == "account_suspended"
     assert _waits(operator, "ana") is None
     frozen.advance(hours=73)

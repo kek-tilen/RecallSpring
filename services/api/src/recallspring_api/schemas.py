@@ -43,6 +43,8 @@ class UserOut(_Out):
     explanation_pace: ExplanationPace = "auto"
     # ADR-016 §1: the operator manages the whole server (backups, transcribers, invitations, accounts).
     operator: bool = False
+    # The operator suspended the account: only its data can be taken (GET /auth/suspension says why).
+    suspended: bool = False
     # The first steps were finished or skipped (2026-12-10); null = the web app opens /welcome after sign-in.
     onboarded_at: datetime | None = None
 

@@ -35,7 +35,7 @@ from recallspring_api.models import (
 )
 from recallspring_api.services import purge, space
 
-from .conftest import PASSWORD, Api, FrozenClock, make_user, run_pending
+from .conftest import PASSWORD, SUSPEND, Api, FrozenClock, make_user, run_pending
 
 TEXT = b"# Glycolysis\n\nGlucose is split into two pyruvate molecules in the cytoplasm.\n"
 
@@ -263,7 +263,9 @@ def test_your_space_counts_each_kind(owner_api: Api) -> None:
 
 def test_a_learner_deletes_their_account_and_the_worker_removes_everything(owner_api: Api) -> None:
     api, user = _learner()
-    assert owner_api.post(f"/server/accounts/{user.id}/suspend").status_code == 200  # the operator's own entries
+    assert (
+        owner_api.post(f"/server/accounts/{user.id}/suspend", SUSPEND).status_code == 200
+    )  # the operator's own entries
     assert owner_api.post(f"/server/accounts/{user.id}/resume").status_code == 200
     assert api.login("marko").status_code == 200
     source = _upload(api, _course(api, "Mine"))
@@ -316,18 +318,20 @@ def test_the_only_operator_cannot_delete_their_own_account(owner_api: Api) -> No
 def test_the_operator_deletes_a_learners_account(owner_api: Api) -> None:
     api, user = _learner()
     path = f"/server/accounts/{user.id}/delete"
-    not_confirmed = owner_api.post(path, {"username": "marko"})
+    not_confirmed = owner_api.post(path, {"username": "marko", "why": "asked"})
     assert not_confirmed.status_code == 403 and not_confirmed.json()["code"] == "confirm_required"
     _confirm(owner_api)
-    assert owner_api.post(path, {"username": "someone"}).json()["code"] == "confirm_mismatch"
-    assert api.post(f"/server/accounts/{user.id}/delete", {"username": "marko"}).status_code == 403  # not an operator
-    assert owner_api.post(path, {"username": "Marko"}).status_code == 204
+    assert owner_api.post(path, {"username": "someone", "why": "asked"}).json()["code"] == "confirm_mismatch"
+    assert (
+        api.post(f"/server/accounts/{user.id}/delete", {"username": "marko", "why": "asked"}).status_code == 403
+    )  # not an operator
+    assert owner_api.post(path, {"username": "Marko", "why": "asked"}).status_code == 204
     assert api.get("/auth/session").status_code == 401
-    assert owner_api.post(path, {"username": "marko"}).status_code == 404  # already on its way out
+    assert owner_api.post(path, {"username": "marko", "why": "asked"}).status_code == 404  # already on its way out
     with new_session() as db:
         owner = db.scalar(select(User).where(User.username == "owner"))
         assert owner is not None
-    own = owner_api.post(f"/server/accounts/{owner.id}/delete", {"username": "owner"})
+    own = owner_api.post(f"/server/accounts/{owner.id}/delete", {"username": "owner", "why": "asked"})
     assert own.status_code == 409
     purge.run_due()
     assert _count(User) == 1
