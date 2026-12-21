@@ -105,8 +105,11 @@ export function Upload({
   folderId,
   onImported,
   category: startCategory = "material",
+  compact = false,
 }: {
   courseId?: string;
+  /** The file formats behind "What can I add?" (Today, 2026-12-21). */
+  compact?: boolean;
   folderId?: string | null;
   /** What new files are filed as at first (e.g. "past_paper" from "Add old paper" on an exam). */
   category?: MaterialCategory;
@@ -126,6 +129,21 @@ export function Upload({
   const limits = useUploadLimits();
   const chosen = fixedCourse ?? (courseId || courses.data?.[0]?.id || "");
   const groups = limits.data?.extensions;
+  const used = limits.data && (
+    <span className="small muted">
+      Library: {bytes(limits.data.library_used_bytes)} of {bytes(limits.data.library_bytes)} used.
+      {!limits.data.page_renderer_available &&
+        " With LibreOffice installed on the RecallSpring computer, your assistant can also look at whole slides and Word pages."}
+    </span>
+  );
+  const formats = (
+    <span className="small">
+      PDF, Word, PowerPoint, Excel, OpenDocument, Markdown, text, CSV, subtitles (.srt, .vtt), notebooks (.ipynb),
+      LaTeX, code, or photos. Up to {bytes(limits.data?.document_bytes ?? 100 * MB)} per document and{" "}
+      {bytes(limits.data?.text_bytes ?? 10 * MB)} per text file; large photos are shrunk so your assistant can look at them.
+      Folders inside a folder or ZIP become library folders.
+    </span>
+  );
   const accept =
     (groups ? [...groups.document, ...groups.text, ...groups.image, ...(groups.audio ?? [])].join(",") : FALLBACK_ACCEPT) + ",.zip";
   const allowed = new Set(accept.split(","));
@@ -256,12 +274,7 @@ export function Upload({
         onDrop={drop}
       >
         <strong style={{ color: "var(--ink)" }}>Drop lecture files, notes, photos, a whole folder or a ZIP here</strong>
-        <span className="small">
-          PDF, Word, PowerPoint, Excel, OpenDocument, Markdown, text, CSV, subtitles (.srt, .vtt), notebooks (.ipynb),
-          LaTeX, code, or photos. Up to {bytes(limits.data?.document_bytes ?? 100 * MB)} per document and{" "}
-          {bytes(limits.data?.text_bytes ?? 10 * MB)} per text file; large photos are shrunk so your assistant can look at them.
-          Folders inside a folder or ZIP become library folders.
-        </span>
+        {compact ? null : formats}
         <div className="row" style={{ gap: 8, justifyContent: "center" }}>
           <button type="button" className="btn small" onClick={() => input.current?.click()} disabled={upload.isPending}>
             Choose files
@@ -298,12 +311,14 @@ export function Upload({
           }}
         />
       </div>
-      {limits.data && (
-        <span className="small muted">
-          Library: {bytes(limits.data.library_used_bytes)} of {bytes(limits.data.library_bytes)} used.
-          {!limits.data.page_renderer_available &&
-            " With LibreOffice installed on the RecallSpring computer, your assistant can also look at whole slides and Word pages."}
-        </span>
+      {compact ? (
+        <details className="settings-details small">
+          <summary>What can I add?</summary>
+          {formats}
+          {used}
+        </details>
+      ) : (
+        used
       )}
       {localError && <div className="notice warn">{localError}</div>}
       {upload.error && <ErrorNote error={upload.error} />}

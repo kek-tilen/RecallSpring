@@ -102,8 +102,13 @@ export const useWeek = (weeksAgo: number) =>
 export const useBackup = (enabled = true) =>
   useQuery({ queryKey: keys.backup, queryFn: () => get<BackupStatus>("/settings/backup"), enabled });
 export const useConnector = () => useQuery({ queryKey: keys.connector, queryFn: () => get<ConnectorSettings>("/settings/connector") });
-export const useAssistants = () =>
-  useQuery({ queryKey: keys.assistants, queryFn: () => get<AssistantsStatus>("/settings/assistants"), staleTime: 60_000 });
+export const useAssistants = (poll = false) =>
+  useQuery({
+    queryKey: keys.assistants,
+    queryFn: () => get<AssistantsStatus>("/settings/assistants"),
+    staleTime: 60_000,
+    refetchInterval: poll ? 5000 : false, // Today › Connect notices the first connection by itself (2026-12-21)
+  });
 
 export const useFolders = (courseId?: string) =>
   useQuery({ queryKey: keys.folders(courseId), queryFn: () => get<Folder[]>("/folders", { course_id: courseId }) });

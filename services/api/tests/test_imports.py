@@ -237,10 +237,13 @@ def test_staged_exports_expire(owner_api: Api, frozen: FrozenClock) -> None:
 def test_study_preferences_are_kept_and_given_to_claude(owner_api: Api, conn: ConnectorApi) -> None:
     course = owner_api.post("/courses", {"title": "Biochemistry"}).json()["id"]
     assert owner_api.get("/settings/preferences").json()["text"] == ""
-    assert conn.get(f"/courses/{course}/context").json()["learner_preferences"] is None
+    first = conn.get(f"/courses/{course}/context").json()
+    assert first["learner_preferences"] is None
+    assert "ask once" in first["ask_how_they_study"]  # 2026-12-21: the first study session asks, not the first run
     text = "  Ask me questions before explaining.  "
     put = owner_api.client.put("/api/v1/settings/preferences", json={"text": text}, headers=owner_api.headers())
     assert put.status_code == 200 and put.json()["text"] == "Ask me questions before explaining."
+    assert "ask_how_they_study" not in conn.get(f"/courses/{course}/context").json()
     prefs = conn.get(f"/courses/{course}/context").json()["learner_preferences"]
     assert prefs["text"] == "Ask me questions before explaining." and "never override" in prefs["how_to_use"]
     long = owner_api.client.put("/api/v1/settings/preferences", json={"text": "x" * 4001}, headers=owner_api.headers())

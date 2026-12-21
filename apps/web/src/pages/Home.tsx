@@ -1,20 +1,23 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { request } from "../api";
 import { assistantWords, useAssistant, type AssistantWords } from "../assistant";
+import { RemoteSteps, useConnectorPoll } from "../components/Assistants";
+import { CopyButton } from "../components/Copy";
+import { HowItWorks } from "../components/HowItWorks";
 import { EventList } from "./History";
 import { ServerMessageNotice } from "../components/ServerMessage";
 import { StudyIn } from "../components/StudyIn";
 import { Upload } from "../components/Upload";
 import { WaitingForGrade } from "../components/WaitingForGrade";
 import { WaitingForOk } from "../components/WaitingForOk";
-import { Async, Card, Empty, ErrorNote, StudyChip } from "../components/ui";
+import { Async, Card, Empty, ErrorNote, Modal, StudyChip } from "../components/ui";
 import { longToday, nextDays, plural, shortDay } from "../format";
 import { useAssistants, useCourses, useDashboard, useDueCount, useFocusSummary, useSession } from "../queries";
 import { CourseDot, cc } from "../components/organise";
 import { usePomodoro } from "../components/Pomodoro";
-import type { AttentionItem, Dashboard, FocusSummary, PlanItem, TargetCapacity } from "../types";
+import type { AssistantKey, AttentionItem, Dashboard, FocusSummary, PlanItem, TargetCapacity, User } from "../types";
 
 // Home (ADR-012, owner 2026-11-23: variants A1 + A2): a calm two-column top (greeting, one sentence, one next step,
 // the week) and "Today in detail" below, open by default. No streaks or other pressure counters.
@@ -164,7 +167,9 @@ export function todaySentence(d: Dashboard): string {
     d.plan.items.length === 0
       ? d.plan.exam_today?.length
         ? "Nothing else is planned today."
-        : "Nothing is planned for today, so you're free to explore."
+        : d.counts.sources + d.counts.concepts === 0
+          ? "Add material to a course, and the plan starts from it." // not "free to explore": nothing can be planned yet
+          : "Nothing is planned for today, so you're free to explore."
       : `Today's plan is about ${d.plan.planned_minutes} minutes.`;
   return exam ? `${exam} ${work}` : work;
 }
@@ -587,7 +592,7 @@ function PlanCard({ d }: { d: Dashboard }) {
         </p>
       )}
       {d.plan.items.length === 0 ? (
-        <p className="muted">You're caught up. Continue a topic or browse your library.</p>
+        !d.plan.message && <p className="muted">You're caught up. Continue a topic or browse your library.</p>
       ) : (
         <ul className="list">
           {d.plan.items.map((item) => (
@@ -781,6 +786,157 @@ function ConnectAssistantNote({ userId }: { userId: string }) {
   );
 }
 
+/*
+ * Getting started (2026-12-21, X5): until the learner has studied anything, Today is the greeting and one next step,
+ * from what is true (connected, a course, material). Everything else appears once it is first needed; "Show everything"
+ * turns this off for good in this browser.
+ */
+const GETTING_STARTED_OFF = "rs-getting-started-off";
+export const PLAN_PROMPT = "Plan my semester with RecallSpring. My courses are … and my midterms and exams are on …";
+
+/** Anything of the learner's own learning: then Today is the normal one. */
+export function hasStarted(d: Dashboard): boolean {
+  const c = d.counts;
+  return c.answers + c.notes + c.grades + c.simulations + (c.facts ?? 0) > 0 || d.plan.items.length > 0;
+}
+
+type Step = "connect" | "course" | "material" | "study";
+
+/** The steps for this learner and the one they are on. */
+export function gettingStartedStep(d: Dashboard, withAssistant: boolean, connected: boolean): { steps: Step[]; now: Step } {
+  const steps: Step[] = withAssistant ? ["connect", "course", "material", "study"] : ["course", "material", "study"];
+  const now: Step =
+    withAssistant && !connected ? "connect" : d.counts.courses === 0 ? "course" : d.counts.sources + d.counts.concepts === 0 ? "material" : "study";
+  return { steps, now };
+}
+
+function readOff(userId: string): boolean {
+  try {
+    return window.localStorage.getItem(GETTING_STARTED_OFF) === userId;
+  } catch {
+    return false;
+  }
+}
+
+function chosenKeys(user: User): AssistantKey[] {
+  return user.assistant === "mix" ? (user.assistant_mix ?? []) : user.assistant ? [user.assistant] : [];
+}
+
+function GettingStarted({ d, user, onShowAll }: { d: Dashboard; user: User; onShowAll: () => void }) {
+  const assistants = useAssistants(true);
+  const a = useAssistant();
+  const courses = useCourses();
+  const navigate = useNavigate();
+  const [how, setHow] = useState(false);
+  const items = assistants.data?.items ?? [];
+  const chosen = chosenKeys(user);
+  const connected = items.some((i) => i.connected);
+  const { steps, now } = gettingStartedStep(d, chosen.length > 0 || connected, connected);
+  const toConnect = chosen.find((k) => !items.find((i) => i.key === k)?.connected) ?? chosen[0] ?? null;
+  const words = assistantWords(now === "connect" ? toConnect : (a.key ?? chosen[0] ?? null)); // a mix names its first
+  const course = (courses.data ?? []).find((c) => c.kind !== "interest") ?? courses.data?.[0];
+  const newCourse = () => navigate("/courses", { state: { newCourse: true } });
+  const at = steps.indexOf(now);
+  return (
+    <section className="getting-started" aria-labelledby="gs-title">
+      <p className="gs-progress">
+        Getting started · {at + 1} of {steps.length}
+        <span className="gs-dots" aria-hidden="true">
+          {steps.map((s, i) => (
+            <span key={s} className={i < at ? "done" : i === at ? "now" : ""} />
+          ))}
+        </span>
+      </p>
+      <div className="gs-card">
+        {now === "connect" && toConnect && <ConnectStep assistant={toConnect} words={words} />}
+        {now === "course" &&
+          (words.key ? (
+            <>
+              <h2 id="gs-title">Plan your semester {words.where}</h2>
+              <p>{firstCourseHint(words)}</p>
+              <div className="gs-copy">
+                <code>{PLAN_PROMPT}</code>
+                <CopyButton text={PLAN_PROMPT} />
+              </div>
+            </>
+          ) : (
+            <>
+              <h2 id="gs-title">Add your first course</h2>
+              <p>A university course with its exams, or a personal interest. Its material and dates come next.</p>
+              <button type="button" className="btn primary" onClick={newCourse}>
+                New course
+              </button>
+            </>
+          ))}
+        {now === "material" && (
+          <>
+            <h2 id="gs-title">Add your material{d.counts.courses === 1 && course ? ` to ${course.title}` : ""}</h2>
+            <p>
+              Slides, notes, recordings or a whole folder.{" "}
+              {words.key ? `${words.Name} teaches from it and cites it; you can also ask ${words.name} to import it.` : "Everything you study starts from it."}
+            </p>
+            <Upload compact courseId={d.counts.courses === 1 ? course?.id : undefined} />
+          </>
+        )}
+        {now === "study" && course && (
+          <>
+            <h2 id="gs-title">Start studying {course.title}</h2>
+            <p>
+              {words.key ? (
+                <>
+                  {continueHint(words, course.title)} {words.Name} explains the first topic from your material, then asks you about it.
+                </>
+              ) : (
+                <>
+                  Open <Link to={`/courses/${course.id}`}>{course.title}</Link> to read your material and write your first note. An assistant can
+                  explain it and ask you about it: <Link to="/welcome">connect one</Link> any time.
+                </>
+              )}
+            </p>
+          </>
+        )}
+      </div>
+      <p className="gs-foot small">
+        {(now === "connect" || now === "course") && words.key && (
+          <button type="button" className="link-button" onClick={newCourse}>
+            Add a course yourself
+          </button>
+        )}
+        {now === "course" && !words.key && <Link to="/welcome">Studying with an assistant? Connect one</Link>}
+        <button type="button" className="link-button" onClick={() => setHow(true)}>
+          How it works (1 min)
+        </button>
+        <button type="button" className="link-button" onClick={onShowAll}>
+          Show everything
+        </button>
+      </p>
+      <Modal open={how} title="How you learn here" onClose={() => setHow(false)} wide>
+        <p className="muted">Your assistant teaches; RecallSpring remembers. Four steps, the same for every course.</p>
+        <HowItWorks />
+      </Modal>
+    </section>
+  );
+}
+
+/** Connect the chosen assistant: on a server its address and sign-in, on this computer the welcome's one command. */
+function ConnectStep({ assistant, words }: { assistant: AssistantKey; words: AssistantWords }) {
+  const connector = useConnectorPoll(true);
+  const c = connector.data;
+  return (
+    <>
+      <h2 id="gs-title">Connect {words.name}</h2>
+      <p>Once. Then you study {words.where} as usual, and everything it saves appears here.</p>
+      {c?.remote_url ? (
+        <RemoteSteps client={assistant} c={c} auto />
+      ) : (
+        <Link to="/welcome" className="btn primary">
+          Connect {words.name}
+        </Link>
+      )}
+    </>
+  );
+}
+
 export function HomePage() {
   const q = useDashboard();
   const a = useAssistant();
@@ -788,6 +944,15 @@ export function HomePage() {
   const session = useSession().data?.user;
   const name = session?.greeting_name;
   const chosen = !!session?.assistant; // several assistants on purpose (a mix) is a choice too
+  const [showAll, setShowAll] = useState(() => (session ? readOff(session.id) : false));
+  const showEverything = () => {
+    setShowAll(true);
+    try {
+      if (session) window.localStorage.setItem(GETTING_STARTED_OFF, session.id);
+    } catch {
+      // Private windows may refuse storage: the full Today for this visit only.
+    }
+  };
   return (
     <div className="page">
       <Async
@@ -805,6 +970,21 @@ export function HomePage() {
           const next = d.plan.items[0];
           const account = d.attention.filter((i) => i.kind === "account");
           const attention = d.attention.filter((i) => i.kind !== "account");
+          if (session && !showAll && !readOff(session.id) && !hasStarted(d)) {
+            return (
+              <div className="home-top single">
+                <header className="home-hello">
+                  <p className="home-date">{longToday()}</p>
+                  <h1 className="home-greeting">{greeting(new Date().getHours(), name)}</h1>
+                  <AccountAttention items={account} />
+                  {d.message && <ServerMessageNotice key={d.message.id} m={d.message} />}
+                  <WaitingForOk />
+                  <GettingStarted d={d} user={session} onShowAll={showEverything} />
+                  {attention.length > 0 && <AttentionCard items={attention} />}
+                </header>
+              </div>
+            );
+          }
           return (
             <>
               <div className={started ? "home-top" : "home-top single"}>
@@ -843,16 +1023,18 @@ export function HomePage() {
                     <ExamsCard targets={d.plan.targets} />
                   </div>
                 )}
-                <div className="grid cols-3">
-                  {/* On phones only this card stays, and only when something needs attention. */}
-                  <div className={attention.length ? "home-attn" : "home-attn empty"}>
-                    <AttentionCard items={attention} />
-                  </div>
+                <div className={attention.length ? "grid cols-3" : "grid cols-2"}>
+                  {/* Only when something needs attention (2026-12-21); on phones only this card stays. */}
+                  {attention.length > 0 && (
+                    <div className="home-attn">
+                      <AttentionCard items={attention} />
+                    </div>
+                  )}
                   <Card title="Recent activity" action={<Link to="/history" className="small">All</Link>}>
-                    <EventList rows={d.recent.slice(0, 4)} compact />
+                    <EventList rows={d.recent.filter((r) => r.type !== "profile.changed").slice(0, 4)} compact />
                   </Card>
                   <Card title="Add material">
-                    <Upload />
+                    <Upload compact />
                   </Card>
                 </div>
                 <Holds counts={d.counts} />

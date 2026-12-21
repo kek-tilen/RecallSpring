@@ -1230,7 +1230,7 @@ export interface Dashboard {
   plan: Plan;
   message?: ServerMessage | null;
   attention: AttentionItem[];
-  counts: Record<"courses" | "sources" | "concepts" | "notes" | "answers" | "grades" | "simulations", number>;
+  counts: Record<"courses" | "sources" | "concepts" | "notes" | "answers" | "grades" | "simulations", number> & { facts?: number };
   recent: HistoryRow[];
 }
 

@@ -966,6 +966,14 @@ def course_context(
         if ctx.user.study_preferences
         else None
     )
+    answered = db.scalar(select(Attempt.id).where(Attempt.user_id == ctx.user.id).limit(1)) is not None
+    if not ctx.user.study_preferences and not answered:
+        # The first study session (2026-12-21): the first run no longer asks this before anything was studied.
+        view["ask_how_they_study"] = (
+            "The learner has not said how they like to study yet. Before the first topic, ask once, briefly and in "
+            "their language, then follow the answer; tell them they can keep it in RecallSpring under Settings › "
+            "Study preferences."
+        )
     view["focus_time"] = focus.course_focus(db, ctx.user, course.id, clock.now())
     view["explanation_pace"] = explanation_pace.view(ctx.user, course)
     view["learn_first"] = ctx.user.learn_first

@@ -34,9 +34,8 @@ function mockApi(routes: Record<string, (body: unknown) => Response>) {
   return calls;
 }
 
-function CoursesMarker() {
-  const state = useLocation().state as { newCourse?: boolean } | null;
-  return <p>Courses, new course: {state?.newCourse ? "yes" : "no"}</p>;
+function TodayMarker() {
+  return <p>Today: {useLocation().pathname}</p>;
 }
 
 function renderAt(path: string, qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })) {
@@ -46,7 +45,7 @@ function renderAt(path: string, qc = new QueryClient({ defaultOptions: { queries
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/welcome" element={<WelcomePage />} />
-          <Route path="/courses" element={<CoursesMarker />} />
+          <Route path="/" element={<TodayMarker />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -119,18 +118,12 @@ describe("first run", () => {
 });
 
 /** Steps 2 and 3 of the first steps (2026-12-10), straight through. */
-async function finishSteps() {
-  await screen.findByRole("heading", { name: "How you learn here" });
-  fireEvent.click(screen.getByRole("button", { name: "Next" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Add your first course" }));
-}
-
 describe("welcome", () => {
   const session = (user: object = USER) => () => json(200, { user, expires_at: "2026-12-01T00:00:00Z" });
   const echo = (b: unknown) => json(200, { ...USER, ...(b as object) });
   const NOT_CONNECTED = { connected: false, registered: false, unreadable: false, email: null, name: null, scopes: [], plan_usage: false, signed_in_at: null, unavailable_reason: null };
 
-  it("has no rail and saves one ticked assistant, then opens Courses with a new course started", async () => {
+  it("is one screen with no rail; Done saves one ticked assistant and opens Today (2026-12-21)", async () => {
     const calls = mockApi({ "GET /auth/session": session(), "PUT /settings/profile": echo });
     renderAt("/welcome");
     const pick = await screen.findByRole("group", { name: "Choose your assistant" });
@@ -141,9 +134,8 @@ describe("welcome", () => {
     const box = screen.getByRole("region", { name: "Connector command" });
     expect(within(box).getByText("Command for Codex")).toBeTruthy();
     expect(within(box).getByText(/install-connectors\.ps1 -Assistants codex -Username ana/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    await finishSteps();
-    await screen.findByText("Courses, new course: yes");
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    await screen.findByText("Today: /");
     expect(calls.filter((c) => c.method === "PUT").map((c) => c.body)).toEqual([{ assistant: "codex" }, { onboarded: true }]);
   });
 
@@ -163,9 +155,8 @@ describe("welcome", () => {
     expect(within(box).getByRole("region", { name: "Set up Claude Desktop" })).toBeTruthy();
     expect(within(box).getByRole("region", { name: "Set up Codex" })).toBeTruthy();
     expect(await screen.findByRole("button", { name: "Sign in with ChatGPT" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    await finishSteps();
-    await screen.findByText("Courses, new course: yes");
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    await screen.findByText("Today: /");
     expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ assistant: "mix", assistant_mix: ["claude", "codex", "chatgpt"] });
   });
 
@@ -205,9 +196,8 @@ describe("welcome", () => {
     renderAt("/welcome");
     await screen.findByRole("group", { name: "Choose your assistant" });
     await waitFor(() => expect(calls.some((c) => c.url.includes("/auth/session"))).toBe(true));
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    await finishSteps();
-    await screen.findByText("Courses, new course: yes");
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    await screen.findByText("Today: /");
     expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ assistant: null });
     expect(fill("Grades from {assistant} are estimates.", assistantWords("antigravity"))).toBe("Grades from Antigravity are estimates.");
   });
@@ -235,7 +225,7 @@ describe("first steps (2026-12-10)", () => {
     expect(within(box).getByRole("status").textContent).toMatch(/Waiting for Claude… this page notices it by itself/);
     expect(within(box).queryByRole("button", { name: "Check again" })).toBeNull(); // only after 5 minutes
     expect(screen.queryByRole("region", { name: "Connector command" })).toBeNull();
-    expect(screen.getByRole("list", { name: "First steps" }).textContent).toContain("1 Your assistant");
+    expect(screen.queryByRole("list", { name: "First steps" })).toBeNull(); // one screen since 2026-12-21
   });
 
   it("turns green once the assistant has signed in", async () => {
@@ -256,35 +246,28 @@ describe("first steps (2026-12-10)", () => {
     expect(screen.queryByRole("button", { name: "Sign in with ChatGPT" })).toBeNull();
   });
 
-  it("saves how the learner studies and learn first, then marks the first steps done", async () => {
-    const calls = mockApi({
-      "GET /auth/session": session(),
-      "GET /settings/preferences": () => json(200, { text: "", max_chars: 4000 }),
-      "GET /settings/study": () => json(200, { learn_first: true }),
-      "PUT /settings/preferences": () => json(200, { text: "Slides first.", max_chars: 4000 }),
-      "PUT /settings/study": () => json(200, { learn_first: false }),
-      "PUT /settings/profile": echo,
-    });
-    renderAt("/welcome?step=3");
-    await screen.findByRole("heading", { name: "How do you study now?" });
-    await waitFor(() => expect(calls.some((c) => c.url.includes("/settings/study"))).toBe(true));
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Slides first." } });
-    fireEvent.click(screen.getByRole("radio", { name: /checking what I already know/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Add your first course" }));
-    await screen.findByText("Courses, new course: yes");
-    expect(calls.filter((c) => c.method === "PUT").map((c) => [c.url.replace(/.*\/api\/v1/, ""), c.body])).toEqual([
-      ["/settings/preferences", { text: "Slides first." }],
-      ["/settings/study", { learn_first: false }],
-      ["/settings/profile", { onboarded: true }],
-    ]);
+  it("Skip for now saves nothing but the first run being done, and opens Today", async () => {
+    const calls = mockApi({ "GET /auth/session": session(), "PUT /settings/profile": echo });
+    renderAt("/welcome?step=3"); // an old link: the same one screen
+    expect(await screen.findByRole("heading", { name: "Welcome to RecallSpring" })).toBeTruthy();
+    expect(screen.getByText("Connect once, then study in your chat as usual.")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "How do you study now?" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Skip for now" }));
+    await screen.findByText("Today: /");
+    expect(calls.filter((c) => c.method === "PUT").map((c) => c.body)).toEqual([{ onboarded: true }]);
   });
 
-  it("Skip on the last step saves nothing but the first steps being done", async () => {
-    const calls = mockApi({ "GET /auth/session": session(), "PUT /settings/profile": echo });
-    renderAt("/welcome?step=3");
-    fireEvent.click(await screen.findByRole("button", { name: "Skip" }));
-    await screen.findByText("Courses, new course: yes");
-    expect(calls.filter((c) => c.method === "PUT").map((c) => c.body)).toEqual([{ onboarded: true }]);
+  it("opened again later, Done saves the choice and only goes back to Today", async () => {
+    const calls = mockApi({
+      "GET /auth/session": () => json(200, { user: { ...USER, onboarded_at: "2026-12-01T00:00:00Z" }, expires_at: "2026-12-01T00:00:00Z" }),
+      "PUT /settings/profile": echo,
+    });
+    renderAt("/welcome");
+    const pick = await screen.findByRole("group", { name: "Choose your assistant" });
+    fireEvent.click(within(pick).getByRole("checkbox", { name: /^Codex/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    await screen.findByText("Today: /");
+    expect(calls.filter((c) => c.method === "PUT").map((c) => c.body)).toEqual([{ assistant: "codex" }]);
   });
 });
 

@@ -739,6 +739,7 @@ def counts(db: Session, user: User) -> dict[str, int]:
         "answers": n(Attempt),
         "grades": n(Assessment),
         "simulations": n(Quiz),
+        "facts": n(Fact, Fact.deleted_at.is_(None)),  # Today knows a facts-only learner has started (2026-12-21)
     }
 
 

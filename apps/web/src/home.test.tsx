@@ -1,10 +1,19 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { PomodoroProvider } from "./components/Pomodoro";
 import { HomePage, examGreeting, greeting, todaySentence } from "./pages/Home";
 import type { Dashboard, PlanItem, TargetCapacity } from "./types";
+
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+    this.open = false;
+  };
+});
 
 afterEach(() => {
   cleanup();
@@ -70,7 +79,7 @@ function dashboard(over: Partial<Dashboard["plan"]> = {}, courses = 1): Dashboar
   };
 }
 
-function renderHome(d: Dashboard, assistant: string | null = "chatgpt", items: object[] = []) {
+function renderHome(d: Dashboard, assistant: string | null = "chatgpt", items: object[] = [], courses: object[] = []) {
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
     const url = String(input instanceof Request ? input.url : input);
     if (url.includes("/dashboard")) return json(d);
@@ -81,7 +90,8 @@ function renderHome(d: Dashboard, assistant: string | null = "chatgpt", items: o
       return json({ today: { date: "2026-11-23", minutes: 0, sessions: 0 }, days: [], week_minutes: 50, by_course: [], recent: [], removed: [], restore_days: 30 });
     if (url.includes("/auth/session")) return json({ user: { id: "u", username: "u", timezone: "UTC", assistant, greeting_name: "Tina" }, expires_at: "x" });
     if (url.includes("/settings/assistants")) return json({ items, in_use: null, chosen: assistant, mix: [] });
-    if (/\/(courses|sources|course-groups)(\?|$)/.test(url)) return json([]);
+    if (/\/courses(\?|$)/.test(url)) return json(courses);
+    if (/\/(sources|course-groups)(\?|$)/.test(url)) return json([]);
     if (url.includes("/overview/week")) return json({ summary: ["2 answers this week."] });
     return json({});
   });
@@ -184,7 +194,8 @@ describe("calm home (ADR-012, variant A)", () => {
     expect(screen.getByRole("link", { name: "Exam, Statistics" }).getAttribute("href")).toBe("/exams/t2#why");
   });
 
-  it("keeps the first-course hint visible before any course exists", async () => {
+  it("keeps the first-course hint visible before any course exists, also with everything shown", async () => {
+    localStorage.setItem("rs-getting-started-off", "u");
     renderHome(dashboard({ items: [], targets: [] }, 0));
     expect(await screen.findByText("Add your first course")).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Next step" })).toBeNull();
@@ -313,5 +324,92 @@ describe("the next exams first (2026-11-30)", () => {
     expect(within(done).queryByRole("link")).toBeNull();
     const after = screen.getByRole("region", { name: "Next step" });
     expect(within(after).getAllByRole("link")[0]!.className).toContain("primary");
+  });
+});
+
+describe("getting started (2026-12-21)", () => {
+  const fresh = (counts: Partial<Dashboard["counts"]> = {}, attention: Dashboard["attention"] = []): Dashboard => ({
+    ...dashboard({ items: [], targets: [], planned_minutes: 0 }, 0),
+    attention,
+    counts: { courses: 0, sources: 0, concepts: 0, notes: 0, answers: 0, grades: 0, simulations: 0, facts: 0, ...counts },
+  });
+  const ALGO = [{ id: "k1", title: "Algorithms", kind: "course" }];
+  const CONNECTED = [{ key: "claude", connected: true, tokens: 0, last_used_at: null }];
+
+  it("before anything else, only one step: connect the chosen assistant", async () => {
+    renderHome(fresh(), "claude");
+    expect(await screen.findByRole("heading", { name: "Connect Claude" })).toBeTruthy();
+    expect(screen.getByText(/Getting started · 1 of 4/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Connect Claude" }).getAttribute("href")).toBe("/welcome");
+    expect(screen.queryByText("Today in detail")).toBeNull();
+    expect(screen.queryByText("Needs attention")).toBeNull();
+    expect(screen.queryByText("Recent activity")).toBeNull();
+    expect(screen.queryByText(/What RecallSpring holds/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Add a course yourself" })).toBeTruthy();
+  });
+
+  it("once connected, plan the semester in the chat, with a prompt to copy", async () => {
+    renderHome(fresh(), "claude", CONNECTED);
+    expect(await screen.findByRole("heading", { name: "Plan your semester in Claude" })).toBeTruthy();
+    expect(screen.getByText(/Getting started · 2 of 4/)).toBeTruthy();
+    expect(screen.getByText(/^Plan my semester with RecallSpring/)).toBeTruthy();
+  });
+
+  it("without an assistant: add the first course, three steps", async () => {
+    renderHome(fresh(), null);
+    expect(await screen.findByRole("heading", { name: "Add your first course" })).toBeTruthy();
+    expect(screen.getByText(/Getting started · 1 of 3/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "New course" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Studying with an assistant? Connect one" })).toBeTruthy();
+  });
+
+  it("a course without material: add the material, its formats behind What can I add?", async () => {
+    renderHome(fresh({ courses: 1 }), "claude", CONNECTED, ALGO);
+    expect(await screen.findByRole("heading", { name: "Add your material to Algorithms" })).toBeTruthy();
+    expect(screen.getByText(/Getting started · 3 of 4/)).toBeTruthy();
+    expect(screen.getByText("What can I add?")).toBeTruthy();
+    expect(screen.queryByText(/free to explore/)).toBeNull();
+  });
+
+  it("material in, nothing studied: start studying in the chat", async () => {
+    renderHome(fresh({ courses: 1, sources: 3 }), "claude", CONNECTED, ALGO);
+    expect(await screen.findByRole("heading", { name: "Start studying Algorithms" })).toBeTruthy();
+    expect(screen.getByText(/Getting started · 4 of 4/)).toBeTruthy();
+    expect(screen.getByText(/explains the first topic from your material/)).toBeTruthy();
+  });
+
+  it("what needs attention still shows, and How it works opens in place", async () => {
+    renderHome(fresh({}, [{ kind: "backup", id: null, course_id: null, title: "Make a backup", text: null }]), null);
+    expect(await screen.findByText("Make a backup")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "How it works (1 min)" }));
+    expect(await screen.findByText(/Four steps, the same for every course/)).toBeTruthy();
+  });
+
+  it("Show everything opens the full Today and is remembered in this browser", async () => {
+    renderHome(fresh(), null);
+    fireEvent.click(await screen.findByRole("button", { name: "Show everything" }));
+    expect(await screen.findByText("Today in detail")).toBeTruthy();
+    expect(localStorage.getItem("rs-getting-started-off")).toBe("u");
+  });
+
+  it("after the first answer: the normal Today, attention only when it holds something, no doubled caught up", async () => {
+    const d = { ...fresh({ courses: 1, sources: 3, concepts: 4, answers: 1 }), plan: { ...fresh().plan, message: "You're caught up. Continue a topic or browse your library." } };
+    d.recent = [{ at: "2026-12-21T14:00:00Z", kind: "audit", type: "profile.changed", text: "Profile changed", detail: null, entity_type: null, entity_id: null, label: null }];
+    renderHome(d, "claude", CONNECTED, ALGO);
+    expect(await screen.findByText("Today in detail")).toBeTruthy();
+    expect(screen.queryByText(/Getting started/)).toBeNull();
+    expect(screen.queryByText("Needs attention")).toBeNull();
+    expect(screen.queryByText("Profile changed")).toBeNull();
+    expect(screen.getAllByText("You're caught up. Continue a topic or browse your library.")).toHaveLength(1);
+  });
+
+  it("a facts-only learner has started too", async () => {
+    renderHome(fresh({ courses: 1, facts: 20 }), null, [], ALGO);
+    expect(await screen.findByText("Today in detail")).toBeTruthy();
+    expect(screen.queryByText(/Getting started/)).toBeNull();
+  });
+
+  it("says that the plan starts from material, not that the learner is free to explore", () => {
+    expect(todaySentence(fresh({ courses: 1 }))).toBe("Add material to a course, and the plan starts from it.");
   });
 });

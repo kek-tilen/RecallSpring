@@ -189,7 +189,7 @@ export function GuidePage() {
         <div className="stack" style={{ gap: 10 }}>
           <HowItWorks />
           <p className="small" style={{ margin: 0 }}>
-            <Link to="/welcome">Open the first steps again</Link>: connect an assistant, and tell RecallSpring how you study.
+            <Link to="/welcome">Open the first steps again</Link> to connect an assistant. How you study goes in Settings › Study.
           </p>
         </div>
       </Card>

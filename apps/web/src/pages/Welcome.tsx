@@ -7,9 +7,8 @@ import { ASSISTANTS } from "../assistant";
 import { ChatGptSignIn, OUTCOME, useChatGptStatus } from "../components/ChatGpt";
 import { CopyButton } from "../components/Copy";
 import { ConnectionCheck, RemoteSteps, useConnectorPoll } from "../components/Assistants";
-import { HowItWorks } from "../components/HowItWorks";
 import { ErrorNote } from "../components/ui";
-import { keys, usePreferences, useSession, useStudySettings } from "../queries";
+import { keys, useSession } from "../queries";
 import { leaveTyping } from "../typing";
 import type { AssistantChoice, AssistantKey, ExplanationPace, SessionInfo, User } from "../types";
 
@@ -379,23 +378,9 @@ const SERVER_TILE: Record<AssistantKey, string> = {
   antigravity: "with a token",
 };
 
-const STEPS = ["Your assistant", "How it works", "How you study"] as const;
-
-function StepBar({ step }: { step: 1 | 2 | 3 }) {
-  return (
-    <ol className="welcome-steps" aria-label="First steps">
-      {STEPS.map((label, i) => (
-        <li key={label} className={i + 1 === step ? "on" : i + 1 < step ? "done" : ""} aria-current={i + 1 === step ? "step" : undefined}>
-          {i + 1 < step ? "✓ " : `${i + 1} `}
-          {label}
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-/** Step 1: which assistants, and connecting each (on a server: its address; here: the one command). */
-function AssistantStep({ user, next }: { user: User; next: () => void }) {
+/** The one first-run screen (2026-12-21, X5): which assistants, and connecting each (on a server: its address; here:
+ * the one command). Done or Skip opens Today; how it works and how the learner studies come later, when needed. */
+function AssistantStep({ user, finish, finishing }: { user: User; finish: () => void; finishing: boolean }) {
   const [picked, setPicked] = useState<AssistantKey[] | null>(null);
   const connector = useConnectorPoll(false);
   const c = connector.data;
@@ -411,7 +396,8 @@ function AssistantStep({ user, next }: { user: User; next: () => void }) {
     <>
       <h1 className="welcome-title">Welcome to RecallSpring</h1>
       <p className="welcome-lede">
-        You learn with an assistant; RecallSpring keeps your material, answers and review dates. Choose who helps you. You can use more than one.
+        <strong>Connect once, then study in your chat as usual.</strong> RecallSpring keeps your material, answers and review dates. Choose
+        who helps you; you can use more than one.
       </p>
       <fieldset className="welcome-pick">
         <legend className="small">Choose your assistant</legend>
@@ -483,167 +469,37 @@ function AssistantStep({ user, next }: { user: User; next: () => void }) {
       )}
       {save.error && <ErrorNote error={save.error} />}
       <div className="welcome-foot">
-        <button type="button" className="link-button" onClick={next}>
+        <button type="button" className="link-button" disabled={finishing} onClick={finish}>
           Skip for now
         </button>
-        <button type="button" className="btn primary" disabled={save.isPending} onClick={() => save.mutate(choiceBody(chosen), { onSuccess: next })}>
-          {save.isPending ? "Saving…" : "Next"}
+        <button type="button" className="btn primary" disabled={save.isPending || finishing} onClick={() => save.mutate(choiceBody(chosen), { onSuccess: finish })}>
+          {save.isPending || finishing ? "Saving…" : "Done"}
         </button>
       </div>
     </>
   );
 }
 
-const DRAFT_KEY = "rs-first-steps-preferences";
-
-function readDraft(): string | null {
-  try {
-    return window.localStorage.getItem(DRAFT_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function writeDraft(text: string | null) {
-  try {
-    if (text === null) window.localStorage.removeItem(DRAFT_KEY);
-    else window.localStorage.setItem(DRAFT_KEY, text);
-  } catch {
-    // Private windows may refuse storage: the draft is only a convenience.
-  }
-}
-
-/** Step 3: the learner's own words (the study preferences assistants read) and learn first or check first. */
-function HabitsStep({ back, finish, finishing }: { back: () => void; finish: (body: { text: string | null; learnFirst: boolean | null }) => void; finishing: boolean }) {
-  const prefs = usePreferences();
-  const study = useStudySettings();
-  const [text, setText] = useState<string | null>(readDraft);
-  const [learnFirst, setLearnFirst] = useState<boolean | null>(null);
-  const shown = text ?? prefs.data?.text ?? "";
-  const max = prefs.data?.max_chars ?? 4000;
-  const first = learnFirst ?? study.data?.learn_first ?? true;
-  return (
-    <>
-      <h1 className="welcome-title">How do you study now?</h1>
-      <p className="welcome-lede">In your own words, in any language. Your assistant reads it and keeps close to how you like to work.</p>
-      <label className="field">
-        <span className="sr-only">How you study now</span>
-        <textarea
-          rows={5}
-          value={shown}
-          maxLength={max}
-          placeholder="e.g. I read the slides once, then make my own summary. I like short questions on the bus and one long session before the exam."
-          onChange={(e) => {
-            setText(e.target.value);
-            writeDraft(e.target.value);
-          }}
-        />
-        <span className="hint" style={{ textAlign: "right" }}>
-          {shown.length} / {max}
-        </span>
-      </label>
-      <fieldset className="welcome-pick">
-        <legend className="small">Start a new topic by</legend>
-        <label className="row small" style={{ gap: 8 }}>
-          <input type="radio" name="learn-first" checked={first} onChange={() => setLearnFirst(true)} />
-          <span>
-            learning it first <span className="muted">(recommended: the assistant explains, then asks)</span>
-          </span>
-        </label>
-        <label className="row small" style={{ gap: 8 }}>
-          <input type="radio" name="learn-first" checked={!first} onChange={() => setLearnFirst(false)} />
-          <span>
-            checking what I already know <span className="muted">(questions first, then fills the gaps)</span>
-          </span>
-        </label>
-      </fieldset>
-      <p className="tiny muted">Reviews, grading and citing your sources work the same either way. Change this any time in Settings › Study.</p>
-      <div className="welcome-foot">
-        <button type="button" className="link-button" disabled={finishing} onClick={() => finish({ text: null, learnFirst: null })}>
-          Skip
-        </button>
-        <span className="row" style={{ gap: 8 }}>
-          <button type="button" className="btn" onClick={back}>
-            Back
-          </button>
-          <button
-            type="button"
-            className="btn primary"
-            disabled={finishing}
-            onClick={() =>
-              finish({
-                text: text !== null && text !== (prefs.data?.text ?? "") ? text : null,
-                learnFirst: learnFirst !== null && learnFirst !== study.data?.learn_first ? learnFirst : null,
-              })
-            }
-          >
-            {finishing ? "Saving…" : "Add your first course"}
-          </button>
-        </span>
-      </div>
-    </>
-  );
-}
-
-/**
- * The first steps (2026-12-10): 1 connect an assistant (it turns green by itself when the assistant first reaches
- * RecallSpring), 2 how RecallSpring works, 3 how the learner studies now; each skippable, then Courses with a new course.
- * Shown once to every new account (Home sends there while ``onboarded_at`` is empty); Guide › Getting started opens it
- * again without changing anything.
- */
 export function WelcomePage() {
   const session = useSession();
   const user = session.data?.user;
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const [params, setParams] = useSearchParams();
-  const step: 1 | 2 | 3 = params.get("step") === "3" ? 3 : params.get("step") === "2" ? 2 : 1;
-  const go = (n: 1 | 2 | 3) => {
-    setParams(n === 1 ? {} : { step: String(n) });
-    window.scrollTo?.(0, 0);
-  };
   const done = useMutation({
-    mutationFn: async ({ text, learnFirst }: { text: string | null; learnFirst: boolean | null }) => {
-      if (text !== null) await request("/settings/preferences", { method: "PUT", json: { text } });
-      if (learnFirst !== null) await request("/settings/study", { method: "PUT", json: { learn_first: learnFirst } });
-      return request<User>("/settings/profile", { method: "PUT", json: { onboarded: true } });
-    },
+    mutationFn: () => request<User>("/settings/profile", { method: "PUT", json: { onboarded: true } }),
     onSuccess: (u) => {
-      writeDraft(null);
       qc.setQueryData<SessionInfo>(keys.session, (s) => (s ? { ...s, user: u } : s));
-      void qc.invalidateQueries({ queryKey: keys.preferences });
-      void qc.invalidateQueries({ queryKey: keys.studySettings });
-      navigate("/courses", { state: { newCourse: true } });
+      navigate("/");
     },
   });
   if (!user) return null;
+  // Opened again later (Today › Choose it, Settings): Done only goes back to Today.
+  const finish = () => (user.onboarded_at ? navigate("/") : done.mutate());
   return (
     <main className="welcome-page">
       <div className="welcome">
         <BrandMark size={34} />
-        <StepBar step={step} />
-        {step === 1 && <AssistantStep user={user} next={() => go(2)} />}
-        {step === 2 && (
-          <>
-            <h1 className="welcome-title">How you learn here</h1>
-            <p className="welcome-lede">Your assistant teaches; RecallSpring remembers. Four steps, the same for every course.</p>
-            <HowItWorks />
-            <div className="welcome-foot">
-              <button type="button" className="link-button" onClick={() => go(3)}>
-                Skip
-              </button>
-              <span className="row" style={{ gap: 8 }}>
-                <button type="button" className="btn" onClick={() => go(1)}>
-                  Back
-                </button>
-                <button type="button" className="btn primary" onClick={() => go(3)}>
-                  Next
-                </button>
-              </span>
-            </div>
-          </>
-        )}
-        {step === 3 && <HabitsStep back={() => go(2)} finish={(body) => done.mutate(body)} finishing={done.isPending} />}
+        <AssistantStep user={user} finish={finish} finishing={done.isPending} />
         {done.error && <ErrorNote error={done.error} />}
       </div>
     </main>
