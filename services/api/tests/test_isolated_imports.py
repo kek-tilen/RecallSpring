@@ -13,7 +13,7 @@ import pytest
 
 from recallspring_api.config import get_settings
 from recallspring_api.errors import ApiError
-from recallspring_api.ingest import anki, isolated
+from recallspring_api.ingest import anki, extract, isolated
 from recallspring_api.services import anki_import
 
 from .anki_decks import apkg, legacy_collection
@@ -25,7 +25,10 @@ def _child(task: str, args: dict[str, Any], tmp: Path) -> dict[str, Any]:
     """What the separate process writes, run here (the child imports the installed package, not this tree)."""
     args_file, out_file = tmp / "args.json", tmp / "out.json"
     args_file.write_text(json.dumps(args), encoding="utf-8")
-    assert isolated.main(["isolated", task, str(args_file), str(out_file), str(tmp)]) == 0
+    with pytest.MonkeyPatch.context() as mp:
+        # The memory cap is for the child's own process; here it would stay on the whole test run (2026-12-21).
+        mp.setattr(extract, "_limit_memory", lambda: None)
+        assert isolated.main(["isolated", task, str(args_file), str(out_file), str(tmp)]) == 0
     return json.loads(out_file.read_text(encoding="utf-8"))
 
 

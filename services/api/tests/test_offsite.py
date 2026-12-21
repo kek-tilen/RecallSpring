@@ -5,6 +5,7 @@ key itself never shown, logged or audited."""
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -127,7 +128,10 @@ def test_setting_up_checks_the_key_and_the_first_copy_is_complete(
         _secret_free(stored.scalar_one())
     assert [a.action for a in audits] == ["backup.offsite_on"]
     _secret_free(json.dumps([a.details for a in audits]))
-    assert SIG not in offsite._key_path().read_bytes().decode("latin-1")  # sealed on disk
+    if os.name == "nt":
+        assert SIG not in offsite._key_path().read_bytes().decode("latin-1")  # sealed on disk (DPAPI)
+    else:
+        assert offsite._key_path().stat().st_mode & 0o777 == 0o600  # elsewhere readable by its owner only
     assert SIG not in offsite._status_path().read_text(encoding="utf-8")
 
     again = owner_api.post("/settings/backup/offsite/copy")
