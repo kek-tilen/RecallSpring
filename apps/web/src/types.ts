@@ -43,6 +43,8 @@ export interface ServerStatus {
   accounts: { count: number; max: number | null; average_bytes: number; allowance_bytes: number };
   invitations: { open: number; stopped: "disk_full" | "accounts_full" | null; days: number };
   deployment: "self_hosted" | "cloud";
+  /** How this server was installed (2026-12-21): which commands Settings › Running in the background names. */
+  install?: "docker" | "windows" | "source";
   /** Background work (ADR-016 §7): numbers only, never names or titles. */
   background?: {
     worker: "running" | "stopped" | "unknown";

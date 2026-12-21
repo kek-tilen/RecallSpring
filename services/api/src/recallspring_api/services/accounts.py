@@ -26,6 +26,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import logging
+import os
 import secrets
 import shutil
 import uuid
@@ -176,9 +177,18 @@ def server_view(db: Session) -> dict[str, Any]:
         },
         "invitations": {"open": _open_invitations(db), "stopped": stopped, "days": INVITATION_DAYS},
         "deployment": get_settings().deployment,
+        "install": install_kind(),
         "background": _background(db),
         "proxy_warning": proxy_check.warning(),
     }
+
+
+def install_kind() -> str:
+    """How this server was installed, so the page names the right commands: the Docker image sets RS_IMAGE_VERSION
+    (docs/install-docker.md), the Windows install runs from scripts\\start-local.ps1, anything else from the source."""
+    if os.environ.get("RS_IMAGE_VERSION"):
+        return "docker"
+    return "windows" if os.name == "nt" else "source"
 
 
 def _background(db: Session) -> dict[str, Any]:

@@ -586,6 +586,8 @@ a:hover {
 @media (max-width: 860px) {
   .shell {
     grid-template-columns: 1fr;
+    /* The bar on top keeps its own height; the page takes the rest (else both rows share the screen's height). */
+    grid-template-rows: auto 1fr;
   }
 
   .rail {
@@ -6156,6 +6158,11 @@ details.c2c-version > summary {
 
 .review-run-top a {
   text-decoration: none;
+}
+
+/* A button lays its parts out as flex items, which drops the space between the ✕ and the words. */
+.review-run-top button {
+  gap: 6px;
 }
 
 .review-progress {

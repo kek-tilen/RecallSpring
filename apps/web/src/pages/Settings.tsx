@@ -1106,9 +1106,11 @@ export function SettingsPage() {
                   <SignInRows />
                 </Card>
                 <TermsCard />
-                <Card title="Running in the background" id="service" level={3}>
-                  <ServiceStatus />
-                </Card>
+                {operator && (
+                  <Card title="Running in the background" id="service" level={3}>
+                    <ServiceStatus />
+                  </Card>
+                )}
               </div>
               <TranscriberSettings />
               <div className="settings-rows" style={{ marginTop: 16 }}>

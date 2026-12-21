@@ -49,7 +49,7 @@ describe("Settings", () => {
     cleanup();
     show("/settings#service");
     expect(where("Profile")).toBe("account");
-    expect(document.getElementById("service")).toBeTruthy();
+    expect(document.getElementById("service")).toBeNull(); // only the operator sees how the server runs (2026-12-21)
     cleanup();
     show("/settings#recently-deleted");
     expect(where("Recently deleted")).toBe("data");
