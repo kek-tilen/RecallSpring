@@ -104,8 +104,8 @@ Decisions of 2026-12-06:
   - *One way to make an account:* invitation and sign-up end in the same code, which counts places one at a time.
   - *At least 16, by their own statement:* one rule for the whole EU; no date of birth is asked or kept.
   - *Terms of use* belong to the operator. A server without `RS_TERMS_URL` has none and asks nothing.
-  - *No CAPTCHA at first.* If the limits are not enough, one that runs on the server itself comes before any of another
-    company.
+  - *No CAPTCHA of another company.* Since 2026-12-21 a browser check that runs on the server itself: the public forms
+    that send a message solve a signed task of about a second first (docs/08, migration 0083). Nobody solves a puzzle.
   - *Guide:* docs/open-sign-up.md.
 
 ### 2. Deleting

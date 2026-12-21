@@ -32,6 +32,7 @@ from ..services import (
     accounts,
     addresses,
     alerts,
+    browser_check,
     invitation_requests,
     mail,
     new_password,
@@ -336,6 +337,33 @@ def _second_too(db: Session, user: User, code: str | None, request: Request) -> 
 
 class EmailIn(BaseModel):
     email: str = Field(min_length=3, max_length=254)
+
+
+class PublicFormIn(BaseModel):
+    """A form anybody can send that makes RecallSpring write to somebody (services/browser_check.py). ``check``: the
+    solved task. ``website``: a field people never see; whatever fills it is answered as usual and nothing is sent."""
+
+    email: str = Field(min_length=3, max_length=254)
+    check: str | None = Field(default=None, max_length=browser_check.MAX_PAYLOAD)
+    website: str | None = Field(default=None, max_length=200)
+
+    def program(self) -> bool:
+        return bool(self.website)
+
+
+@router.get("/check")
+def browser_check_task(request: Request, db: Session = Depends(get_db)) -> JSONResponse:
+    """A fresh task for the browser check, before a public form is sent. Cheap for the server, about a second for a
+    phone; each works once, for five minutes."""
+    if not browser_check.on():
+        raise ApiError(404, "check_off", "This server does not ask for a browser check.")
+    limiter: LoginRateLimiter = request.app.state.check_limiter
+    client = _client(request)
+    limiter.sweep()
+    if limiter.blocked(client):
+        raise ApiError(429, "too_many_attempts", "Too many checks were asked for from here. Try again in an hour.")
+    limiter.record_failure(client)
+    return JSONResponse(browser_check.issue(db), headers={"Cache-Control": "no-store"})
 
 
 class MailCodeIn(BaseModel):
@@ -806,6 +834,7 @@ def setup_status(request: Request, db: Session = Depends(get_db)) -> dict[str, o
         "invitation_requests": get_settings().deployment == "cloud",
         "password_by_email": not needs and mail.ready(),
         "sign_up": not needs and sign_up.open_now(db),
+        "check": browser_check.on(),  # the public forms solve a task first (services/browser_check.py)
     }
 
 
@@ -868,8 +897,8 @@ class CodeIn(BaseModel):
     code: str = Field(min_length=1, max_length=accounts.MAX_CODE_CHARS)
 
 
-class InvitationRequestIn(BaseModel):
-    email: str = Field(min_length=3, max_length=254)
+class InvitationRequestIn(PublicFormIn):
+    pass
 
 
 @router.post("/invitation-request", status_code=202)
@@ -882,8 +911,10 @@ def request_invitation(payload: InvitationRequestIn, request: Request, db: Sessi
     limiter.sweep()
     if limiter.blocked(client):
         raise ApiError(429, "too_many_attempts", "Too many requests for invitations. Try again later.")
+    browser_check.require(db, payload.check, "invitation_request")
     limiter.record_failure(client)
-    invitation_requests.submit(db, payload.email)
+    if not payload.program():
+        invitation_requests.submit(db, payload.email)
     db.commit()
     return JSONResponse({"accepted": True}, status_code=202, headers={"Cache-Control": "no-store"})
 
@@ -907,10 +938,9 @@ class JoinIn(NewAccountIn):
     email_code: str | None = Field(default=None, min_length=6, max_length=12)
 
 
-class SignUpEmailIn(BaseModel):
+class SignUpEmailIn(PublicFormIn):
     """``token``: from the answer before, when the page asks for another code."""
 
-    email: str = Field(min_length=3, max_length=254)
     token: str | None = Field(default=None, max_length=accounts.MAX_CODE_CHARS)
 
 
@@ -919,9 +949,8 @@ class SignUpIn(NewAccountIn):
     email_code: str = Field(min_length=6, max_length=12)
 
 
-class JoinEmailIn(BaseModel):
+class JoinEmailIn(PublicFormIn):
     code: str = Field(min_length=1, max_length=accounts.MAX_CODE_CHARS)
-    email: str = Field(min_length=3, max_length=254)
 
 
 class NewPasswordIn(BaseModel):
@@ -1000,7 +1029,9 @@ def send_join_code(
     except ApiError:
         limiter.record_failure(key)
         raise
-    addresses.start_join(db, invitation, payload.email)
+    browser_check.require(db, payload.check, "join")
+    if not payload.program():
+        addresses.start_join(db, invitation, payload.email)
     db.commit()
     background.add_task(mail.deliver)
     return JSONResponse({"sent": True}, status_code=202, headers={"Cache-Control": "no-store"})
@@ -1065,7 +1096,13 @@ def send_sign_up_code(
     limiter.sweep()
     if limiter.blocked(client):
         raise ApiError(429, "too_many_attempts", "Too many codes were asked for from here. Try again in an hour.")
-    token = sign_up.send_code(db, payload.email, payload.token)
+    browser_check.require(db, payload.check, "sign_up")
+    if payload.program():
+        if not sign_up.open_now(db):
+            raise ApiError(403, "sign_up_closed", "New accounts are closed right now.")
+        token = payload.token or accounts.new_code()  # looks like the real answer; nothing was started or sent
+    else:
+        token = sign_up.send_code(db, payload.email, payload.token)
     db.commit()
     limiter.record_failure(client)  # every code that was sent counts; a mistyped address does not
     background.add_task(mail.deliver)
@@ -1133,7 +1170,9 @@ def use_sign_in_link(
 
 
 @router.post("/forgot-password", status_code=202)
-def forgot_password(payload: EmailIn, request: Request, background: BackgroundTasks) -> JSONResponse:
+def forgot_password(
+    payload: PublicFormIn, request: Request, background: BackgroundTasks, db: Session = Depends(get_db)
+) -> JSONResponse:
     """Ask for a link to choose a new password. The answer is always the same and comes before the work, so it never
     says whether the address has an account."""
     mail.require_ready()
@@ -1143,8 +1182,12 @@ def forgot_password(payload: EmailIn, request: Request, background: BackgroundTa
     client = _client(request)
     if limiter.blocked(client):
         raise ApiError(429, "too_many_attempts", "Too many requests from here. Try again in an hour.")
+    address = mail.check_address(payload.email)
+    browser_check.require(db, payload.check, "forgot_password")
+    db.commit()
     limiter.record_failure(client)
-    background.add_task(new_password.send_link, mail.check_address(payload.email))
+    if not payload.program():
+        background.add_task(new_password.send_link, address)
     return JSONResponse({"accepted": True}, status_code=202, headers={"Cache-Control": "no-store"})
 
 

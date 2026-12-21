@@ -375,6 +375,17 @@ class SecondStepRemoval(Base):
     )
 
 
+class UsedCheck(Base):
+    """A browser check that was used (migration 0083; services/browser_check.py): a SHA-256 of the task's signature,
+    so it works once. Nothing about who sent it. Kept an hour, then housekeeping removes it."""
+
+    __tablename__ = "used_checks"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    form: Mapped[str] = mapped_column(String(24), nullable=False)
+    used_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+
+
 class Suspension(Base):
     """Why the operator suspended an account, whether nobody signs in to it at all, and when it will be deleted
     (migration 0082; services/suspension.py). One row for each time; it ends when the account is resumed."""

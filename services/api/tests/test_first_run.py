@@ -27,6 +27,7 @@ SETUP_NEEDED = {
     "invitation_requests": False,
     "password_by_email": False,
     "sign_up": False,
+    "check": False,
 }
 SET_UP = {
     "needs_setup": False,
@@ -34,6 +35,7 @@ SET_UP = {
     "invitation_requests": False,
     "password_by_email": False,
     "sign_up": False,
+    "check": False,
 }
 
 
@@ -88,6 +90,7 @@ def test_only_on_this_computer_and_never_in_production(client: TestClient, monke
         "invitation_requests": False,
         "password_by_email": False,
         "sign_up": False,
+        "check": False,
     }
     r = setup(client)
     assert r.status_code == 403 and r.json()["code"] == "first_run_not_local"
@@ -124,6 +127,7 @@ def test_a_setup_link_creates_the_first_account_from_docker(
         "invitation_requests": False,
         "password_by_email": False,
         "sign_up": False,
+        "check": False,
     }
 
     r = setup(client)
@@ -214,4 +218,5 @@ def test_a_cloud_server_tells_the_sign_in_page_that_invitations_can_be_requested
         "invitation_requests": True,
         "password_by_email": False,
         "sign_up": False,
+        "check": False,
     }

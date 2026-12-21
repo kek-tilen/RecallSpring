@@ -54,6 +54,9 @@ os.environ.update(
         ),
         "RS_RUN_DIR": tempfile.mkdtemp(prefix="recallspring-test-run-"),  # the worker heartbeat (runtime.py)
         "RS_SECRETS_DIR": tempfile.mkdtemp(prefix="recallspring-test-secrets-"),  # never the real sign-ins
+        "RS_PUBLIC_CHECK": "false",  # test_browser_check.py turns it on, with tasks a test solves at once
+        "RS_CHECK_COST": "1",
+        "RS_CHECK_COUNTER": "50",
         "RS_REMOVED_LIST_FILE": str(
             pathlib.Path(tempfile.mkdtemp(prefix="recallspring-test-removed-")) / "removed-for-good.jsonl"
         ),

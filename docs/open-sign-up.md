@@ -37,6 +37,8 @@ RS_TERMS_URL=https://example.org/terms
 | `RS_OPEN_SIGN_UP` | Whether you can open sign-up in the app at all | `false` |
 | `RS_TERMS_URL` | Your terms of use, an `https://` address | none |
 | `RS_TERMS_VERSION` | Raise it by one when the terms change so much that learners have to accept them again | 1 |
+| `RS_PUBLIC_CHECK` | The browser check before the public forms send a message: `true` or `false`. It needs https | on with `RS_DEPLOYMENT=cloud` |
+| `RS_CHECK_COST`, `RS_CHECK_COUNTER` | The size of its task: iterations of one try, and how many tries at most (half on average) | 1000, 1000 |
 
 Then open it in **Settings › Server › Open sign-up**. The card shows what is still missing. You choose two limits and
 confirm it is you:

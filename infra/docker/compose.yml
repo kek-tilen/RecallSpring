@@ -69,6 +69,10 @@ x-app: &app
     RS_OPEN_SIGN_UP: ${RS_OPEN_SIGN_UP:-false}
     RS_TERMS_URL: ${RS_TERMS_URL:-}
     RS_TERMS_VERSION: ${RS_TERMS_VERSION:-1}
+    # The browser check before public forms send a message (docs/open-sign-up.md): unset = on with RS_DEPLOYMENT=cloud.
+    RS_PUBLIC_CHECK: ${RS_PUBLIC_CHECK:-}
+    RS_CHECK_COST: ${RS_CHECK_COST:-1000}
+    RS_CHECK_COUNTER: ${RS_CHECK_COUNTER:-1000}
     # A newer copy of OpenAI's list of ChatGPT's addresses, e.g. /data/openai-ranges.json (docs/remote-connector.md).
     RS_OAUTH_OPENAI_RANGES_FILE: ${RS_OAUTH_OPENAI_RANGES_FILE:-}
   volumes:

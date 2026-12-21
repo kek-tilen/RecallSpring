@@ -77,6 +77,7 @@ def create_app() -> FastAPI:
     app.state.invitation_request_limiter = LoginRateLimiter(max_failures=5, window_seconds=3600)
     app.state.forgot_password_limiter = LoginRateLimiter(max_failures=5, window_seconds=3600)
     app.state.sign_up_limiter = LoginRateLimiter(max_failures=5, window_seconds=3600)
+    app.state.check_limiter = LoginRateLimiter(max_failures=60, window_seconds=3600)  # tasks for the browser check
     # Sign-in names somebody signing up found taken: plenty to find a free one, too few to list who is here.
     app.state.taken_name_limiter = LoginRateLimiter(max_failures=20, window_seconds=3600)
     errors.install(app)

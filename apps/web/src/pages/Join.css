@@ -89,3 +89,136 @@
   .join-intro h1 { margin-top: 16px; }
   .join-intro p { max-width: 42ch; }
 }
+
+/* The browser check before a public form sends a message (browserCheck.ts, 2026-12-21): one quiet line. */
+.check-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+  margin-top: -6px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.check-line.off,
+.check-line.idle {
+  min-height: 0;
+  margin: 0;
+}
+
+.check-line .check-dot {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--border-strong);
+  border-radius: 50%;
+}
+
+.check-line.working .check-dot {
+  border-color: var(--primary);
+  border-right-color: transparent;
+  animation: check-spin 0.8s linear infinite;
+}
+
+.check-line.ready { color: var(--primary); }
+.check-line.ready .check-dot { border-color: var(--primary); background: var(--primary); }
+.check-line.failed { color: var(--danger); }
+.check-line.failed .check-dot { border-color: var(--danger); }
+
+@keyframes check-spin {
+  to { transform: rotate(360deg); }
+}
+
+/* A field people never see or reach (components/PublicCheck.tsx). */
+.trap {
+  position: absolute;
+  left: -10000px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
+/* Recall while the code arrives (components/RecallWarmUp.tsx). */
+.warm-up {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--primary) 5%, var(--bg));
+}
+
+.warm-up-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px 10px;
+  font-size: 0.92rem;
+}
+
+.warm-up-head .btn { margin-left: auto; color: var(--muted); }
+
+.warm-up-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.warm-up-card {
+  display: grid;
+  align-content: start;
+  gap: 3px;
+  padding: 10px 11px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  font-size: 0.82rem;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.warm-up-card strong {
+  font: 600 0.95rem/1.3 var(--serif);
+  color: var(--ink);
+}
+
+.warm-up-question {
+  margin: 0;
+  font-size: 0.92rem;
+}
+
+.warm-up-question:focus { outline: none; }
+.warm-up-question:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 4px; }
+
+.warm-up-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.warm-up-pick {
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--ink);
+  font: 600 0.88rem var(--font);
+}
+
+button.warm-up-pick { cursor: pointer; }
+button.warm-up-pick:hover { border-color: var(--primary); }
+li.warm-up-pick { display: inline-flex; align-items: center; }
+.warm-up-pick.right { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 14%, var(--bg)); }
+.warm-up-pick.wrong { border-color: var(--warning); }
+.warm-up-plan { color: var(--primary); }
+

@@ -1,7 +1,9 @@
 import { useMutation } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import { ApiError, request } from "../api";
+import { useBrowserCheck } from "../browserCheck";
+import { trapped } from "../components/PublicCheck";
 import { ErrorNote, Loading } from "../components/ui";
 import type { SessionInfo } from "../types";
 import { AddressFields, Frame, JoinPanel, SentCode, useNewAccount, useSignedIn } from "./Join";
@@ -24,9 +26,13 @@ export function SignUpPage() {
   const [asking, setAsking] = useState(true); // which of the two steps shows; the token stays for another address
   const [code, setCode] = useState("");
   const next = safeNext(params.get("next"));
+  const check = useBrowserCheck();
+  const trap = useRef<HTMLInputElement>(null);
   const send = useMutation({
     mutationFn: (email: string) =>
-      request<{ token: string }>("/auth/sign-up/email", { method: "POST", json: { email, token: started?.token ?? null } }),
+      check.send((c) =>
+        request<{ token: string }>("/auth/sign-up/email", { method: "POST", json: { email, token: started?.token ?? null, check: c, ...trapped(trap) } }),
+      ),
     onSuccess: ({ token }, email) => {
       setStarted({ token, address: email });
       setAsking(false);
@@ -93,6 +99,7 @@ export function SignUpPage() {
             error={send.error}
             onResend={() => send.mutate(sent.address)}
             onOther={() => setAsking(true)}
+            check={check}
           />
           {account.fields}
           {finish.error && <ErrorNote error={finish.error} />}
@@ -101,7 +108,7 @@ export function SignUpPage() {
           </button>
         </>
       ) : (
-        <AddressFields address={address} setAddress={setAddress} busy={send.isPending} error={send.error ?? finish.error} />
+        <AddressFields address={address} setAddress={setAddress} busy={send.isPending} error={send.error ?? finish.error} check={check} trap={trap} />
       )}
       <p className="small" style={{ margin: 0 }}>
         Already have an account? <Link to={`/login${back}`}>Back to sign in</Link>

@@ -293,5 +293,15 @@ and confirmed 33 of 38 earlier findings fixed (5 partly). Fixed from its list:
   or somebody's safety does not let it wait; an appeal goes to the operator's contact, without a form in the app.
   Rejected: an export the operator makes and sends (they would handle the learner's material). Risk accepted: a
   learner suspended for forbidden material can download it once more.
+- The browser check (2026-12-21, ADR-016 §1, migration 0083): before the four public forms that make RecallSpring
+  write to somebody, the browser solves a task the server signed (proof of work in the ALTCHA v2 format, about a second
+  on a phone); a field people never see catches programs that fill in everything. Our own small solver on Web Crypto,
+  not the ALTCHA widget: no new package in the browser, the strict CSP stays as it is, and the page looks like
+  RecallSpring. The server checks with the ALTCHA library (MIT). While the code arrives, an optional twenty seconds of
+  recall (three of ten ideas, no timer, nothing saved). Rejected: a puzzle or a memory test to sign in (WCAG 2.2 3.3.8;
+  ISO/IEC 25010 inclusivity; a program solves it once and then for free), a CAPTCHA of another company (it would see
+  every visitor), the check on sign-in with a password (its limits and two-step sign-in are enough). Risks accepted: it
+  slows programs and makes each message cost them, but does not stop someone who pays for the computing; a phone
+  several years old waits a few seconds; a browser without Web Crypto cannot send these forms.
 - Open before sign-up is opened on a real server (ADR-016): checked terms and privacy notice, and an off-site copy
   of the deletion journal.

@@ -23,6 +23,8 @@ export interface SetupStatus {
   password_by_email?: boolean;
   /** Anybody can make an account here right now (2026-12-19). */
   sign_up?: boolean;
+  /** The public forms solve a browser check before they send (browserCheck.ts, 2026-12-21). */
+  check?: boolean;
 }
 
 export function useSetupStatus() {

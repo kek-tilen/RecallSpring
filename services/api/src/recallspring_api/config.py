@@ -94,6 +94,11 @@ class Settings(BaseSettings):
     # Settings › Data & backups › Privacy, next to the Privacy Notice and the Data Retention & Deletion Policy on
     # recallspring.org, which describe every server. Kept in the server's settings, never in Git.
     operator_name: str | None = Field(default=None, max_length=120)
+    # The browser check before a public form sends a message (services/browser_check.py, 2026-12-21). Unset: on with
+    # RS_DEPLOYMENT=cloud. The page then solves a signed task of about a second; it needs https (or 127.0.0.1).
+    public_check: bool | None = None
+    check_cost: int = Field(default=1000, ge=1, le=1_000_000)  # PBKDF2 iterations of one try
+    check_counter: int = Field(default=1000, ge=2, le=1_000_000)  # tries the browser may need; half on average
     # An e-mail address or an https address where learners reach the operator about their data.
     operator_contact: str | None = Field(default=None, max_length=200)
     # E-mail (ADR-016 §1, 2026-12-18, docs/email.md): any SMTP server. Unset = RecallSpring sends none. Only codes,
@@ -211,6 +216,7 @@ class Settings(BaseSettings):
         "smtp_password",
         "mail_from",
         "terms_url",
+        "public_check",
         mode="before",
     )
     @classmethod

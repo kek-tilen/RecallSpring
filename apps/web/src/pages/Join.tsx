@@ -1,7 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { request } from "../api";
+import { useBrowserCheck, type BrowserCheck } from "../browserCheck";
+import { CheckLine, Trap, trapped } from "../components/PublicCheck";
+import { RecallWarmUp } from "../components/RecallWarmUp";
 import { BrandMark } from "../components/BrandMark";
 import { CodeField } from "../components/EmailRow";
 import { askPasskey, SecondCode, secondCodeReady } from "../components/SecondCode";
@@ -63,8 +66,10 @@ export function RequestInvitationPage() {
   const [email, setEmail] = useState("");
   const [params] = useSearchParams();
   const back = `/login${nextParam(params)}`;
+  const check = useBrowserCheck();
+  const trap = useRef<HTMLInputElement>(null);
   const send = useMutation({
-    mutationFn: () => request("/auth/invitation-request", { json: { email: email.trim() } }),
+    mutationFn: () => check.send((c) => request("/auth/invitation-request", { json: { email: email.trim(), check: c, ...trapped(trap) } })),
     onSuccess: () => setEmail(""),
   });
   if (send.isSuccess) {
@@ -84,15 +89,20 @@ export function RequestInvitationPage() {
     <Frame title="Request a Cloud invitation" sub="The RecallSpring Cloud beta is by invitation." onSubmit={submit}>
       <label className="field">
         Email address
-        <input type="email" autoComplete="email" required maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} aria-describedby="request-email-hint" />
+        <input type="email" autoComplete="email" required maxLength={254} value={email} onChange={(e) => {
+          setEmail(e.target.value);
+          void check.prepare();
+        }} onFocus={() => void check.prepare()} aria-describedby="request-email-hint" />
       </label>
       <p className="muted small" id="request-email-hint">
         The operator uses your email to reply about an invitation. Requests leave the active list after 60 days.
       </p>
+      <Trap inputRef={trap} />
       {send.error && <ErrorNote error={send.error} />}
-      <button type="submit" className="btn primary" disabled={send.isPending}>
+      <button type="submit" className="btn primary" disabled={send.isPending || check.state === "unsupported"}>
         {send.isPending ? "Sending…" : "Request invitation"}
       </button>
+      <CheckLine check={check} />
       <p className="small" style={{ margin: 0 }}>
         Already have an account? <Link to={back}>Back to sign in</Link>
       </p>
@@ -230,30 +240,37 @@ export function useNewAccount() {
 }
 
 /** An address is confirmed before the account is made: type it, then the code from the message (SentCode). */
-export function AddressFields({ address, setAddress, busy, error }: {
+export function AddressFields({ address, setAddress, busy, error, check, trap }: {
   address: string;
   setAddress: (v: string) => void;
   busy: boolean;
   error: Error | null;
+  check: BrowserCheck;
+  trap: RefObject<HTMLInputElement | null>;
 }) {
   return (
     <>
       <label className="field">
         Email address
-        <input type="email" autoComplete="email" maxLength={254} value={address} onChange={(e) => setAddress(e.target.value)} required aria-describedby="join-email-hint" />
+        <input type="email" autoComplete="email" maxLength={254} value={address} onChange={(e) => {
+          setAddress(e.target.value);
+          void check.prepare();
+        }} onFocus={() => void check.prepare()} required aria-describedby="join-email-hint" />
         <span id="join-email-hint" className="hint">
           You get a code to confirm it. Later it is used only for your account: no news and nothing about your studies.
         </span>
       </label>
+      <Trap inputRef={trap} />
       {error && <ErrorNote error={error} />}
-      <button type="submit" className="btn primary" disabled={busy || !address.trim()}>
+      <button type="submit" className="btn primary" disabled={busy || !address.trim() || check.state === "unsupported"}>
         {busy ? "Sending…" : "Send code"}
       </button>
+      <CheckLine check={check} />
     </>
   );
 }
 
-export function SentCode({ code, setCode, address, busy, error, onResend, onOther }: {
+export function SentCode({ code, setCode, address, busy, error, onResend, onOther, check }: {
   code: string;
   setCode: (v: string) => void;
   address: string;
@@ -261,6 +278,7 @@ export function SentCode({ code, setCode, address, busy, error, onResend, onOthe
   error: Error | null;
   onResend: () => void;
   onOther: () => void;
+  check: BrowserCheck;
 }) {
   return (
     <div className="stack" style={{ gap: 8 }}>
@@ -273,7 +291,9 @@ export function SentCode({ code, setCode, address, busy, error, onResend, onOthe
           Use another address
         </button>
       </div>
+      <CheckLine check={check} />
       {error && <ErrorNote error={error} />}
+      <RecallWarmUp />
     </div>
   );
 }
@@ -335,8 +355,10 @@ export function JoinPage() {
   const [address, setAddress] = useState("");
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [emailCode, setEmailCode] = useState("");
+  const browser = useBrowserCheck();
+  const trap = useRef<HTMLInputElement>(null);
   const send = useMutation({
-    mutationFn: (email: string) => request("/auth/join/email", { method: "POST", json: { code, email } }),
+    mutationFn: (email: string) => browser.send((c) => request("/auth/join/email", { method: "POST", json: { code, email, check: c, ...trapped(trap) } })),
     onSuccess: (_, email) => {
       setSentTo(email);
       setEmailCode("");
@@ -380,7 +402,7 @@ export function JoinPage() {
       onSubmit={submit}
     >
       {askAddress ? (
-        <AddressFields address={address} setAddress={setAddress} busy={send.isPending} error={send.error} />
+        <AddressFields address={address} setAddress={setAddress} busy={send.isPending} error={send.error} check={browser} trap={trap} />
       ) : (
         <>
           {check.data.email === "known" && (
@@ -397,6 +419,7 @@ export function JoinPage() {
               error={send.error}
               onResend={() => send.mutate(sentTo)}
               onOther={() => setSentTo(null)}
+              check={browser}
             />
           )}
           {account.fields}

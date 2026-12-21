@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { request } from "../api";
+import { useBrowserCheck } from "../browserCheck";
+import { CheckLine, Trap, trapped } from "../components/PublicCheck";
 import { ErrorNote, Loading } from "../components/ui";
 import { OpensAccount } from "../components/OpensAccount";
 import { keys } from "../queries";
@@ -18,7 +20,11 @@ export function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
   const [params] = useSearchParams();
   const back = `/login${nextParam(params)}`;
-  const send = useMutation({ mutationFn: () => request("/auth/forgot-password", { method: "POST", json: { email: email.trim() } }) });
+  const check = useBrowserCheck();
+  const trap = useRef<HTMLInputElement>(null);
+  const send = useMutation({
+    mutationFn: () => check.send((c) => request("/auth/forgot-password", { method: "POST", json: { email: email.trim(), check: c, ...trapped(trap) } })),
+  });
   if (send.isSuccess) {
     return (
       <Frame title="Check your mailbox">
@@ -41,15 +47,20 @@ export function ForgotPasswordPage() {
     <Frame title="Forgot your password?" sub="You get a link to choose a new one." onSubmit={submit}>
       <label className="field">
         Email address
-        <input type="email" autoComplete="email" required maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} aria-describedby="forgot-hint" autoFocus />
+        <input type="email" autoComplete="email" required maxLength={254} value={email} onChange={(e) => {
+          setEmail(e.target.value);
+          void check.prepare();
+        }} onFocus={() => void check.prepare()} aria-describedby="forgot-hint" autoFocus />
         <span className="hint" id="forgot-hint">
           The one you confirmed for your account. The message also says your sign-in name.
         </span>
       </label>
+      <Trap inputRef={trap} />
       {send.error && <ErrorNote error={send.error} />}
-      <button type="submit" className="btn primary" disabled={send.isPending || !email.trim()}>
+      <button type="submit" className="btn primary" disabled={send.isPending || !email.trim() || check.state === "unsupported"}>
         {send.isPending ? "Sending…" : "Send the link"}
       </button>
+      <CheckLine check={check} />
       <p className="small" style={{ margin: 0 }}>
         Have a passkey? Sign in with it, then change the password in Settings. <Link to={back}>Back to sign in</Link>
       </p>

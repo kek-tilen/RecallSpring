@@ -126,6 +126,7 @@ LEFT_OUT: dict[str, str] = {
     "invitation_requests": _SERVER,
     "open_sign_up": _SERVER,
     "sign_ups": _SERVER,
+    "used_checks": _SERVER,
     "server_messages": _SERVER,
     "oauth_clients": _SERVER,
     "oauth_blocked_hosts": _SERVER,
