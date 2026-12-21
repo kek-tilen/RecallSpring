@@ -160,3 +160,65 @@ def test_only_the_learners_own_things_and_proposals(owner_api: Api, conn: Connec
     assert mixed.status_code == 422 and mixed.json()["code"] == "one_at_a_time"
     assert conn.post("/proposals", {"kind": "purge", "ids": [mine]}).status_code == 422
     assert conn.post("/proposals", {"kind": "archive_course", "ids": [str(uuid.uuid4())]}).status_code == 404
+
+
+def test_a_semester_is_archived_with_its_courses_and_undone_exactly(owner_api: Api, conn: ConnectorApi) -> None:
+    """2026-12-21: the assistant proposes to archive a semester that is over; the click archives the group and its
+    active courses; undo brings back exactly those, not a course archived on its own."""
+    fac = owner_api.post("/groups", {"kind": "faculty", "name": "Engineering"}).json()
+    sem = owner_api.post("/groups", {"kind": "semester", "name": "Winter 2026", "parent_id": fac["id"]}).json()
+    a, b, c = (owner_api.post("/courses", {"title": t}).json()["id"] for t in ("Algorithms", "Databases", "Statistics"))
+    for course in (a, b, c):
+        assert owner_api.patch(f"/courses/{course}", {"group_id": sem["id"]}).status_code == 200
+    assert owner_api.patch(f"/courses/{c}", {"archived": True}).json()["status"] == "archived"  # archived before
+
+    listed = {x["title"]: x for x in conn.get("/courses").json()}
+    assert listed["Algorithms"]["group_id"] == sem["id"]
+    assert listed["Algorithms"]["semester"] == "Engineering › Winter 2026"
+
+    p = conn.post("/proposals", {"kind": "archive_group", "ids": [sem["id"]]}).json()
+    assert p["title"] == "Archive Engineering › Winter 2026 with its courses" and p["course_id"] is None
+    assert p["confirm_label"] == "Archive"
+    assert "2 courses inside go to the archive: Algorithms, Databases" in p["notes"][0]["text"]
+    assert "courses" not in p["items"][0] and "count" not in p["items"][0]
+    assert owner_api.get(f"/courses/{a}").json()["status"] == "active"  # nothing changed yet
+
+    done = conn.post(f"/proposals/{p['id']}/confirm", {}).json()
+    assert done["state"] == "done" and done["can_undo"] is True
+    assert {owner_api.get(f"/courses/{x}").json()["status"] for x in (a, b, c)} == {"archived"}
+    assert next(g for g in owner_api.get("/groups").json() if g["id"] == sem["id"])["status"] == "archived"
+    assert _audits("group.archived")[-1].details["via"] == "proposal"
+
+    assert conn.post(f"/proposals/{p['id']}/undo").json()["state"] == "undone"
+    assert owner_api.get(f"/courses/{a}").json()["status"] == "active"
+    assert owner_api.get(f"/courses/{b}").json()["status"] == "active"
+    assert owner_api.get(f"/courses/{c}").json()["status"] == "archived"  # archived on its own: stays so
+    assert next(g for g in owner_api.get("/groups").json() if g["id"] == sem["id"])["status"] == "active"
+
+
+def test_a_group_proposal_goes_stale_and_interest_groups_are_left_alone(owner_api: Api, conn: ConnectorApi) -> None:
+    sem = owner_api.post("/groups", {"kind": "semester", "name": "Summer 2026"}).json()
+    a = owner_api.post("/courses", {"title": "Compilers"}).json()["id"]
+    owner_api.patch(f"/courses/{a}", {"group_id": sem["id"]})
+    p = conn.post("/proposals", {"kind": "archive_group", "ids": [sem["id"]]}).json()
+    late = owner_api.post("/courses", {"title": "Networks"}).json()["id"]
+    owner_api.patch(f"/courses/{late}", {"group_id": sem["id"]})  # one more course since the proposal
+    stale = owner_api.post(f"/proposals/{p['id']}/confirm", {}).json()
+    assert stale["state"] == "stale" and stale["changed"] == ["Summer 2026"]
+    assert owner_api.get(f"/courses/{a}").json()["status"] == "active"
+
+    again = conn.post("/proposals", {"kind": "unarchive_group", "ids": [sem["id"]]})
+    assert again.status_code == 409 and again.json()["code"] == "nothing_to_change"
+    hobby = owner_api.post("/groups", {"kind": "interest", "name": "Programming"}).json()
+    refused = conn.post("/proposals", {"kind": "archive_group", "ids": [hobby["id"]]})
+    assert refused.status_code == 422 and refused.json()["code"] == "interest_group"
+    two = conn.post("/proposals", {"kind": "archive_group", "ids": [sem["id"], hobby["id"]]})
+    assert two.status_code == 422 and two.json()["code"] == "one_at_a_time"
+
+
+def test_another_learners_group_is_not_found(owner_api: Api, conn: ConnectorApi) -> None:
+    make_user("eva")
+    other = Api(TestClient(create_app()))
+    assert other.login("eva").status_code == 200
+    theirs = other.post("/groups", {"kind": "semester", "name": "Hers"}).json()["id"]
+    assert conn.post("/proposals", {"kind": "archive_group", "ids": [theirs]}).status_code == 404

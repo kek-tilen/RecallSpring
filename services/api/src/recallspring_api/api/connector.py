@@ -256,6 +256,7 @@ def courses(ctx: Ctx = Depends(connector_ctx), db: Session = Depends(get_db)) ->
                 "focus_until": c.focus_until.isoformat() if c.focus_until else None,
                 "status": c.status,
                 "semester": (" › ".join(overview.group_path(db, c.group_id)) or None) if c.kind != "interest" else None,
+                "group_id": str(c.group_id) if c.group_id and c.kind != "interest" else None,
                 "interest_group": (" › ".join(overview.group_path(db, c.group_id)) or None)
                 if c.kind == "interest"
                 else None,

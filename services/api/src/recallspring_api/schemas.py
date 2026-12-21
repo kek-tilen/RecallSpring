@@ -1782,13 +1782,15 @@ ProposalKind = Literal[
     "merge_exams",
     "delete_facts",
     "restore_facts",
+    "archive_group",
+    "unarchive_group",
 ]
 
 
 class ProposalIn(BaseModel):
     """An archive, move, delete, merge or restore for the learner to confirm. ``ids``: files, facts (up to 50), or one
-    folder, course or exam. ``folder`` (a path, made when confirmed) or ``folder_id`` for a move; ``into_id`` (the
-    exam to keep) for a merge."""
+    folder, course, exam or group (a semester, faculty, ... with its courses; 2026-12-21). ``folder`` (a path, made
+    when confirmed) or ``folder_id`` for a move; ``into_id`` (the exam to keep) for a merge."""
 
     model_config = ConfigDict(extra="forbid")
     kind: ProposalKind

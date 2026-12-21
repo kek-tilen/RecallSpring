@@ -31,6 +31,7 @@ from ..schemas import (
     TargetUpdateIn,
 )
 from ..services import cheat_sheets, interests, overview, rationale, readiness
+from ..services import groups as groups_svc
 from ..services import targets as target_svc
 from ..services.events import audit
 from ..services.file_names import safe_name
@@ -63,22 +64,6 @@ def _check_parent(db: Session, user_id: uuid.UUID, group_id: uuid.UUID | None, p
         if depth > MAX_DEPTH:
             raise ApiError(422, "invalid_parent", "Groups can be nested at most six levels deep.")
         current = _group(db, current, user_id).parent_id
-
-
-def _descendants(db: Session, user_id: uuid.UUID, root: uuid.UUID) -> list[uuid.UUID]:
-    ids, frontier = [root], [root]
-    while frontier:
-        frontier = list(
-            db.scalars(
-                select(CourseGroup.id).where(
-                    CourseGroup.user_id == user_id,
-                    CourseGroup.parent_id.in_(frontier),
-                    CourseGroup.deleted_at.is_(None),
-                )
-            )
-        )
-        ids += frontier
-    return ids
 
 
 def _today(user: User):  # type: ignore[no-untyped-def]
@@ -168,40 +153,8 @@ def archive_group(
     Archived courses leave the daily plan; with long-term retention their due reviews stay as maintenance."""
     if replay := replay_if_seen(db, ctx, payload):
         return replay
-    root = _group(db, group_id, ctx.user.id, lock=True)
-    ids = _descendants(db, ctx.user.id, root.id)
-    now = clock.now()
-    new_group_status, from_course, to_course = (
-        ("archived", "active", "archived") if payload.archived else ("active", "archived", "active")
-    )
-    for group in db.scalars(select(CourseGroup).where(CourseGroup.id.in_(ids)).with_for_update()):
-        group.status = new_group_status
-        group.archived_at = now if payload.archived else None
-        group.revision += 1
-    changed = []
-    for course in db.scalars(
-        select(Course)
-        .where(
-            Course.user_id == ctx.user.id,
-            Course.group_id.in_(ids),
-            Course.deleted_at.is_(None),
-            Course.status == from_course,
-        )
-        .with_for_update()
-    ):
-        course.status = to_course
-        course.revision += 1
-        changed.append(str(course.id))
-    db.flush()
-    audit(
-        db,
-        actor_id=ctx.user.id,
-        action="group.archived" if payload.archived else "group.restored",
-        target_type="course_group",
-        target_id=root.id,
-        details={"groups": len(ids), "courses": changed},
-        request_id=ctx.request_id,
-    )
+    root = groups_svc.get(db, ctx.user.id, group_id, lock=True)
+    changed = groups_svc.set_archived(db, ctx.user, root, payload.archived, clock.now(), ctx.request_id)["courses"]
     return commit_with_response(
         db, ctx, payload, 200, {"groups": overview.groups(db, ctx.user), "courses_changed": len(changed)}
     )

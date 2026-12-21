@@ -21,6 +21,7 @@ from ..errors import ApiError
 from ..models import (
     ChangeProposal,
     Course,
+    CourseGroup,
     Fact,
     Quiz,
     Source,
@@ -30,8 +31,9 @@ from ..models import (
     TargetProfile,
     User,
 )
-from . import course_delete, folders
+from . import course_delete, folders, overview
 from . import facts as facts_svc
+from . import groups as groups_svc
 from . import targets as target_svc
 from .events import audit
 
@@ -43,6 +45,7 @@ FOLDER_KINDS = ("archive_folder", "unarchive_folder")
 COURSE_KINDS = ("archive_course", "unarchive_course", "delete_course", "restore_course")
 EXAM_KINDS = ("delete_exam", "restore_exam", "merge_exams")
 FACT_KINDS = ("delete_facts", "restore_facts")
+GROUP_KINDS = ("archive_group", "unarchive_group")  # a semester, faculty, ... with its courses (2026-12-21)
 
 
 def _n(count: int, word: str) -> str:
@@ -78,6 +81,17 @@ def _state(db: Session, user: User, kind: str, item_id: uuid.UUID) -> dict[str, 
     if kind in EXAM_KINDS:
         t = db.scalar(select(StudyTarget).where(StudyTarget.id == item_id, StudyTarget.user_id == user.id))
         return None if t is None else {"deleted": t.deleted_at is not None, "revision": t.revision}
+    if kind in GROUP_KINDS:
+        g = db.scalar(
+            select(CourseGroup).where(
+                CourseGroup.id == item_id, CourseGroup.user_id == user.id, CourseGroup.deleted_at.is_(None)
+            )
+        )
+        if g is None:
+            return None
+        ids = groups_svc.descendants(db, user.id, g.id)
+        inside = groups_svc.courses_inside(db, user.id, ids, "active" if kind == "archive_group" else "archived")
+        return {"status": g.status, "revision": g.revision, "courses": sorted(str(c.id) for c in inside)}
     f = db.scalar(select(Fact).where(Fact.id == item_id, Fact.user_id == user.id))
     return None if f is None else {"deleted": f.deleted_at is not None, "prompt": f.prompt, "answer": f.answer}
 
@@ -85,9 +99,11 @@ def _state(db: Session, user: User, kind: str, item_id: uuid.UUID) -> dict[str, 
 # ---------------------------------------------------------------- proposing
 
 
-def _items(db: Session, user: User, kind: str, ids: list[uuid.UUID], now: datetime) -> tuple[list[dict], uuid.UUID]:
-    """Each item's label and state, and the course it belongs to. 404 for anything that is not the learner's or is
-    not in the state the change needs."""
+def _items(
+    db: Session, user: User, kind: str, ids: list[uuid.UUID], now: datetime
+) -> tuple[list[dict], uuid.UUID | None]:
+    """Each item's label and state, and the course it belongs to (none for a group, which holds several). 404 for
+    anything that is not the learner's or is not in the state the change needs."""
     out: list[dict] = []
     courses: set[uuid.UUID] = set()
     if kind in FILE_KINDS:
@@ -140,6 +156,18 @@ def _items(db: Session, user: User, kind: str, ids: list[uuid.UUID], now: dateti
                 raise ApiError(409, "restore_period_over", "Deleted exams can be restored for 30 days.")
             courses.add(t.course_id)
             out.append({"id": str(t.id), "label": t.name, "date": t.due_date.isoformat() if t.due_date else None})
+    elif kind in GROUP_KINDS:
+        g = groups_svc.get(db, user.id, ids[0])
+        if g.kind == "interest":
+            raise ApiError(422, "interest_group", "An interest group is not archived; its interests stay as they are.")
+        if (g.status == "archived") == (kind == "archive_group"):
+            raise ApiError(409, "nothing_to_change", "The group is already like that.")
+        below = groups_svc.descendants(db, user.id, g.id)
+        inside = groups_svc.courses_inside(db, user.id, below, "active" if kind == "archive_group" else "archived")
+        label = " › ".join(overview.group_path(db, g.id)) or g.name
+        out.append({"id": str(g.id), "label": label, "courses": [c.title for c in inside][:20], "count": len(inside)})
+        out[0]["was"] = _state(db, user, kind, g.id)
+        return out, None
     else:
         for fid in ids:
             f = db.scalar(select(Fact).where(Fact.id == fid, Fact.user_id == user.id))
@@ -167,12 +195,12 @@ def propose(
     ids = list(dict.fromkeys(ids))
     if not ids or len(ids) > MAX_ITEMS:
         raise ApiError(422, "items_count", f"Propose 1 to {MAX_ITEMS} things at a time.")
-    single = kind in FOLDER_KINDS + COURSE_KINDS + EXAM_KINDS
+    single = kind in FOLDER_KINDS + COURSE_KINDS + EXAM_KINDS + GROUP_KINDS
     if single and len(ids) != 1:
-        raise ApiError(422, "one_at_a_time", "Folders, courses and exams are proposed one at a time.")
+        raise ApiError(422, "one_at_a_time", "Folders, courses, exams and groups are proposed one at a time.")
     items, course_id = _items(db, user, kind, ids, now)
-    course = db.get(Course, course_id)
-    assert course is not None
+    course = db.get(Course, course_id) if course_id else None
+    assert course is not None or kind in GROUP_KINDS
     kept: dict[str, Any] = {}
     if kind == "move_files":
         folder_id, path = params.get("folder_id"), (params.get("folder") or "").strip()
@@ -242,9 +270,12 @@ def propose(
     return p
 
 
-def _title(kind: str, items: list[dict], course: Course, params: dict[str, Any]) -> str:
+def _title(kind: str, items: list[dict], course: Course | None, params: dict[str, Any]) -> str:
     n = len(items)
     first = items[0]["label"]
+    if kind in GROUP_KINDS:
+        return (f"Archive {first} with its courses" if kind == "archive_group" else f"Bring back {first}")[:300]
+    assert course is not None
     return {
         "archive_files": f"Archive {_n(n, 'file')} in {course.title}",
         "unarchive_files": f"Bring back {_n(n, 'file')} in {course.title}",
@@ -369,6 +400,9 @@ def _do(
         return {}
     if kind == "merge_exams":
         return _merge(db, user, ids[0], uuid.UUID(p.params["into_id"]), now, request_id)
+    if kind in GROUP_KINDS:
+        root = groups_svc.get(db, user.id, ids[0], lock=True)
+        return groups_svc.set_archived(db, user, root, kind == "archive_group", now, request_id, via="proposal")
     for fid in ids:
         fact = facts_svc.owned_fact(db, user.id, fid, deleted=kind == "restore_facts")
         (facts_svc.remove if kind == "delete_facts" else facts_svc.restore)(db, user, fact, now, request_id)
@@ -455,6 +489,19 @@ def undo(db: Session, user: User, p: ChangeProposal, now: datetime, request_id: 
         target_svc.delete_target(db, user, ids[0], request_id, now)
     elif kind == "merge_exams":
         _unmerge(db, user, p, ids[0], request_id)
+    elif kind in GROUP_KINDS:  # exactly what the click changed: a course archived on its own since stays so
+        root = groups_svc.get(db, user.id, ids[0], lock=True)
+        groups_svc.set_archived(
+            db,
+            user,
+            root,
+            kind != "archive_group",
+            now,
+            request_id,
+            groups=[uuid.UUID(i) for i in p.result.get("groups", [])],
+            courses=[uuid.UUID(i) for i in p.result.get("courses", [])],
+            via="undo",
+        )
     else:
         for fid in ids:
             fact = facts_svc.owned_fact(db, user.id, fid, deleted=kind == "delete_facts")
@@ -541,6 +588,20 @@ def view(db: Session, p: ChangeProposal, now: datetime) -> dict[str, Any]:
             {"tone": "keep", "text": "Its exam analyses and simulations move over and it is removed. Can be undone "
              "here for 30 days."}
         )  # fmt: skip
+    elif kind in GROUP_KINDS:
+        item = p.items[0]
+        names = ", ".join(item.get("courses", []))
+        more = item.get("count", 0) - len(item.get("courses", []))
+        listed = f": {names}{f' and {more} more' if more > 0 else ''}" if names else ""
+        if kind == "archive_group":
+            text = (
+                f"{_n(item.get('count', 0), 'course')} inside go to the archive{listed}. They leave the daily plan; "
+                "with long-term retention their due reviews stay as maintenance. Nothing is deleted."
+            )
+        else:
+            text = f"{_n(item.get('count', 0), 'course')} inside come back{listed}."
+        notes.append({"tone": "plain", "text": text})
+        notes.append({"tone": "keep", "text": "Can be undone here for 30 days."})
     n = len(p.items)
     label = {
         "archive_files": f"Archive {_n(n, 'file')}",
@@ -557,6 +618,8 @@ def view(db: Session, p: ChangeProposal, now: datetime) -> dict[str, Any]:
         "merge_exams": "Merge",
         "delete_facts": f"Delete {_n(n, 'fact')}",
         "restore_facts": f"Restore {_n(n, 'fact')}",
+        "archive_group": "Archive",
+        "unarchive_group": "Bring back",
     }[kind]
     return {
         "id": str(p.id),
@@ -564,7 +627,7 @@ def view(db: Session, p: ChangeProposal, now: datetime) -> dict[str, Any]:
         "state": p.state,
         "title": p.title,
         "course_id": str(p.course_id) if p.course_id else None,
-        "items": [{k: v for k, v in i.items() if k != "was"} for i in p.items],
+        "items": [{k: v for k, v in i.items() if k not in ("was", "courses", "count")} for i in p.items],
         "params": {k: v for k, v in p.params.items() if k not in ("into_was",)},
         "notes": notes,
         "confirm_label": label,

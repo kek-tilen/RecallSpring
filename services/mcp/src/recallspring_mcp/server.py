@@ -640,6 +640,8 @@ ProposalKind = Literal[
     "merge_exams",
     "delete_facts",
     "restore_facts",
+    "archive_group",
+    "unarchive_group",
 ]
 
 
@@ -655,7 +657,9 @@ async def propose_change(
 ) -> CallToolResult:
     """Propose an archive, move, delete, merge or restore that the learner asked for. You cannot make the change:
     RecallSpring shows it as a form and only the learner's click does it (or they confirm it on Today, for 24 hours).
-    ids: files or facts (up to 50, one course), or one folder, course or exam. move_files: folder (a path such as
+    ids: files or facts (up to 50, one course), or one folder, course, exam or group. archive_group /
+    unarchive_group: a semester, faculty or university with every course in it (group_id from list_courses), e.g.
+    when a semester is over. move_files: folder (a path such as
     "Lectures / Week 3", made when confirmed) or folder_id, neither = the course's top level; files move within their
     course. merge_exams: ids = [the duplicate], into_id = the exam to keep. Deleting is the app's soft delete
     (Recently deleted, 30 days); deleting a course asks the learner to type its name. Archive, move and merge can be
@@ -963,7 +967,8 @@ async def get_weekly_review(weeks_ago: int = 0) -> str:
 @mcp.tool(annotations=READ, title="List courses and interests")
 async def list_courses() -> str:
     """The learner's courses and interests (kind "course" or "interest", an interest's goal, a focus) with
-    concept, source and due-review counts."""
+    concept, source and due-review counts, and the semester (or other group) each course is filed under, with its
+    group_id."""
     return as_json(await get_client().get("/courses"))
 
 

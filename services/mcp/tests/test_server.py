@@ -1360,6 +1360,17 @@ async def test_a_proposal_changes_nothing_and_shows_the_form(api: FakeApi) -> No
     assert "Nothing has changed" in text_of(result) and result.structured_content["link"].endswith("?proposal=p1")
 
 
+async def test_a_whole_semester_can_be_proposed_for_the_archive(api: FakeApi) -> None:
+    """2026-12-21: a group with its courses, one at a time; RecallSpring checks it is the learner's."""
+    api.route("POST", "/proposals", 201, {**PROPOSAL, "kind": "archive_group"})
+    async with Client(mcp, extensions=APPS) as client:
+        await client.call_tool("propose_change", {"kind": "archive_group", "ids": ["g1"]})
+        tools = {t.name: t for t in (await client.list_tools()).tools}
+    assert json.loads(api.requests[0].content) == {"kind": "archive_group", "ids": ["g1"]}
+    assert "group_id from list_courses" in (tools["propose_change"].description or "")
+    assert "group_id" in (tools["list_courses"].description or "")
+
+
 async def test_without_forms_the_learner_confirms_on_today(api: FakeApi) -> None:
     api.route("POST", "/proposals", 201, PROPOSAL)
     async with Client(mcp) as client:

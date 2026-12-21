@@ -2257,6 +2257,8 @@ PROPOSAL_KINDS = (
     "merge_exams",
     "delete_facts",
     "restore_facts",
+    "archive_group",
+    "unarchive_group",
 )
 PROPOSAL_STATES = ("waiting", "done", "declined", "stale", "expired", "undone")
 
