@@ -87,6 +87,10 @@ A full study session, from a lesson with a diagram to an exam simulation and its
 - **Check first, if you like.** A short check per chapter puts what you already know in the background.
 - **Built on Bloom's taxonomy.** Practice climbs from applying to analysing to evaluating as your answers become solid.
 - **Concept-to-Clarity.** Explain a concept in your own words, version after version, and see what is missing.
+- **One next step from day one.** A new account starts with one screen to choose your assistant; then Today shows
+  one step at a time: connect, add a course, add your material, start studying.
+- **Your assistant proposes, you confirm.** It can suggest moving files, archiving a finished semester with its
+  courses, merging two exams or removing facts; nothing changes until you press Confirm, and Undo works for 30 days.
 
 **Remember**
 
@@ -115,15 +119,28 @@ A full study session, from a lesson with a diagram to an exam simulation and its
   export, or a folder or ZIP of material.
 - **A Focus timer** that runs on all your devices at once.
 
+**Sign in and share**
+
+- **Two-step sign-in.** A code from an authenticator app, a passkey or a recovery code on top of your password.
+- **Email, if you want it.** Confirmed addresses, invitations by email, a link for a forgotten password and a notice
+  when your sign-in changes; without it, everything works as before ([docs/email.md](docs/email.md)).
+- **Share your server.** Invite classmates or family with a link that works once. Each learner has their own account,
+  space and plan and never sees anyone else's material; one big upload does not hold up the others, and one
+  learner's deleted course can come back from a backup.
+- **Connect in one step.** When RecallSpring has its own web address, add it to Claude with one press or connect the
+  ChatGPT app on your computer; your assistant signs in by itself, with no key to copy.
+
 **Own your data**
 
 - **Private by default.** Runs on `127.0.0.1`; nothing is sent to the RecallSpring authors.
-- **Export everything** in one ZIP: files as you uploaded them, notes and chats as Markdown, answers, grades and
-  History as tables, and the same records as JSON ([what is in it](docs/export-format.md)).
+- **Export everything** in one ZIP: files as you uploaded them, notes and chats as Markdown, answers, grades,
+  simulations, Focus and History as tables, and the same records as JSON ([what is in it](docs/export-format.md)).
 - **Your cloud folder:** a readable copy of your material, by course, in your own Google Drive, Dropbox or
   OneDrive, or a synced folder (iCloud Drive and other sync apps).
-- **Backups** every night, checked by a test restore, optionally encrypted and copied to the cloud.
-- **Nothing is lost by accident.** Deleting can be undone for 30 days, and History shows every change.
+- **Backups** every night, checked by a test restore, optionally encrypted and copied to the cloud. Once a week the
+  encrypted backup can also go to Azure Blob Storage with a key that can only add files, never read or delete them.
+- **Nothing is lost by accident.** Deleting can be undone for 30 days, and History shows every change. When you want
+  something gone for good, Delete now removes it, your account included.
 - **On your phone too.** Install the web app from the browser; Review now and Results are laid out for a small
   screen. To reach it away from your desk, run it on a computer at home behind your own HTTPS proxy
   ([docs/install-linux-server.md](docs/install-linux-server.md)).
