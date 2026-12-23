@@ -31,7 +31,7 @@ code { font-size: 0.92em; }
 
 <main id="main">
   <h1>RecallSpring for Claude</h1>
-  <p class="meta">Connector guide · 17 December 2026</p>
+  <p class="meta">Connector guide · 23 December 2026</p>
 
   <p>RecallSpring is an open-source study app. You study your own material with Claude as your tutor; RecallSpring
     keeps the records: your courses and sources, the questions you answered, every grade with its explanation, and a
@@ -60,13 +60,13 @@ code { font-size: 0.92em; }
   <h2>Try these</h2>
   <p class="prompt">“What courses do I have in RecallSpring, and what is due for review today?”</p>
   <p>Claude reads your courses and today's plan, then offers to start with the reviews that are due.</p>
-  <p class="prompt">“My first midterm in Linear Algebra is on 14 January and covers chapters 1 to 4. Set it up and
-    quiz me on the weakest topic.”</p>
-  <p>Claude maps the chapters to your material, saves the exam as a study target after you confirm it, and asks you
-    questions on the topic RecallSpring marks as weakest.</p>
-  <p class="prompt">“Grade my answer to the last question against my notes, and tell me what I missed.”</p>
-  <p>Claude grades the answer from your own material, quotes where the answer is supported, and RecallSpring
-    schedules the next review from the grade.</p>
+  <p class="prompt">“How ready am I for my next Cell Biology midterm? Ask me a question on my weakest topic.”</p>
+  <p>Claude reads your readiness for each topic, then opens a question on the weakest one. Your answer is saved before
+    it is graded. Use the name of your own course; if it has no exam yet, Claude asks for the date and the material it
+    covers first.</p>
+  <p class="prompt">“Grade the open answers in my last quiz against my material, and tell me what I missed.”</p>
+  <p>Claude grades each answer from your own material, quotes where it is supported, and RecallSpring schedules the
+    next review from the grade.</p>
 
   <h2>What the connector can do</h2>
   <ul>
@@ -97,9 +97,30 @@ code { font-size: 0.92em; }
     <code>https://your-address/mcp</code>. The setup is in the
     <a href="https://github.com/kek-tilen/RecallSpring/blob/main/docs/remote-connector.md">remote connector guide</a>.</p>
 
+  <h2 id="troubleshooting">If something does not work</h2>
+  <ul>
+    <li><strong>You have no account.</strong> The sign-in page of RecallSpring Cloud links to
+      <a href="https://app.recallspring.org/request-invitation">Request an invitation</a>. Once you have an account,
+      press <em>Connect</em> in Claude again.</li>
+    <li><strong>You cannot add the connector on a Team or Enterprise plan.</strong> There, an Owner adds custom
+      connectors; after that you connect with your own RecallSpring account.</li>
+    <li><strong>Claude asks you to connect again.</strong> The sign-in ends after 30 days without use, when you press
+      <em>Disconnect</em>, and when your password changes. Press <em>Connect</em> and sign in; your records are
+      untouched. <em>History</em> in RecallSpring says why it ended.</li>
+    <li><strong>Claude says RecallSpring did not answer.</strong> The server may be restarting. Try again in a minute,
+      and ask Claude to check whether your last change was saved before it repeats it.</li>
+    <li><strong>The daily request limit is reached.</strong> It stops an assistant that goes round in circles. See or
+      change it in RecallSpring's <em>Settings › Assistants</em>, or go on the next day.</li>
+    <li><strong>A question or quiz does not show up in the chat.</strong> Claude also gets a link to the same form in
+      RecallSpring: ask for it and answer there.</li>
+    <li><strong>Claude cannot connect to your own server.</strong> An address such as <code>127.0.0.1</code> or a home
+      network address cannot be reached from Claude's cloud. See <a href="#own-server">On your own server</a>.</li>
+  </ul>
+
   <h2>Help</h2>
   <p>Questions and problems: <a href="https://github.com/kek-tilen/RecallSpring/issues">GitHub issues</a>. For your
-    account and data, write to the operator of your server, named on its sign-in page.</p>
+    account and data on RecallSpring Cloud, write to <a href="mailto:kektilen@proton.me">kektilen@proton.me</a>; on
+    another server, write to its operator, named on its sign-in page.</p>
 </main>
 
 <footer>
