@@ -27,7 +27,7 @@
 
 <main id="main">
   <h1>Privacy Notice</h1>
-  <p class="meta">Version 13 · 31 December 2026 · RecallSpring 1.x</p>
+  <p class="meta">Version 14 · 1 January 2027 · RecallSpring 1.x</p>
 
   <p>RecallSpring is open-source study software, and anyone can run it on their own server. This notice says what
     RecallSpring does with your data on <strong>any</strong> server that runs it unchanged. Where a choice is the
@@ -84,7 +84,8 @@
     <li><strong>History:</strong> a record of changes to your data (what, when, by whom), which you can read in the
       app.</li>
     <li><strong>Technical:</strong> cookies and data in your browser (see <a href="#browser">In your browser</a>), and
-      server logs, which hold IP addresses and the times of requests for security.</li>
+      server logs, which hold IP addresses, the times of requests and what was requested, for security and to find
+      faults. When you search, that includes the words you searched for.</li>
     <li><strong>Who can see your material:</strong> your courses, files and answers are visible only to you in
       RecallSpring. The operator, like anyone who runs a server, has technical access to its storage, and uses it only
       to keep the service running: restoring a backup you ask for, or fixing a fault. In the app the operator sees
@@ -131,9 +132,16 @@
   </ul>
 
   <h2>When your data goes to another company</h2>
-  <p>Email always goes through a mail service. Backups and phone alerts go where the operator chose. Everything else
-    leaves the server only when you choose it:</p>
+  <p>On RecallSpring Cloud everything between you and the server passes through a hosting company's machine. Email
+    always goes through a mail service. Backups and phone alerts go where the operator chose. Everything else leaves
+    the server only when you choose it:</p>
   <ul>
+    <li><strong>The way to the server:</strong> an operator can put a proxy with the public address in front of
+      RecallSpring, on a machine rented from a hosting company. For RecallSpring Cloud that is Hetzner Online GmbH, in
+      Germany; the operator runs the machine. What you and your assistant send and receive passes through it: the
+      encrypted connection (HTTPS) ends there, and another encrypted one goes on to the server. It keeps none of your
+      material; a file you add may be held there only while it is passed on. Its logs hold the same as the server's logs,
+      and the kind of browser or app you use. RecallSpring Cloud keeps them for about 15 days.</li>
     <li><strong>Your assistant</strong> (Claude, ChatGPT, Codex and others): when you connect it, it reads and writes
       what you ask it to through RecallSpring's connector, under your own agreement with that company.</li>
     <li><strong>Grading in the app with your own key:</strong> the question with its level and expected points, your
@@ -212,6 +220,9 @@
     it serves a page, under GitHub's own privacy statement.</p>
 
   <h2>Changes</h2>
+  <p>Version 14, 1 January 2027: added the hosting company whose machine passes the traffic of RecallSpring Cloud on
+    to its server, what its logs hold and for how long, and that server logs can hold the words you search for. None
+    of this is new; the notice did not say it before.</p>
   <p>Version 13, 31 December 2026: corrected what the mail service keeps: its delivery record cannot be deleted for one
     person, unlike the retention policy said before. Added what your browser keeps, the comparison of review methods
     (off on RecallSpring Cloud unless you turn it on), notes on invitations, exactly what grading sends, the right to

@@ -368,6 +368,10 @@ line under *Changes*.
   control characters and other forms are refused at start). `GET /auth/operator` (public) gives them with the two
   page addresses; the join and sign-in pages and Settings › Data & backups › *Privacy* show them, and Settings ›
   Server reminds the operator while either is empty. Never in Git.
+- **The proxy's hosting company is a recipient** (2026-12-31): TLS ends on the proxy, so a proxy on a rented machine
+  passes everything on in the clear inside that machine. The notice says so for any server and names the company for
+  RecallSpring Cloud; change it when that company changes. RecallSpring cannot see or limit the proxy's own logs: set
+  their rotation there, and keep the notice and the retention policy in step with it (Cloud: daily, 14 old files).
 - **Limits the pages promise** (worker, `services/purge.py`, with the 10-minute purge): sign-in records
   (`auth_sessions`) 30 days after they expired or were signed out; audit entries with no actor (a removed account,
   the server's own work) after 12 months; a learner's own History stays as long as the account. Docker keeps each
