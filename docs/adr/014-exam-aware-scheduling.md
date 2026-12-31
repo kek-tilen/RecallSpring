@@ -209,6 +209,10 @@ per variant and evidence row, with:
 
 Nothing in the web app or the connector shows it.
 
+**Whose (2026-12-31, migration 0085):** the comparison serves the project, not the learner's own plan, so it is their
+choice (`users.compare_schedules`): off on RecallSpring Cloud until they turn it on, on elsewhere until they turn it off.
+Turning it off deletes the rows; turning it on computes them from earlier answers.
+
 **Report:** `recallspring shadow-report`, a command that never calls a model. It prints locally and can write a
 file under `local-data/`, which is never committed. It shows:
 

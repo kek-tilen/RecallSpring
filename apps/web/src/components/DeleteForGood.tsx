@@ -13,18 +13,21 @@ import { ErrorNote, Modal } from "./ui";
  * dialogs are the only way in, and each asks for something typed.
  */
 
-/** "up to 5 weeks": how long the server's backups keep a copy. */
+/** "36 days" (2026-12-31: exact, as on the retention page; before, rounded to weeks). */
+function span(days: number): string {
+  return days < 60 ? `${days} days` : `${Math.round(days / 30)} months`;
+}
+
+/** How long any copy the server makes (its backups and the off-site one) can still hold what was removed. */
 export function backupNote(days: number | null | undefined): string | null {
   if (!days) return null;
-  const span = days <= 13 ? `${days} days` : days < 60 ? `${Math.round(days / 7)} weeks` : `${Math.round(days / 30)} months`;
-  return `The server's backups keep a copy until they expire (up to ${span}), then it is gone everywhere.`;
+  return `The server's backups keep a copy until they expire, normally within ${span(days)}. Copies you keep yourself stay.`;
 }
 
 /** Delete now (2026-12-08): the learner cannot undo it; only the operator can, from a backup, and only on request. */
 export function deleteNowNote(days: number | null | undefined): string {
   if (!days) return "This server makes no backups, so it is gone everywhere.";
-  const span = days <= 13 ? `${days} days` : days < 60 ? `${Math.round(days / 7)} weeks` : `${Math.round(days / 30)} months`;
-  return `Backups keep a copy for up to ${span}; the operator can restore from them only if you ask.`;
+  return `Backups keep a copy, normally for up to ${span(days)}; the operator can restore from them only if you ask.`;
 }
 
 /** A dialog that removes something for good once the learner types ``word``. */

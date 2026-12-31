@@ -278,6 +278,17 @@ def keep_days() -> int:
     return max(days, offsite.keep_days() or 0) + KEEP_EXTRA_DAYS
 
 
+def copies_days() -> int | None:
+    """What the delete dialogs say (2026-12-31): how long any copy this server makes can still hold something removed
+    for good. With an off-site copy that is longer than the local backups, plus up to a day until the storage service
+    cleans up. None when this server makes no backups."""
+    from .. import offsite
+
+    days = backup.retention_days()
+    away = offsite.keep_days()
+    return days if days is None or away is None else max(days, away + 1)
+
+
 def trim() -> int:
     """Drop entries older than any backup can be (and ``restored`` marks with nothing left to cancel)."""
     target = path()

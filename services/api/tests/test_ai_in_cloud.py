@@ -107,7 +107,7 @@ def test_a_connection_the_server_does_not_offer_is_kept_but_never_used(
     owner_api: Api, azure: FakeAzure, settings: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     r = _set_up(owner_api, provider="openai_compatible", base_url=OR_URL, model="mistral", price_in_per_mtok=0.1,
-                price_out_per_mtok=0.3, api_key="sk-or-key")  # fmt: skip
+                price_out_per_mtok=0.3, api_key="sk-or-key", mode="right_away")  # fmt: skip
     assert r.status_code == 200, r.text
     view = _set_up_openai_as_connection(owner_api)
     gpt = _conn(view, "openai")["models"][0]["id"]

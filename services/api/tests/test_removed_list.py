@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from sqlalchemy import select
 
-from recallspring_api import backup
+from recallspring_api import backup, offsite
 from recallspring_api.config import get_settings
 from recallspring_api.db import new_session
 from recallspring_api.models import Concept, Course, Source, User
@@ -168,3 +168,13 @@ def test_a_recovered_copy_is_read_without_making_a_lock_file_beside_it(tmp_path:
     entries, _ = removed.for_recovery(frozen.current + timedelta(minutes=1), copy)
     assert len(entries) == 1
     assert sorted(p.name for p in copy.parent.iterdir()) == ["removed-for-good.jsonl"]
+
+
+def test_the_dialogs_name_the_longest_a_copy_can_stay(settings: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(backup, "retention_days", lambda: 28)
+    monkeypatch.setattr(offsite, "keep_days", lambda: None)
+    assert removed.copies_days() == 28
+    monkeypatch.setattr(offsite, "keep_days", lambda: 35)
+    assert removed.copies_days() == 36  # and a day until the storage service cleans up
+    monkeypatch.setattr(backup, "retention_days", lambda: None)
+    assert removed.copies_days() is None

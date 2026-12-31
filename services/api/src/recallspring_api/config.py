@@ -15,6 +15,10 @@ from typing import Any, Literal
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# The two pages about every server's data (site/privacy, site/retention).
+PRIVACY_URL = "https://recallspring.org/privacy/"
+RETENTION_URL = "https://recallspring.org/retention/"
+
 EMAIL_RE = re.compile(r"[^@\s<>\"']+@[^@\s<>\"']+\.[^@\s<>\"'.]+")
 HTTPS_RE = re.compile(r"https://[^\s<>\"']+")
 _REPO_ROOT = Path(__file__).resolve().parents[4]

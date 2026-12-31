@@ -123,6 +123,9 @@ class User(Base):
     # Learn first (migration 0057, 2026-12-04): practice only on studied concepts. False = assistants may also ask
     # about concepts not studied yet (they stay not_studied).
     learn_first: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"), default=True)
+    # FSRS-6 beside the ladder (ADR-014 §5, migration 0085, 2026-12-31): the learner's choice, made in Settings and
+    # never by an assistant. NULL = not chosen: off on RecallSpring Cloud, on elsewhere (services/shadow.wanted).
+    compare_schedules: Mapped[bool | None] = mapped_column(Boolean)
     # ADR-016 §1 (migration 0065): "operator" manages what belongs to the whole server; everyone else is a
     # "learner". Left unset, a new account becomes the operator when there is none yet (the first account).
     role: Mapped[str] = mapped_column(String(16), nullable=False, server_default="learner")
@@ -190,7 +193,8 @@ class AuthSession(Base):
 class Invitation(Base):
     """A link the operator makes so one person can create an account (ADR-016 §1, migration 0066). Single use, valid
     7 days; only a SHA-256 of its code is kept. ``used_by`` is the account it made; ``note`` is the operator's own
-    label ("Ana, biology group"), never shown to the person invited."""
+    label ("Ana, biology group"), never shown to the person invited; wiped when the invitation is
+    withdrawn or expired, or the account it made is gone (services/mail.expire)."""
 
     __tablename__ = "invitations"
 

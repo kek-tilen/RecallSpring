@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { OperatorNote, OperatorReminder, PrivacyRow, type OperatorInfo } from "./components/Privacy";
+import { CompareRow, OperatorNote, OperatorReminder, PrivacyRow, type OperatorInfo } from "./components/Privacy";
 
 afterEach(() => {
   cleanup();
@@ -59,5 +59,41 @@ describe("Who runs this server", () => {
     vi.restoreAllMocks();
     show(named, <OperatorReminder />);
     expect(await screen.findByText(/Learners see this server as run by/)).toBeTruthy();
+  });
+});
+
+describe("When the server does not say who runs it", () => {
+  it("still links both policies", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}", { status: 503, headers: { "Content-Type": "application/json" } }));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={qc}>{<OperatorNote />}</QueryClientProvider>);
+    expect(await screen.findByText(/Who runs this server could not be loaded/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Privacy Notice" }).getAttribute("href")).toBe("https://recallspring.org/privacy/");
+    expect(screen.getByRole("link", { name: "Data retention" })).toBeTruthy();
+  });
+});
+
+describe("Comparing review methods", () => {
+  it("is the learner's switch, and says that turning it off deletes the results", async () => {
+    let on = false;
+    const sent: unknown[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      expect(String(input)).toContain("/settings/study");
+      if (init?.method === "PUT") {
+        sent.push(JSON.parse(String(init.body)));
+        on = (sent.at(-1) as { compare_schedules: boolean }).compare_schedules;
+      }
+      return new Response(JSON.stringify({ compare_schedules: on }), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={qc}>{<CompareRow />}</QueryClientProvider>);
+    const box = (await screen.findByRole("switch", { name: /Compare review methods/ })) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    fireEvent.click(box);
+    expect(await screen.findByText(/Turning this off deletes it/)).toBeTruthy();
+    await waitFor(() => expect(sent).toEqual([{ compare_schedules: true }]));
+    await waitFor(() => expect(box.disabled).toBe(false));
+    fireEvent.click(box);
+    await waitFor(() => expect(sent).toEqual([{ compare_schedules: true }, { compare_schedules: false }]));
   });
 });

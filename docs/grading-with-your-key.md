@@ -65,17 +65,21 @@ RecallSpring's list, enter the price from your provider's price page (0 and 0 fo
 
 ## What is sent, and where your key is kept
 
-- With each answer: the question, your answer and the excerpts from your material the question is based on. Nothing
-  else.
+- With each answer: the question with its level and expected points, your answer and whether your notes were open, and
+  the excerpts from your material the question is based on.
+- The test when you add a key sends a made-up example, nothing of yours.
 - Your key is stored encrypted on your RecallSpring server, outside the database and the backups. It is never shown
   again, not even to you: Settings shows only its last four characters. After restoring a backup on another server,
   add the key again.
 
 ## When answers are graded
 
-- **Right away** (default): each answer you save in RecallSpring is graded at once. In Review now you go on to the
-  next question; a dot with a dashed ring is being graded, and the grades are shown at the end.
-- **When I ask**: answers wait; **Grade them with my key** grades them (with the expected price as a small note).
+You choose this when you add your first key, and can change it at any time.
+
+- **Right away**: each answer you save in RecallSpring goes to your provider at once, and each one can cost you money.
+  In Review now you go on to the next question; a dot with a dashed ring is being graded, and the grades are shown at
+  the end.
+- **When I ask** (chosen until you change it): answers wait; **Grade them with my key** grades them (with the expected price as a small note).
 - **Leave them for my assistant**: as before setting it up.
 
 Answers with photos, and answers you give in a conversation with an assistant, are always left to the assistant.

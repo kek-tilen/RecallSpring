@@ -27,7 +27,7 @@
 
 <main id="main">
   <h1>Data Retention &amp; Deletion Policy</h1>
-  <p class="meta">Version 8 · 20 December 2026 · defaults of RecallSpring 1.x</p>
+  <p class="meta">Version 9 · 31 December 2026 · defaults of RecallSpring 1.x</p>
 
   <p>How long a RecallSpring server keeps each kind of data, and what deleting does. These are the
     <strong>defaults</strong>. An operator can change the backup schedule; your server shows its own in
@@ -37,12 +37,13 @@
     removed for good. Backups may hold it up to 36 days more (35, plus up to a day until the storage service's daily
     clean-up). With the defaults it is gone from every copy the server makes within <strong>66 days</strong>, or
     within <strong>36 days</strong> if you use <em>Delete now</em> (37 days for a deleted account, which is removed
-    within 24 hours).</div>
+    within 24 hours). These are the normal times, not a guarantee: the exceptions are below.</div>
 
-  <p>Two exceptions. If backups stop working for a while, the server keeps its last good backup until a new one
+  <p>Three exceptions. If backups stop working for a while, the server keeps its last good backup until a new one
     succeeds, so that copy can stay longer; the operator is alerted when backups fail. And copies you keep yourself
     are yours to delete: an export you downloaded, or the copies RecallSpring put in your own cloud folder (when you
-    disconnect the folder, you choose whether RecallSpring removes them).</p>
+    disconnect the folder, you choose whether RecallSpring removes them). And the mail service keeps its own delivery
+    record of the messages sent to you (see the table).</p>
 
   <div class="table-scroll">
   <table>
@@ -55,6 +56,7 @@
       <tr><td>Your account (<em>Delete my account</em>)</td><td>Removed within 24 hours (usually minutes), with everything in it</td><td>Leaves the backups as they expire</td></tr>
       <tr><td>Backups on the server (encrypted on RecallSpring Cloud)</td><td>Daily ones 7 days, weekly ones 4 weeks by the calendar; the newest one always stays</td><td>Deleted by the server at its next backup</td></tr>
       <tr><td>Off-site backup copy (encrypted, if the operator uses one)</td><td>28 days (the storage service cleans up once a day, so up to a day longer), then 7 days in its recycle bin</td><td>Deleted by the storage service</td></tr>
+      <tr><td>The deletion journal (IDs, times and reasons, no content) and its copy with the backups</td><td>As long as a backup can still hold what was removed</td><td>Deleted</td></tr>
       <tr><td>Copies in your own cloud folder (if you connected one)</td><td>Until you delete them there</td><td>Not removed by deleting in RecallSpring; you choose when you disconnect</td></tr>
       <tr><td>An export (ZIP) you made</td><td>24 hours</td><td>Deleted; at once with <em>Delete it now</em></td></tr>
       <tr><td>An import waiting for your OK</td><td>7 days</td><td>Deleted</td></tr>
@@ -67,15 +69,18 @@
       <tr><td>An assistant's sign-in you no longer use</td><td>30 days</td><td>Ended; the record is kept 30 days for History</td></tr>
       <tr><td>Sign-in records (which account, when)</td><td>24 hours while signed in</td><td>Deleted 30 days after they ended</td></tr>
       <tr><td>History of a removed account, and the server's own records</td><td>12 months, kind and time only (not which account)</td><td>Deleted</td></tr>
-      <tr><td>IP addresses in server logs</td><td>Until the log rotates (usually a few days)</td><td>Overwritten</td></tr>
+      <tr><td>IP addresses in server logs</td><td>Until newer entries push them out. The log is limited by size, not by days: usually a few days to a few weeks, depending on how much the server is used</td><td>Overwritten</td></tr>
       <tr><td>A request to restore from a backup</td><td>30 days after it was closed</td><td>Deleted</td></tr>
       <tr><td>Your email address, if your account has one</td><td>Until you change it or delete your account</td><td>Leaves backups as they expire</td></tr>
       <tr><td>An email address you replaced</td><td>7 days, so that you can undo the change, then up to a day</td><td>Deleted; leaves backups as they expire</td></tr>
       <tr><td>The address an invitation was sent to</td><td>Until the invitation is used, withdrawn or expires (7 days)</td><td>Deleted; leaves backups as they expire</td></tr>
+      <tr><td>The operator's note on an invitation</td><td>Until the invitation is withdrawn or expires; if it was used, as long as the account it made</td><td>Deleted within a day; leaves backups as they expire</td></tr>
       <tr><td>A request for a link to set a new password</td><td>The link works for 1 hour; the record (your address and a code that cannot be read back) a day more</td><td>Deleted; leaves backups as they expire</td></tr>
-      <tr><td>A message RecallSpring sent you</td><td>Its text and address until it was sent or given up (a few hours at most); its kind and time 7 days</td><td>Deleted; leaves backups as they expire</td></tr>
-      <tr><td>The mail service's delivery record (address, subject, time)</td><td>On RecallSpring Cloud while it uses that service (Scaleway)</td><td>Deleted there when you ask the operator</td></tr>
-      <tr><td>An email address for a Cloud invitation request</td><td>Until the operator removes the request, or 60 days</td><td>Leaves backups as they expire</td></tr>
+      <tr><td>A message RecallSpring sent you</td><td>Its text and address until it was sent or given up (a few hours at most); its subject, kind and time 7 days</td><td>Deleted; leaves backups as they expire</td></tr>
+      <tr><td>The mail service's delivery record (addresses, subject, times, answers of the receiving server)</td><td>On RecallSpring Cloud for as long as it sends from its address at that service (Scaleway)</td><td>The service says a single record cannot be deleted on request. Write to the operator about your rights; see the <a href="../privacy/">Privacy Notice</a></td></tr>
+      <tr><td>An email address for a Cloud invitation request</td><td>Until the operator answers or removes the request, or 60 days</td><td>Leaves backups as they expire</td></tr>
+      <tr><td>Results of comparing review methods (FSRS)</td><td>While you have the comparison on (on RecallSpring Cloud it is off unless you turn it on)</td><td>Deleted when you turn it off; leaves backups as they expire</td></tr>
+      <tr><td>Drafts you have not sent (in your browser)</td><td>7 days after your last change</td><td>Removed the next time you open RecallSpring in that browser, or when you clear its site data</td></tr>
     </tbody>
   </table>
   </div>
@@ -93,6 +98,9 @@
     After recovery, you sign in again and reconnect your assistants.</p>
 
   <h2>Changes</h2>
+  <p>Version 9, 31 December 2026: corrected the mail service's delivery record: before, this page said it is deleted when
+    you ask, and the service does not offer that. Added notes on invitations, the deletion journal, the comparison of
+    review methods and drafts in your browser, and said how long server logs really last.</p>
   <p>Version 8, 20 December 2026: why an account was suspended.</p>
   <p>Version 7, 19 December 2026: accepted terms of use.</p>
   <p>Version 6, 19 December 2026: two-step sign-in.</p>

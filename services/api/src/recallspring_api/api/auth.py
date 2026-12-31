@@ -12,7 +12,7 @@ from sqlalchemy import exists, select, text, update
 from sqlalchemy.orm import Session
 
 from .. import clock, setup_link
-from ..config import get_settings
+from ..config import PRIVACY_URL, RETENTION_URL, get_settings
 from ..db import get_db
 from ..deps import Ctx, csrf_ctx, leaving_csrf_ctx, leaving_ctx
 from ..errors import ApiError
@@ -797,10 +797,6 @@ def _cross_site(request: Request, same_origin_ok: bool = False) -> bool:
 
 def _has_users(db: Session) -> bool:
     return bool(db.scalar(select(exists().where(User.id.isnot(None)))))
-
-
-PRIVACY_URL = "https://recallspring.org/privacy/"
-RETENTION_URL = "https://recallspring.org/retention/"
 
 
 @router.get("/operator")

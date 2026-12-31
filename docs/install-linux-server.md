@@ -47,6 +47,22 @@ curl -fsSL https://recallspring.org/install.sh | sh -s -- \
 `/opt/recallspring` must exist and belong to you first (`sudo mkdir /opt/recallspring && sudo chown $USER:
 /opt/recallspring`). Put the backups on another disk if you have one (`--backups`).
 
+**A disk that can mount late.** A USB disk, or any disk with `nofail` in `/etc/fstab`, may mount after Docker has
+started RecallSpring. A container then keeps seeing the empty folder that was there before, and every backup fails
+until RecallSpring restarts. Two settings prevent it:
+
+- Backups: mount the disk (or a bind mount of a folder on it) **exactly** at the folder you gave as `--backups`, and add
+  `RS_BACKUP_MOUNT=rslave` to `.env`. A disk that mounts later is then seen without a restart. It does not work for a
+  folder deeper inside the disk, and it is for Linux only.
+- Uploads: let Docker wait for the disk with `RS_DATA_HOST_DIR`, so that nothing is written beside it. With the disk
+  mounted at `/srv/data`, `sudo systemctl edit docker` and add the two lines below. They apply from the next start of
+  the computer; Docker then does not start while that disk is missing.
+
+```ini
+[Unit]
+RequiresMountsFor=/srv/data
+```
+
 **Uploads on a bigger disk.** The uploads, secrets and run state live in `data` in the install folder. Some
 installers give `/` only a part of the disk (Rocky Linux, RHEL and Alma: 70 GB, the rest in `/home`). To keep them
 elsewhere, stop RecallSpring, copy the folder with its owner and permissions, point `RS_DATA_HOST_DIR` in `.env`

@@ -305,3 +305,10 @@ and confirmed 33 of 38 earlier findings fixed (5 partly). Fixed from its list:
   several years old waits a few seconds; a browser without Web Crypto cannot send these forms.
 - Open before sign-up is opened on a real server (ADR-016): checked terms and privacy notice, and an off-site copy
   of the deletion journal.
+- What learners are told about their data matches what happens (2026-12-31, migration 0085). Grading with one's own key
+  starts as "when I ask". A removed invitation request is on the removed-for-good list, so a restore does not bring it
+  back. The operator's note on an invitation goes when nobody can use the invitation any more, and otherwise with the
+  account it made: it is how the operator knows whose account that is. The delete dialogs name the longest time any copy
+  can stay, the off-site one included. The FSRS comparison is the learner's choice. The age limit stays a statement of
+  the learner: a check by a third party would collect more personal data than the risk of a study tool justifies.
+  Risk accepted: the mail service of RecallSpring Cloud does not delete single delivery records; the notice says so.

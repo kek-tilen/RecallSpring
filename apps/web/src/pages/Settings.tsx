@@ -19,7 +19,7 @@ import { GettingItBack, RecentlyDeletedRow } from "../components/DataRows";
 import { RestoreFromBackupRow, ServerAlerts, ServerRestoreRequests, useWaitingRestores } from "../components/RestoreRequests";
 import { DeleteMyAccountRow, YourSpaceRow } from "../components/DeleteForGood";
 import { CloudCopyRow } from "../components/CloudCopy";
-import { OperatorReminder, PrivacyRow } from "../components/Privacy";
+import { CompareRow, OperatorReminder, PrivacyRow } from "../components/Privacy";
 import { OffsiteCopyRow } from "../components/OffsiteCopy";
 import { DriveRow } from "../components/DriveRow";
 import { ExportRow } from "../components/ExportRow";
@@ -1085,6 +1085,7 @@ export function SettingsPage() {
                 <ExportRow />
                 <DriveRow />
                 <PrivacyRow />
+                <CompareRow />
               </div>
               {backup.data && <BackupDetails b={backup.data} />}
             </Section>

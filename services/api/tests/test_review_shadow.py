@@ -14,12 +14,14 @@ import pytest
 from sqlalchemy import delete, select
 
 from recallspring_api import cli
+from recallspring_api.config import Settings
 from recallspring_api.db import new_session
 from recallspring_api.learning import fsrs_shadow
 from recallspring_api.learning.fsrs_shadow import ShadowExam, ShadowReview, rating_for, run
 from recallspring_api.learning.scheduler import Evidence, KnownFromCheck
 from recallspring_api.models import ReviewShadow, ReviewState
-from recallspring_api.services import shadow, shadow_report
+from recallspring_api.schemas import ConnectorStudyOptionsIn
+from recallspring_api.services import purge, shadow, shadow_report
 
 from .conftest import Api, ConnectorApi, FrozenClock
 
@@ -269,3 +271,39 @@ def test_recompute_reviews_fills_the_shadow_and_the_report_stays_local(
     assert report["partial_question"]["2"]["next_solid_or_better"] == 1.0
     assert report["switch_criteria"]["reviews_100"] is False
     assert report["graders"]["reviews"] == {"ai/high": 3}
+
+
+def test_the_comparison_is_the_learners_choice_and_off_on_cloud(
+    owner_api: Api, conn: ConnectorApi, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """2026-12-31: off on RecallSpring Cloud unless the learner turns it on; on elsewhere unless they turn it off.
+    The review plan is the same either way."""
+    ids = owner_api.course_with_question()
+    _grade(conn, owner_api.answer(ids["question_id"]).json()["attempt_id"], 3)
+    assert owner_api.get("/settings/study").json()["compare_schedules"] is True and len(_rows()) == 1
+    due = owner_api.get("/reviews/due", horizon_days=30).json()["items"]
+
+    monkeypatch.setattr(settings, "deployment", "cloud")
+    assert owner_api.get("/settings/study").json()["compare_schedules"] is False
+    purge.run_due()  # what an earlier version computed goes
+    assert _rows() == []
+    assert cli.main(["recompute-reviews"]) == 0
+    assert _rows() == []
+
+    r = owner_api.put("/settings/study", {"compare_schedules": True})
+    assert r.status_code == 200 and r.json()["compare_schedules"] is True
+    assert len(_rows()) == 1  # made from the earlier answers at once
+    purge.run_due()
+    assert len(_rows()) == 1
+    owner_api.put("/settings/study", {"maintenance_percent": 20})
+    assert owner_api.get("/settings/study").json()["compare_schedules"] is True  # other changes leave it
+
+    assert owner_api.put("/settings/study", {"compare_schedules": False}).json()["compare_schedules"] is False
+    assert _rows() == []
+    assert owner_api.get("/reviews/due", horizon_days=30).json()["items"] == due
+    monkeypatch.setattr(settings, "deployment", "self_hosted")
+    assert owner_api.get("/settings/study").json()["compare_schedules"] is False  # their choice, on every server
+
+
+def test_an_assistant_cannot_turn_the_comparison_on() -> None:
+    assert "compare_schedules" not in ConnectorStudyOptionsIn.model_fields

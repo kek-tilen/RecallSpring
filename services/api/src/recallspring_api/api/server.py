@@ -13,7 +13,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, BackgroundTasks, Depends
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import clock
@@ -140,10 +140,7 @@ def remove_invitation_request(
 ) -> None:
     _operator(ctx)
     invitation_requests.require_cloud()
-    removed = db.scalar(
-        delete(InvitationRequest).where(InvitationRequest.id == invitation_request_id).returning(InvitationRequest.id)
-    )
-    if removed is not None:
+    if invitation_requests.take(db, invitation_request_id) is not None:
         audit(db, actor_id=ctx.user.id, action="invite.request_removed", target_type="invitation_request")
     db.commit()
 
@@ -159,9 +156,11 @@ def create_invitation(
     if replay := replay_if_seen(db, ctx, payload):
         return replay
     operator = db.merge(ctx.user)
-    row, code = accounts.create_invitation(db, operator, payload.note, ctx.request_id, payload.email)
+    request = db.get(InvitationRequest, payload.request_id) if payload.request_id is not None else None
+    asked = request is not None and (payload.email or "").strip().lower() == request.email.lower()
+    row, code = accounts.create_invitation(db, operator, payload.note, ctx.request_id, payload.email, asked=asked)
     if payload.request_id is not None:
-        db.execute(delete(InvitationRequest).where(InvitationRequest.id == payload.request_id))
+        invitation_requests.take(db, payload.request_id)
     view = {**accounts.invitation_view(row, None), "mail": "waiting" if row.email else None}
     background.add_task(mail.deliver)
     stored = {**view, "email": None, "code": None}  # neither the link nor the address stays with the request

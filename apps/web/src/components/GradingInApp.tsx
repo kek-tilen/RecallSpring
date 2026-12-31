@@ -37,8 +37,8 @@ function GradingBody({ g }: { g: GradingSettings }) {
     return (
       <div className="stack" style={{ gap: 8 }}>
         <p className="small muted">
-          Answers you save in RecallSpring (Review now, simulations, quizzes) can be graded right away with your own AI key, also
-          on your phone. Your assistants keep grading what you answer in a conversation with them.
+          Answers you save in RecallSpring (Review now, simulations, quizzes) can be graded with your own AI key, right away or
+          when you ask, also on your phone. Your assistants keep grading what you answer in a conversation with them.
         </p>
         <div>
           <button type="button" className="btn small" onClick={() => setEditing(true)}>
@@ -74,6 +74,8 @@ function SetupForm({ g, conn, adding, onDone }: { g: GradingSettings; conn?: Gra
   const [priceIn, setPriceIn] = useState(first ? String(first.price_in_per_mtok) : "");
   const [priceOut, setPriceOut] = useState(first ? String(first.price_out_per_mtok) : "");
   const [showPrices, setShowPrices] = useState(!!first);
+  // Sending an answer to a provider on every save is the learner's own choice (2026-12-31): never set for them.
+  const [mode, setMode] = useState<GradingMode>("when_asked");
   const setup = !g.configured;
   const azure = provider === "azure_openai";
   const anthropic = provider === "anthropic_api";
@@ -94,7 +96,7 @@ function SetupForm({ g, conn, adding, onDone }: { g: GradingSettings; conn?: Gra
       if (conn?.id) return request<GradingSettings>(`/settings/grading/connections/${conn.id}`, { method: "PUT", json: body });
       return request<GradingSettings>("/settings/grading", {
         method: "PUT",
-        json: { ...body, monthly_limit_usd: setup ? Number(limit) : undefined },
+        json: { ...body, monthly_limit_usd: setup ? Number(limit) : undefined, mode: setup ? mode : undefined },
       });
     },
     onSuccess: (view) => {
@@ -154,6 +156,7 @@ function SetupForm({ g, conn, adding, onDone }: { g: GradingSettings; conn?: Gra
         <label className="field">
           {azure || foundry ? "Deployment name" : "Model"}
           <input
+            type="text"
             autoComplete="off"
             spellCheck={false}
             placeholder={isClaude(provider) ? "claude-haiku-5-5" : openai ? "gpt-5-mini" : ""}
@@ -239,9 +242,28 @@ function SetupForm({ g, conn, adding, onDone }: { g: GradingSettings; conn?: Gra
           Claude in Foundry is billed through the Azure Marketplace. Azure credits usually do not cover it; check Cost Management.
         </p>
       )}
+      {setup && (
+        <fieldset className="plain-choice grading-modes">
+          <legend>When to grade the answers you save</legend>
+          {(["when_asked", "right_away"] as const).map((m) => (
+            <label key={m} className="check-row small">
+              <input type="radio" name="grading-first-mode" checked={mode === m} onChange={() => setMode(m)} />
+              <span>
+                {MODE_LABELS[m]}
+                <span className="hint" style={{ display: "block" }}>
+                  {m === "when_asked"
+                    ? "Nothing is sent until you press Grade."
+                    : `Each answer goes to ${label} as soon as you save it, and each one can cost you money.`}
+                </span>
+              </span>
+            </label>
+          ))}
+          <span className="hint small muted">You can change this at any time.</span>
+        </fieldset>
+      )}
       <p className="notice small" style={{ margin: 0 }}>
-        Sent to {label} with each answer: the question, your answer and the excerpts from your material it is based on. Nothing
-        else.
+        Sent to {label} with each answer it grades: the question with its level and expected points, your answer and whether your
+        notes were open, and the excerpts from your material it is based on. The test sends a made-up example, nothing of yours.
       </p>
       {save.error instanceof ApiError && save.error.code === "grading_price_missing" ? (
         // Not an error: the key works, only the price is unknown.
@@ -794,7 +816,7 @@ function AddModel({ connection, onDone }: { connection: GradingConnection; onDon
       <div className="grading-two">
         <label className="field">
           Deployment name or model
-          <input autoComplete="off" spellCheck={false} value={name} onChange={(e) => setName(e.target.value)} />
+          <input type="text" autoComplete="off" spellCheck={false} value={name} onChange={(e) => setName(e.target.value)} />
           <span className="hint">
             {connection.provider === "anthropic_api" ? "With the same key." : "Through the same endpoint and key."} Tested with one
             tiny request first.

@@ -259,7 +259,8 @@ Deterministic, for tests and offline development only. Every mock output is labe
 - User-initiated calls are the default. Server-initiated LLM calls (e.g. nightly question pre-generation) require a dedicated `Allow background AI requests` opt-in per provider, OFF by default, with scope, frequency and revoke control. A review reminder never implies a model call.
 - Limits: monthly **USD** limit for API-key providers; daily AI-request limit **1–100 %** of the default for plan-based providers and the connector. Limit state is visible in Settings and wherever an AI action is offered.
 - Grading in the app "right away" (2026-11-29) is not a background call: each call follows the learner's own save, and
-  choosing "right away" in Settings is the consent to it. Nothing is graded on a schedule.
+  choosing "right away" is the consent to it. The first setup offers both ways with "when I ask" chosen, and the API
+  uses that when none is given (2026-12-31; before, "right away"). Nothing is graded on a schedule.
 
 ## AI tutor behavior (all modes)
 

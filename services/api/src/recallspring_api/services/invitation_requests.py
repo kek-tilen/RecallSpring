@@ -13,7 +13,7 @@ from .. import clock
 from ..config import get_settings
 from ..errors import ApiError
 from ..models import InvitationRequest
-from . import mail
+from . import mail, removed
 
 KEEP_DAYS = 60
 MAX_PENDING = 2000
@@ -39,6 +39,17 @@ def submit(db: Session, email: str) -> None:
     if db.scalar(select(func.count()).select_from(InvitationRequest)) >= MAX_PENDING:
         raise ApiError(503, "invitation_inbox_full", "The invitation list is full. Please try again later.")
     db.execute(insert(InvitationRequest).values(id=uuid.uuid4(), email=email, created_at=now).on_conflict_do_nothing())
+
+
+def take(db: Session, request_id: uuid.UUID) -> str | None:
+    """Remove a request and return its address; None when it is not there. On the removed-for-good list, so a restore
+    from an older backup does not bring the address back (2026-12-31)."""
+    email = db.scalar(
+        delete(InvitationRequest).where(InvitationRequest.id == request_id).returning(InvitationRequest.email)
+    )
+    if email is not None:
+        removed.record("delete_now", InvitationRequest.__tablename__, [(request_id, None)])
+    return email
 
 
 def expire(db: Session, now: datetime) -> None:

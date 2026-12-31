@@ -85,7 +85,7 @@ describe("Settings › Grading in the app", () => {
     wrap(<GradingInApp />);
     fireEvent.click(await screen.findByRole("button", { name: "Set up grading with your key" }));
     const form = screen.getByRole("form", { name: "Set up grading with your key" });
-    expect(within(form).getByText(/the question, your answer and the excerpts from your material/)).toBeTruthy();
+    expect(within(form).getByText(/the question with its level and expected points, your answer and whether your\s+notes were open, and the excerpts/)).toBeTruthy();
     const save = within(form).getByRole("button", { name: "Test and save" });
     expect(save.hasAttribute("disabled")).toBe(true);
     fireEvent.change(within(form).getByLabelText("Endpoint"), { target: { value: "https://my-res.openai.azure.com" } });
@@ -100,6 +100,7 @@ describe("Settings › Grading in the app", () => {
       model: "recallspring-grading",
       api_key: "azure-key-SECRET-7c1e",
       monthly_limit_usd: 5,
+      mode: "when_asked", // nothing goes to a provider on every save unless the learner chose it
     });
     expect(put.body.price_in_per_mtok).toBeUndefined(); // filled in from the model after the test
     expect(screen.getByText("This month: $0.00 of $5.00")).toBeTruthy();

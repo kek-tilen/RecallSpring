@@ -72,10 +72,13 @@ describe("Grading with your key: providers", () => {
     expect(form.getByText(/Set a budget\s+at OpenAI/)).toBeTruthy();
     fireEvent.change(form.getByLabelText("Model"), { target: { value: "gpt-5-mini" } });
     fireEvent.change(form.getByLabelText(/API key/), { target: { value: "sk-proj-SECRET" } });
+    expect((form.getByRole("radio", { name: /when I ask/ }) as HTMLInputElement).checked).toBe(true);
+    expect(form.getByText(/Each answer goes to OpenAI as soon as you save it, and each one can cost you money/)).toBeTruthy();
+    fireEvent.click(form.getByRole("radio", { name: /right away/ }));
     fireEvent.click(form.getByRole("button", { name: "Test and save" }));
     await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.path === "/settings/grading")).toBe(true));
     const put = calls.find((c) => c.method === "PUT" && c.path === "/settings/grading")!;
-    expect(put.body).toMatchObject({ provider: "openai", base_url: "", model: "gpt-5-mini", api_key: "sk-proj-SECRET" });
+    expect(put.body).toMatchObject({ provider: "openai", base_url: "", model: "gpt-5-mini", api_key: "sk-proj-SECRET", mode: "right_away" });
   });
 
   it("on a Cloud server offers no free address and says what a key on a shared server means", async () => {

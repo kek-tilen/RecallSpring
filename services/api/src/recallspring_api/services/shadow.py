@@ -13,9 +13,10 @@ import uuid
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
+from ..config import get_settings
 from ..learning import fsrs_shadow
 from ..learning.fsrs_shadow import ShadowExam, ShadowReview
 from ..learning.scheduler import Deferral, Evidence, KnownFromCheck, exam_target
@@ -73,6 +74,23 @@ def reviews_from(
     return fsrs_shadow.first_per_day(candidates)
 
 
+def wanted(user: User) -> bool:
+    """Whether FSRS-6 is computed beside the ladder for this learner (2026-12-31): their choice in Settings; without
+    one, not on RecallSpring Cloud."""
+    if user.compare_schedules is not None:
+        return user.compare_schedules
+    return get_settings().deployment != "cloud"
+
+
+def forget_unwanted(db: Session) -> int:
+    """Remove the rows of learners who do not take part. Derived data: turning it on computes them again."""
+    chosen = User.compare_schedules.is_(False)
+    if get_settings().deployment == "cloud":
+        chosen = or_(chosen, User.compare_schedules.is_(None))
+    users = select(User.id).where(chosen)
+    return db.execute(delete(ReviewShadow).where(ReviewShadow.user_id.in_(users))).rowcount or 0
+
+
 def rebuild(
     db: Session,
     user: User,
@@ -100,6 +118,8 @@ def _rebuild(
     now: datetime,
 ) -> None:
     db.execute(delete(ReviewShadow).where(ReviewShadow.user_id == user.id, ReviewShadow.concept_id == concept_id))
+    if not wanted(user):
+        return
     reviews = reviews_from(events, details, ZoneInfo(user.timezone))
     for variant in fsrs_shadow.VARIANTS:
         for row in fsrs_shadow.run(concept_id, reviews, exams, variant):

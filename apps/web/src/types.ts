@@ -1608,6 +1608,8 @@ export interface StudySettings {
   interest_percent: number;
   /** Practice only on studied concepts (default on); off = assistants may ask about anything in the material. */
   learn_first: boolean;
+  /** FSRS worked out beside the review plan, to compare them; the learner's choice. */
+  compare_schedules: boolean;
   focus: { course_id: string; course_title: string; kind: CourseKind; until: string } | null;
 }
 

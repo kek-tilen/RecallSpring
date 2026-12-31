@@ -104,7 +104,7 @@ describe("Delete now", () => {
     const dialog = screen.getByRole("dialog", { name: "Delete “Lecture 7 · Membranes.mp3” now?" });
     expect(within(dialog).getByText(/the file \(142 MB\) and its transcript/)).toBeTruthy();
     expect(within(dialog).getByText("You cannot undo this yourself.")).toBeTruthy();
-    expect(within(dialog).getByText("Backups keep a copy for up to 5 weeks; the operator can restore from them only if you ask.")).toBeTruthy();
+    expect(within(dialog).getByText("Backups keep a copy, normally for up to 35 days; the operator can restore from them only if you ask.")).toBeTruthy();
     const confirm = within(dialog).getByRole("button", { name: "Delete for good" }) as HTMLButtonElement;
     expect(confirm.disabled).toBe(true);
     fireEvent.change(within(dialog).getByLabelText("Type delete to confirm"), { target: { value: "dele" } });

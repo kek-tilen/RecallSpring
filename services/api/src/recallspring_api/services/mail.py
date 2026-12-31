@@ -321,7 +321,8 @@ def stuck(db: Session, span: timedelta = timedelta(days=1)) -> bool:
 
 
 def expire() -> None:
-    """The worker's round: old rows go, and the address of an invitation that can no longer be used is wiped."""
+    """The worker's round: old rows go, and the address of an invitation that can no longer be used is wiped. The
+    operator's note stays only while the account it made is here: it tells the operator whose account that is."""
     now = clock.now()
     with new_session() as db:
         db.execute(delete(MailMessage).where(MailMessage.created_at <= now - KEEP))
@@ -333,6 +334,15 @@ def expire() -> None:
                 or_(Invitation.expires_at <= now, Invitation.used_at.isnot(None), Invitation.withdrawn_at.isnot(None)),
             )
             .values(email=None)
+        )
+        db.execute(
+            update(Invitation)
+            .where(
+                Invitation.note.isnot(None),
+                Invitation.used_by.is_(None),
+                or_(Invitation.expires_at <= now, Invitation.used_at.isnot(None), Invitation.withdrawn_at.isnot(None)),
+            )
+            .values(note=None)
         )
         db.commit()
 

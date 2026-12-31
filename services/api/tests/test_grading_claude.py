@@ -124,7 +124,7 @@ def test_foundry_needs_its_own_address_and_a_key(owner_api: Api, claude: FakeCla
 
 
 def test_an_answer_is_graded_with_claude_and_costs_its_tokens(owner_api: Api, claude: FakeClaude) -> None:
-    _set_up(owner_api)
+    _set_up(owner_api, mode="right_away")
     ids = owner_api.course_with_question()
     r = owner_api.answer(ids["question_id"], text="Glycolysis runs in the cytoplasm.")
     assert r.status_code == 201 and r.json()["status"] == "saved_awaiting_evaluation"

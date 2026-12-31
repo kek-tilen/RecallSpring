@@ -45,6 +45,7 @@ from .body_limit import BodyLimit, spool_uploads_to
 from .config import get_settings
 from .db import get_engine
 from .proxy_check import ProxyCheck
+from .runtime import quiet_http_clients
 from .security import LoginRateLimiter
 from .services import recovery, second_step
 
@@ -60,6 +61,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 def create_app() -> FastAPI:
     config = get_settings()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    quiet_http_clients()
     dev = config.environment != "production"
     app = FastAPI(
         title="RecallSpring API",

@@ -677,7 +677,7 @@ async def _save_connection(
         price_in_per_mtok=Decimal(str(values.get("price_in_per_mtok") or 0)),
         price_out_per_mtok=Decimal(str(values.get("price_out_per_mtok") or 0)),
         monthly_limit_usd=Decimal(str(limit if limit is not None else snap["limit"])).quantize(CENT),
-        mode=values.get("mode") or snap["mode"] or "right_away",
+        mode=values.get("mode") or snap["mode"] or "when_asked",  # sending on every save is the learner's own choice
         state="working",
     )
     started = clock.now()

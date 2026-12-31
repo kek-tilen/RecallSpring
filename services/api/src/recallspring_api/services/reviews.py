@@ -169,6 +169,13 @@ def recompute(
     return results
 
 
+def recompute_all(db: Session, user: User, now: datetime) -> None:
+    """Every concept with a review state (after the learner's choice about the schedule comparison changed)."""
+    query = select(ReviewState.concept_id).where(ReviewState.user_id == user.id).order_by(ReviewState.concept_id)
+    if concept_ids := list(db.scalars(query)):
+        recompute(db, user, concept_ids, now)
+
+
 def recompute_course(db: Session, user: User, course_id: uuid.UUID, now: datetime) -> None:
     """After a study target changed (date, goal, status, scope, deleted or restored): the exam layer of every
     concept of the course with a review state follows."""

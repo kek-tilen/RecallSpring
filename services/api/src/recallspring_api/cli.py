@@ -953,6 +953,7 @@ def main(argv: list[str] | None = None) -> int:
             runtime.log_to_file(args.log_file)
         else:
             logging.basicConfig(level=logging.INFO, format=runtime.LOG_FORMAT)
+        runtime.quiet_http_clients()
         if args.once:
             if not _activate_recovery():
                 return 1

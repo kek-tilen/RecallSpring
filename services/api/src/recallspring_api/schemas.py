@@ -1339,6 +1339,7 @@ class StudySettingsIn(BaseModel):
     style_percent: int | None = Field(default=None, ge=0, le=100)
     interest_percent: int | None = Field(default=None, ge=0, le=50)
     learn_first: bool | None = None
+    compare_schedules: bool | None = None  # FSRS-6 beside the ladder; only here, never through an assistant
 
 
 # ---------------------------------------------------------------- exam simulations (quizzes)

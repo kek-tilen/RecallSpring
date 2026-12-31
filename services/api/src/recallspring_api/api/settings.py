@@ -54,6 +54,8 @@ from ..services import (
     oauth,
     operators,
     passkeys,
+    reviews,
+    shadow,
     space,
     terms,
     timezones,
@@ -170,6 +172,7 @@ def _study_view(db: Session, u: User) -> dict[str, Any]:
         "style_percent": u.style_percent,
         "interest_percent": u.interest_percent,
         "learn_first": u.learn_first,
+        "compare_schedules": shadow.wanted(u),
         "focus": interests.focus_view(db, u),
     }
 
@@ -707,6 +710,9 @@ def update_study_settings(
     assert user is not None
     changes = apply_study_settings(user, payload.model_dump(exclude_none=True))
     audit(db, actor_id=user.id, action="study.settings_changed", details=changes, request_id=ctx.request_id)
+    if "compare_schedules" in changes and changes["compare_schedules"]["from"] != user.compare_schedules:
+        db.flush()
+        reviews.recompute_all(db, user, clock.now())  # makes the comparison from earlier answers, or removes it
     db.flush()
     return commit_with_response(db, ctx, payload, 200, _study_view(db, user))
 

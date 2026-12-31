@@ -29,6 +29,13 @@ STALE_SECONDS = 120  # four missed heartbeats: the worker is not running
 log = logging.getLogger("recallspring.runtime")
 
 
+def quiet_http_clients() -> None:
+    """httpx logs every request with its whole address at INFO. Some addresses are secrets themselves (an ntfy topic,
+    the signed address of the off-site copy), so only its warnings reach the log (2026-12-31)."""
+    for name in ("httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.WARNING)
+
+
 def log_to_file(path: Path) -> None:
     """Send all logging (uvicorn's included, which propagates to the root logger) to a rotating UTF-8 file."""
     path.parent.mkdir(parents=True, exist_ok=True)

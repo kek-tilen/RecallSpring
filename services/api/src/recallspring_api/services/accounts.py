@@ -42,7 +42,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
 from .. import clock, proxy_check
-from ..config import get_settings
+from ..config import PRIVACY_URL, get_settings
 from ..db import new_session
 from ..errors import ApiError
 from ..models import (
@@ -60,7 +60,7 @@ from ..models import (
     User,
 )
 from ..security import fold_username, hash_password
-from . import account_notices, addresses, mail, oauth, removed, second_step, space, timezones
+from . import account_notices, addresses, mail, oauth, removed, second_step, space, terms, timezones
 from .events import audit
 from .operators import is_operator
 
@@ -246,7 +246,7 @@ def invitation_view(row: Invitation, used_by: str | None, now: datetime | None =
     now = now or clock.now()
     return {
         "id": str(row.id),
-        "note": row.note,
+        "note": row.note if row.used_by is not None or _invitation_state(row, now) == "waiting" else None,
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "expires_at": row.expires_at.isoformat(),
         "state": _invitation_state(row, now),
@@ -277,10 +277,16 @@ def list_invitations(db: Session) -> list[dict[str, Any]]:
 
 
 def create_invitation(
-    db: Session, operator: User, note: str | None, request_id: str | None, email: str | None = None
+    db: Session,
+    operator: User,
+    note: str | None,
+    request_id: str | None,
+    email: str | None = None,
+    asked: bool = False,
 ) -> tuple[Invitation, str | None]:
     """A new invitation and its code. With ``email`` RecallSpring sends the link itself and the code is None: only
-    that mailbox ever sees it, so using it confirms the address."""
+    that mailbox ever sees it, so using it confirms the address. ``asked``: this address asked for an invitation; the
+    message then says so, and otherwise that the operator entered it (GDPR Art. 14)."""
     if email is not None:
         mail.require_ready()
         email = mail.check_address(email)
@@ -325,11 +331,26 @@ def create_invitation(
             f"Make your account here:\n{mail.link('/join', 'inv', code)}",
             f"The link works once, for {INVITATION_DAYS} days, and is only for you.",
             "If you did not expect this, ignore it: no account is made unless someone opens the link.",
+            _why_invited(asked),
         ],
         invitation_id=row.id,
         expires_at=row.expires_at,
     )
     return row, None
+
+
+def _why_invited(asked: bool) -> str:
+    """Where the address came from, and what happens with it: the person may have no account yet."""
+    s = get_settings()
+    who = s.operator_name or "the operator of this server"
+    source = (
+        "You get this because this address asked for an invitation."
+        if asked
+        else f"You get this because {who} entered your address to invite you."
+    )
+    age = f" RecallSpring here is for people who are at least {terms.MIN_AGE}." if s.terms_url else ""
+    write = f" To object, or to have your address removed, write to {s.operator_contact}." if s.operator_contact else ""
+    return f"{source}{age} What is kept, and for how long: {PRIVACY_URL}{write}"
 
 
 def withdraw_invitation(db: Session, operator: User, invitation_id: uuid.UUID, request_id: str | None) -> Invitation:
@@ -339,7 +360,7 @@ def withdraw_invitation(db: Session, operator: User, invitation_id: uuid.UUID, r
     if row.used_at is not None:
         raise ApiError(409, "invitation_used", "This invitation was already used; suspend the account instead.")
     if row.withdrawn_at is None:
-        row.withdrawn_at, row.email = clock.now(), None
+        row.withdrawn_at, row.email, row.note = clock.now(), None, None
         db.execute(  # not sent yet: it never is
             delete(MailMessage).where(MailMessage.invitation_id == row.id, MailMessage.sent_at.is_(None))
         )

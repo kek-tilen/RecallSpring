@@ -509,6 +509,18 @@ and JSON to `local-data/reports/` next to the uploaded files: private learner da
 anywhere. After installing migration 0033 run `recallspring recompute-reviews` once, so the shadow covers answers
 given before it existed. A failure in the shadow is logged without learner data and never stops an answer or a grade.
 
+Since 2026-12-31 (migration 0085) it is each learner's choice in Settings › Data & backups › Compare review methods:
+off on RecallSpring Cloud until they turn it on, on elsewhere until they turn it off. Turning it off deletes the rows at
+once; the worker deletes those of an earlier version. A report saved with `--save` is a file of the operator's and is not
+deleted with them: remove it when it is no longer needed. Rolling back to 0084 drops only the choice.
+
+### Addresses that are secrets stay out of the log (2026-12-31)
+
+httpx writes the whole address of every request to the log at INFO. Two addresses are secrets themselves: the ntfy topic
+of the operator's alerts and the signed address (SAS) of the off-site copy. `runtime.quiet_http_clients` lets only its
+warnings through, in the API, the worker and the log file. A server that ran an earlier version may still have them in
+its log: after the update choose a new ntfy topic and a new SAS key, and do not share older logs.
+
 ### Docker install (`infra/docker`, `.github/workflows/release.yml`, 2026-11-28)
 
 The one-command install for any computer with Docker (docs/install-docker.md). No migration; it adds no tables.

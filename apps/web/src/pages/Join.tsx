@@ -68,6 +68,7 @@ export function RequestInvitationPage() {
   const back = `/login${nextParam(params)}`;
   const check = useBrowserCheck();
   const trap = useRef<HTMLInputElement>(null);
+  const info = useOperatorInfo();
   const send = useMutation({
     mutationFn: () => check.send((c) => request("/auth/invitation-request", { json: { email: email.trim(), check: c, ...trapped(trap) } })),
     onSuccess: () => setEmail(""),
@@ -95,7 +96,8 @@ export function RequestInvitationPage() {
         }} onFocus={() => void check.prepare()} aria-describedby="request-email-hint" />
       </label>
       <p className="muted small" id="request-email-hint">
-        The operator uses your email to reply about an invitation. Requests leave the active list after 60 days.
+        For people who are at least {info.data?.terms?.min_age ?? 16}. The operator uses your email only to reply about an
+        invitation. The request leaves the list after 60 days, or sooner if you ask the operator to remove it.
       </p>
       <Trap inputRef={trap} />
       {send.error && <ErrorNote error={send.error} />}

@@ -124,7 +124,7 @@ def test_setting_up_tests_the_key_first_and_never_shows_it_again(owner_api: Api,
     assert r.status_code == 200, r.text
     view = r.json()
     assert view["configured"] and view["state"] == "working" and view["key_hint"] == "7c1e" and view["has_key"]
-    assert view["reported_model"] == REPORTED and view["mode"] == "right_away"
+    assert view["reported_model"] == REPORTED and view["mode"] == "when_asked"  # never set for them
     # the price of the model Azure reported, from the list
     assert (view["price_in_per_mtok"], view["price_out_per_mtok"]) == (0.25, 2.0)
     assert KEY not in r.text and KEY not in owner_api.get("/settings/grading").text
@@ -194,7 +194,7 @@ def test_a_saved_key_is_never_sent_to_a_new_address(owner_api: Api, azure: FakeA
 
 
 def test_right_away_grades_an_answer_after_it_is_saved(owner_api: Api, azure: FakeAzure) -> None:
-    _set_up(owner_api)
+    _set_up(owner_api, mode="right_away")
     ids = owner_api.course_with_question()
     r = owner_api.answer(ids["question_id"], text="Glycolysis runs in the cytoplasm.")
     assert r.status_code == 201 and r.json()["status"] == "saved_awaiting_evaluation"  # saved first
@@ -277,7 +277,7 @@ def test_review_now_grades_each_answer_as_it_is_saved(owner_api: Api, azure: Fak
     ids = owner_api.course_with_question()
     owner_api.answer(ids["question_id"], kind="dont_know", text="")
     frozen.advance(days=1)
-    _set_up(owner_api)
+    _set_up(owner_api, mode="right_away")
     run = owner_api.post("/reviews/runs", {"course_id": ids["course_id"]}).json()["run"]
     body = {"client_request_id": str(uuid.uuid4()), "kind": "answer", "answer_text": "In the cytoplasm."}
     assert owner_api.post(f"/reviews/runs/{run['id']}/items/0/answer", body).status_code == 200
@@ -325,7 +325,7 @@ def test_another_learner_cannot_use_or_see_the_key(owner_api: Api, azure: FakeAz
 
 
 def test_removing_the_key_deletes_it_and_keeps_the_grades(owner_api: Api, azure: FakeAzure) -> None:
-    _set_up(owner_api)
+    _set_up(owner_api, mode="right_away")
     ids = owner_api.course_with_question()
     attempt_id = owner_api.answer(ids["question_id"]).json()["attempt_id"]
     assert _attempt(attempt_id).status == "evaluated"
@@ -375,7 +375,7 @@ def test_the_first_model_is_the_default_and_another_is_tested_before_it_is_added
 
 
 def test_harder_questions_go_to_the_model_chosen_for_them(owner_api: Api, azure: FakeAzure) -> None:
-    _set_up(owner_api)  # right away
+    _set_up(owner_api, mode="right_away")  # right away
     sol = _add_sol(owner_api)
     r = owner_api.put("/settings/grading/options", {"harder_model_id": sol})
     assert r.status_code == 200 and r.json()["harder_model_id"] == sol
@@ -411,7 +411,7 @@ def test_making_another_model_the_default_keeps_the_settings_in_step(owner_api: 
 
 
 def test_grade_again_with_another_model_keeps_the_earlier_grade(owner_api: Api, azure: FakeAzure) -> None:
-    _set_up(owner_api)
+    _set_up(owner_api, mode="right_away")
     sol = _add_sol(owner_api)
     ids = owner_api.course_with_question()
     attempt_id = owner_api.answer(ids["question_id"]).json()["attempt_id"]

@@ -63,7 +63,7 @@ from ..models import (
     SyllabusItem,
     User,
 )
-from . import ai_conversations, assistants, cheat_sheets, quizzes
+from . import ai_conversations, assistants, cheat_sheets, quizzes, shadow
 from .calendar import KIND
 from .export_data import CHUNK, Chosen, opened
 from .file_names import Names, safe_name
@@ -870,6 +870,7 @@ def account_page(db: Session, area: Area, user: User) -> str:
         f"- Assistant: {', '.join(map(str, user.assistant_mix)) or user.assistant or 'not chosen'}",
         f"- Explanation pace: {PACE.get(user.explanation_pace, user.explanation_pace)}",
         f"- Practice only on what you studied: {yes(user.learn_first)}",
+        f"- Compare review schedules: {yes(shadow.wanted(user))}",
     ]
     if user.study_preferences:
         out += ["", "Your study preferences, in your words:", "", _quoted(user.study_preferences)]

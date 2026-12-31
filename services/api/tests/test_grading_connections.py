@@ -72,7 +72,7 @@ def _user_id(api: Api) -> uuid.UUID:
 
 
 def test_a_second_connection_is_tested_and_kept_apart(owner_api: Api, azure: FakeAzure) -> None:
-    _set_up(owner_api)
+    _set_up(owner_api, mode="right_away")
     r = _add_openrouter(owner_api)
     assert r.status_code == 200, r.text
     view = r.json()
@@ -130,7 +130,7 @@ def test_at_most_five_connections(owner_api: Api, azure: FakeAzure, monkeypatch:
 
 
 def test_each_answer_goes_through_its_models_connection(owner_api: Api, azure: FakeAzure) -> None:
-    _set_up(owner_api)  # right away
+    _set_up(owner_api, mode="right_away")  # right away
     view = _add_openrouter(owner_api).json()
     mistral = _conn(view, "openai_compatible")["models"][0]["id"]
     r = owner_api.put("/settings/grading/options", {"harder_model_id": mistral})
@@ -271,7 +271,7 @@ def test_a_default_from_another_connection_moves_the_rollback_mirror(owner_api: 
 
 
 def test_removing_a_connection_keeps_the_grades_and_turns_off_its_rule(owner_api: Api, azure: FakeAzure) -> None:
-    _set_up(owner_api)
+    _set_up(owner_api, mode="right_away")
     view = _add_openrouter(owner_api).json()
     other = _conn(view, "openai_compatible")
     mistral = other["models"][0]["id"]

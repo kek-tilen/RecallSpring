@@ -22,7 +22,7 @@ from recallspring_api.config import Settings, get_settings
 from recallspring_api.db import new_session
 from recallspring_api.main import create_app
 from recallspring_api.models import AuditEvent, Invitation, InvitationRequest, MailCode, MailMessage, User
-from recallspring_api.services import addresses, alerts, mail, purge
+from recallspring_api.services import addresses, alerts, mail, purge, removed
 
 from .conftest import PASSWORD, SUSPEND, Api, FrozenClock
 from .test_invitations import NEW_PASSWORD, _learner, _sign_in_link
@@ -271,6 +271,63 @@ def test_answering_a_request_sends_the_link_and_removes_it(owner_api: Api, box: 
     assert len(box.to("new@example.org")) == 1
     with new_session() as db:
         assert db.scalar(select(func.count(InvitationRequest.id))) == 0
+    _stays_away_after_a_restore(item["id"], item["email"])
+
+
+def _stays_away_after_a_restore(request_id: str, email: str) -> None:
+    with new_session() as db:  # as after restoring a backup from before
+        db.add(InvitationRequest(id=uuid.UUID(request_id), email=email))
+        db.commit()
+    assert removed.apply() == {"invitation_requests": 1}
+    with new_session() as db:
+        assert db.scalar(select(func.count(InvitationRequest.id))) == 0
+
+
+def test_a_removed_request_stays_removed_after_a_restore(owner_api: Api, box: Box) -> None:
+    assert _post(_visitor(), "/auth/invitation-request", email="new@example.org").status_code == 202
+    item = owner_api.get("/server/invitation-requests").json()["items"][0]
+    r = owner_api.client.delete(f"/api/v1/server/invitation-requests/{item['id']}", headers=owner_api.headers())
+    assert r.status_code == 204
+    _stays_away_after_a_restore(item["id"], item["email"])
+
+
+def test_the_message_says_where_the_address_came_from(
+    owner_api: Api, box: Box, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "operator_name", "Example Study")
+    monkeypatch.setattr(settings, "operator_contact", "hello@example.org")
+    monkeypatch.setattr(settings, "terms_url", "https://study.example.org/terms")
+    _invite(owner_api, email="ana@example.org")
+    text = " ".join(box.to("ana@example.org")[0][1].split())
+    assert "You get this because Example Study entered your address to invite you." in text
+    assert "at least 16" in text and "https://recallspring.org/privacy/" in text
+    assert "write to hello@example.org" in text
+
+    assert _post(_visitor(), "/auth/invitation-request", email="new@example.org").status_code == 202
+    item = owner_api.get("/server/invitation-requests").json()["items"][0]
+    _invite(owner_api, email="New@example.org", request_id=item["id"])
+    assert "because this address asked for an invitation" in " ".join(box.to("New@example.org")[0][1].split())
+
+
+def test_the_note_stays_only_while_the_account_it_made_is_here(owner_api: Api, frozen: FrozenClock) -> None:
+    """Without a mail server too: the worker's round wipes the note of an invitation nobody can use any more."""
+    withdrawn = _invite(owner_api, note="Withdrawn")
+    assert owner_api.post(f"/server/invitations/{withdrawn['id']}/withdraw").json()["note"] is None
+    _invite(owner_api, note="Expired")
+    used = _invite(owner_api, note="Ana (biology group)")
+    assert _join(_visitor(), used["code"], "ana").status_code == 201
+    frozen.advance(days=8)
+    assert "Expired" not in owner_api.get("/server/invitations").text
+    mail.expire()
+    with new_session() as db:
+        assert list(db.scalars(select(Invitation.note).where(Invitation.note.isnot(None)))) == ["Ana (biology group)"]
+        row = db.scalar(select(Invitation).where(Invitation.used_by.isnot(None)))
+        assert row is not None
+        row.used_by = None  # the account is gone
+        db.commit()
+    mail.expire()
+    with new_session() as db:
+        assert db.scalar(select(func.count(Invitation.id)).where(Invitation.note.isnot(None))) == 0
 
 
 def test_withdrawing_stops_an_unsent_invitation_and_wipes_the_address(owner_api: Api, box: Box) -> None:

@@ -78,7 +78,8 @@ x-app: &app
   volumes:
     # The uploads, secrets and run state; RS_DATA_HOST_DIR puts them on a bigger disk (docs/install-linux-server.md).
     - ${RS_DATA_HOST_DIR:-./data}:/data
-    - ${RS_BACKUP_HOST_DIR:-./backups}:/backups
+    # RS_BACKUP_MOUNT=rslave (Linux): a backup disk that mounts after RecallSpring started is seen without a restart.
+    - ${RS_BACKUP_HOST_DIR:-./backups}:/backups:${RS_BACKUP_MOUNT:-rw}
   networks: [db, out]
   pids_limit: 512
 

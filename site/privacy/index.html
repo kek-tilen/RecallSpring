@@ -27,7 +27,7 @@
 
 <main id="main">
   <h1>Privacy Notice</h1>
-  <p class="meta">Version 12 · 23 December 2026 · RecallSpring 1.x</p>
+  <p class="meta">Version 13 · 31 December 2026 · RecallSpring 1.x</p>
 
   <p>RecallSpring is open-source study software, and anyone can run it on their own server. This notice says what
     RecallSpring does with your data on <strong>any</strong> server that runs it unchanged. Where a choice is the
@@ -49,21 +49,33 @@
       only if the operator set up a mail server. If you turn on two-step sign-in: the secret your authenticator app
       shares with the server, encrypted with a key that is in no backup, and hashes of your recovery codes. Where the
       operator has terms of use, also which version you accepted and when. RecallSpring Cloud is for people who are at
-      least 16: you only say that you are, and your date of birth is not asked for.</li>
+      least 16: you only say that you are, and your date of birth is not asked for. If the operator learns that an
+      account belongs to someone younger, they close it (see the <a href="../terms/">terms</a>).</li>
     <li><strong>Messages to you:</strong> RecallSpring writes to your address only about your account: a code to
       confirm it, your invitation, a link for a new password when someone asks for one with your address, and a notice when your password, a passkey, two-step sign-in or the address itself changes, when a recovery code is
       used or someone with your password types wrong codes, when an export of your data is made, when the
       operator makes a sign-in link for you, starts turning off your two-step sign-in, or suspends (with the reason),
       resumes or deletes your account, or plans to. No news, and nothing about
       your studies. A message may name your account, never your courses or anything you wrote, and it has no tracking.
-      Its text and address are deleted from RecallSpring once it was sent or given up, the rest of its record after 7
-      days. When your address changes, the old one is told and can undo that for 7 days.</li>
+      Its text and address are deleted from RecallSpring once it was sent or given up; the rest of its record (its
+      subject, kind and time, and whether it arrived at the mail service) after 7 days. When your address changes, the old one is told and can undo that for 7 days.</li>
     <li><strong>Invitation requests:</strong> if you ask for a Cloud invitation, the operator uses the email address you
-      provide to reply about a place in the beta. The phone alert contains no email address. See the
+      provide only to reply about a place in the beta. Without it they cannot send you one. You can ask them to remove
+      the request at any time. The phone alert contains no email address. See the
       <a href="../retention/">retention policy</a> for when the request is removed.</li>
+    <li><strong>Invitations:</strong> the operator can also enter your address to invite you; the message then says so.
+      They can add a short note to an invitation (for example “Ana, biology group”) to know whose account it became.
+      Other learners never see it. The note is deleted when the invitation expires or is withdrawn, or with the
+      account.</li>
     <li><strong>Your studying:</strong> the files and notes you add, courses, exams and their dates, questions, your
       answers (saved <em>before</em> any AI grades them), grades with the grader's explanation and confidence, your
-      review plan, Focus blocks and chats in the app.</li>
+      review plan, Focus blocks and chats in the app. From your answers, RecallSpring works out what to practise and
+      when.</li>
+    <li><strong>Comparing review methods:</strong> RecallSpring can also work out review dates with a second method
+      (FSRS) and keep the result beside your answers, to see which method fits better. It never changes the dates you
+      see and stays on the server, where the operator can read it. On RecallSpring Cloud this is off unless you turn it
+      on in <em>Settings › Data &amp; backups</em>; on other servers it is on until you turn it off. Turning it off
+      deletes the results.</li>
     <li><strong>AI use with your own key:</strong> how much each call cost and how many tokens it used. When the
       provider does not report it (for example after a timeout), the cost counted is RecallSpring's estimate.
       One monthly limit you set covers all your keys and connections. The key itself is stored encrypted, apart from
@@ -71,8 +83,8 @@
       technically decrypt it; RecallSpring uses it only for the calls you ask for.</li>
     <li><strong>History:</strong> a record of changes to your data (what, when, by whom), which you can read in the
       app.</li>
-    <li><strong>Technical:</strong> two cookies that keep you signed in and protect forms. They are strictly necessary,
-      so there is no consent banner. Server logs hold IP addresses for security.</li>
+    <li><strong>Technical:</strong> cookies and data in your browser (see <a href="#browser">In your browser</a>), and
+      server logs, which hold IP addresses and the times of requests for security.</li>
     <li><strong>Who can see your material:</strong> your courses, files and answers are visible only to you in
       RecallSpring. The operator, like anyone who runs a server, has technical access to its storage, and uses it only
       to keep the service running: restoring a backup you ask for, or fixing a fault. In the app the operator sees
@@ -96,22 +108,39 @@
       stop it from either place.</li>
   </ul>
 
+  <h2 id="browser">In your browser</h2>
+  <ul>
+    <li><strong>Cookies:</strong> <code>rs_session</code> keeps you signed in and <code>rs_csrf</code> protects your
+      changes, both for 24 hours. With two-step sign-in, <code>rs_second</code> remembers for up to 5 minutes that your
+      password was right. All three are needed to sign in, so there is no consent banner.</li>
+    <li><strong>Drafts:</strong> an answer, a note to your assistant or a summary you have not sent yet, so that
+      closing the page does not lose it. RecallSpring removes a draft 7 days after your last change, the next time you
+      open it in that browser.</li>
+    <li><strong>How the app looks for you:</strong> for example the theme, what you folded and the Focus timer's
+      settings, and a background picture you chose for Focus. The picture never leaves your browser.</li>
+  </ul>
+  <p>Nothing of this is used to follow you. On a computer you share, sign out and clear the site data of your
+    RecallSpring server when you finish: that removes unsent drafts and these settings from the browser.</p>
+
   <h2>What it does not do</h2>
   <ul>
-    <li>No advertising, trackers or analytics, and nothing is sold.</li>
+    <li>No advertising, trackers or usage analytics, and nothing is sold.</li>
     <li>RecallSpring does not train AI models on your data.</li>
     <li>It never translates your notes on its own, never uses an AI key that is not yours, and never switches to a paid
       key when yours runs out.</li>
   </ul>
 
   <h2>When your data goes to another company</h2>
-  <p>Only when you, or for backups the operator, choose it:</p>
+  <p>Email always goes through a mail service. Backups and phone alerts go where the operator chose. Everything else
+    leaves the server only when you choose it:</p>
   <ul>
     <li><strong>Your assistant</strong> (Claude, ChatGPT, Codex and others): when you connect it, it reads and writes
       what you ask it to through RecallSpring's connector, under your own agreement with that company.</li>
-    <li><strong>Grading in the app with your own key:</strong> your answer and the parts of your material it needs go to
-      the provider you chose (for example Anthropic, OpenAI or Microsoft Azure), under your agreement with them. Calls
-      in the background happen only if you turned that on separately.</li>
+    <li><strong>Grading in the app with your own key:</strong> the question with its level and expected points, your
+      answer and whether your notes were open, and the parts of your material it needs go to
+      the provider you chose (for example Anthropic, OpenAI or Microsoft Azure), under your agreement with them. The
+      test when you add a key sends a made-up example. Answers are sent when you ask for a grade; right after you save
+      each one only if you chose that. Each call can cost you money.</li>
     <li><strong>Your cloud folder</strong> (Google Drive, Dropbox, OneDrive or a synced folder): when you connect it,
       RecallSpring puts copies of your notes and files there. Those copies are yours: deleting in RecallSpring does not
       delete them. When you disconnect the folder, you choose whether RecallSpring removes them.</li>
@@ -123,10 +152,15 @@
       service they chose: that someone asked for an invitation or for a restore, that backups failed, that a
       sign-in link was made or cancelled, that someone's two-step sign-in is being turned off or was kept, or that an unfamiliar app signed in (with the app's name and address). They never contain your material, name or email.</li>
     <li><strong>Email delivery:</strong> messages go through the mail service the operator chose. For RecallSpring
-      Cloud that is Scaleway Transactional Email (Scaleway SAS, France), which processes your address and the message
-      in France to deliver it. Scaleway deletes the text once the message was delivered or given up (from its own
-      backups within 7 days) and keeps the delivery record (your address, the subject and the time) while RecallSpring
-      uses the service. It does not track you.</li>
+      Cloud that is Scaleway Transactional Email (Scaleway SAS), which processes your address and the message in France
+      to deliver it. RecallSpring's messages have no tracking.
+      <br>Scaleway says it deletes the text once the message was accepted by your mail provider, failed for good, or
+      could not be delivered for 36 hours; a message held as possible spam after 72 hours, and one held because a domain
+      is blocked after 15 days. Its encrypted backups keep it up to 7 days more.
+      <br>It keeps the <strong>delivery record</strong> (addresses, subject, times, attempts and the answers of the
+      receiving server) for as long as RecallSpring Cloud sends from its address there. It says that a single record
+      cannot be deleted on request, so deleting your account does not remove it. You can still ask the operator: they
+      will tell you what is kept and what can be done. Your own mail provider keeps the message under its own rules.</li>
     <li><strong>Audio transcription</strong> runs on a computer of the operator's, not with a third party.</li>
   </ul>
 
@@ -134,15 +168,25 @@
   <p>To give you the study service you joined for, including messages about your account (contract, Art. 6(1)(b) GDPR).
     Security logs, security notices, History and backups keep it safe and recoverable (legitimate interest,
     Art. 6(1)(f)). AI features are used only when you ask for them,
-    with your own account or key.</p>
+    with your own account or key. An invitation request is
+    answered because you asked for it (steps before a contract, Art. 6(1)(b)); if the operator entered your address
+    without your asking, that rests on their legitimate interest in inviting you (Art. 6(1)(f)). Comparing review
+    methods on RecallSpring Cloud rests on your consent (Art. 6(1)(a)): turn it off at any time, which does not affect
+    what was done before.</p>
+
+  <div class="note" id="object"><strong>Your right to object.</strong> You can object at any time, for reasons that come
+    from your own situation, to anything that rests on a legitimate interest. Write to your server's operator (for
+    RecallSpring Cloud: <a href="mailto:kektilen@proton.me">kektilen@proton.me</a>). They stop, unless they show
+    compelling legitimate grounds that weigh more than your interests, or need the data for legal claims.</div>
 
   <h2>Your rights</h2>
   <ul>
-    <li><strong>See and take your data:</strong> <em>Settings › Data &amp; backups › Export</em> gives you everything
-      of yours in one ZIP: files as you uploaded them; notes, chats and simulations as Markdown; answers, grades, facts,
+    <li><strong>See and take your data:</strong> <em>Settings › Data &amp; backups › Export</em> gives you what
+      you keep in RecallSpring in one ZIP: files as you uploaded them; notes, chats and simulations as Markdown; answers, grades, facts,
       Focus and History as tables; your settings; and the same records as JSON for another program. Passwords, keys and
       sign-in codes are left out, and so is the answer key of questions you have not answered yet; a file in the ZIP
-      lists what is left out and why. You confirm with your password or a passkey, and are told by email when an export
+      lists what is left out and why. For anything else about you, such as server logs or messages, write to the
+      operator. You confirm with your password or a passkey, and are told by email when an export
       is made. This also works while your account is suspended, unless somebody else got into it and it is closed
       completely.</li>
     <li><strong>Correct it:</strong> edit it in the app. You can also override any AI grade.</li>
@@ -151,8 +195,12 @@
       the course they belong to; History then keeps only the kind and time. Everything goes with your account when you
       delete it. The
       <a href="../retention/">Data Retention &amp; Deletion Policy</a> says when it leaves the backups.</li>
-    <li>Object to or restrict processing, and complain to the data protection authority where you live or work. Write
-      to your server's operator first; they must answer within a month.</li>
+    <li><strong>Ask the operator</strong> for access, a copy, a correction, deletion or a restriction, also when your
+      account is suspended or you have none. They answer within one month. If a request is complicated they may take up
+      to two months more, and tell you why within the first month. If they refuse, they say why and what you can do.</li>
+    <li><strong>Complain</strong> to a data protection authority at any time, for example where you live or work; you do
+      not have to write to the operator first. In Slovenia that is the
+      <a href="https://www.ip-rs.si/">Information Commissioner</a>.</li>
   </ul>
 
   <h2>AI grades</h2>
@@ -164,6 +212,10 @@
     it serves a page, under GitHub's own privacy statement.</p>
 
   <h2>Changes</h2>
+  <p>Version 13, 31 December 2026: corrected what the mail service keeps: its delivery record cannot be deleted for one
+    person, unlike the retention policy said before. Added what your browser keeps, the comparison of review methods
+    (off on RecallSpring Cloud unless you turn it on), notes on invitations, exactly what grading sends, the right to
+    object on its own, and that you can complain without writing to the operator first.</p>
   <p>Version 12, 23 December 2026: the contact for RecallSpring Cloud is on this page. What is kept has not changed.</p>
   <p>Version 11, 20 December 2026: why an account is suspended is kept and shown to you, and a suspended account can
     still export its data.</p>

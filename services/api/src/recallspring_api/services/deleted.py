@@ -15,8 +15,9 @@ from typing import Any
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from .. import backup, clock
+from .. import clock
 from ..models import AiConversation, Course, Fact, FocusSession, Note, Source, StudyTarget, User
+from . import removed
 
 RESTORE_DAYS = 30
 
@@ -89,7 +90,7 @@ def recently_deleted(db: Session, user: User) -> dict[str, Any]:
         "restorable_days": RESTORE_DAYS,
         "items": items,
         "bytes": freed_bytes(db, user, [(i["type"], uuid.UUID(i["id"])) for i in items]),
-        "backup_days": backup.retention_days(),
+        "backup_days": removed.copies_days(),
     }
 
 
