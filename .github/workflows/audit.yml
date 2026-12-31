@@ -27,13 +27,27 @@ jobs:
         run: |
           python3 -m venv /tmp/audit
           /tmp/audit/bin/pip install --quiet --disable-pip-version-check pip-audit==2.10.1
+          # One exception (2026-12-31): pillow's ImageMath, which the app does not use, had no fixed release. The next
+          # step fails once there is one: then update pillow and remove --ignore-vuln here together with that step.
           status=0
           for lock in services/*/requirements*.lock; do
             echo "::group::$lock"
-            /tmp/audit/bin/pip-audit --requirement "$lock" --no-deps --disable-pip --progress-spinner off || status=1
+            /tmp/audit/bin/pip-audit --requirement "$lock" --no-deps --disable-pip --progress-spinner off \
+              --ignore-vuln CVE-2026-137940 || status=1
             echo "::endgroup::"
           done
           exit $status
+      - name: Is the exception still needed?
+        if: always()
+        run: |
+          curl -fsS --retry 3 -m 30 https://pypi.org/pypi/pillow/13.0.0/json | python3 -c '
+          import json, sys
+          found = [v for v in json.load(sys.stdin)["vulnerabilities"] if "CVE-2026-137940" in [v["id"], *v["aliases"]]]
+          fixed = [version for v in found for version in v["fixed_in"]]
+          if fixed or not found:
+              sys.exit(f"CVE-2026-137940 is fixed in {fixed} or no longer listed: update pillow, remove the exception.")
+          print("CVE-2026-137940 has no fixed release yet.")
+          '
 
   web:
     runs-on: ubuntu-24.04
