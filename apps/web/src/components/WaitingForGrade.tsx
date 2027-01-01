@@ -187,7 +187,7 @@ function WaitingList({ id, w }: { id: string; w: WaitingAnswers }) {
           )}
           <div className="row tiny" style={{ gap: 10, marginTop: 4 }}>
             {i.unsure && <span className="chip warn">Unsure</span>}
-            <Link to={`/results?view=answers&grade=waiting&open=${i.attempt_id}`}>Open in Results</Link>
+            <Link to={`/simulations?view=answers&grade=waiting&open=${i.attempt_id}`}>Open in Results</Link>
           </div>
         </li>
       ))}

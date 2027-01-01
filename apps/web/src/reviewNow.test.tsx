@@ -186,7 +186,7 @@ describe("Review now (2026-11-27)", () => {
     expect(within(list).getByText("Why?")).toBeTruthy();
     expect(within(list).getByText((_, el) => el?.textContent === "Because\n  water moves." && el.tagName === "DIV")).toBeTruthy();
     expect(within(list).getByText("Unsure")).toBeTruthy();
-    expect(within(list).getAllByRole("link", { name: "Open in Results" })[0]!.getAttribute("href")).toBe("/results?view=answers&grade=waiting&open=a1");
+    expect(within(list).getAllByRole("link", { name: "Open in Results" })[0]!.getAttribute("href")).toBe("/simulations?view=answers&grade=waiting&open=a1");
     fireEvent.click(within(waiting).getByRole("button", { name: "Hide answers" }));
     expect(within(waiting).queryByRole("list")).toBeNull();
   });
