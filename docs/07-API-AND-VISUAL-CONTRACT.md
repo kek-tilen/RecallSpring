@@ -87,7 +87,7 @@ Prefix `/api/v1`. JSON UTF-8; bearer app session via secure HttpOnly cookie, CSR
 | GET/PUT | `/sources/{id}/transcript` | The linked subtitles or text file as timed `cues` or untimed `paragraphs`; PUT `{transcript_source_id \| null}` links or unlinks (422 `not_a_transcript`). Heading lines (`# title`) are chapters, not cues. `concepts: [{id, term, start, end}]`: the course's concepts whose evidence is in the transcript, with the part of the recording it covers (for Check what stuck) |
 | GET | `/sources/{id}/pages/{n}?size=screen\|large` | One page or slide as WebP (longest side 1400 or 2400 px), drawn on first request in the isolated process and kept; `Cache-Control: private, max-age=604800`, `nosniff`. 404 `page_out_of_range`, 409 `pages_not_ready` / `no_pages` |
 | POST | `/sources/text` | Pasted Markdown/plain text becomes a source (fallback for scanned PDFs). `written_by_assistant: true` keeps an assistant's chat reply ("Keep in Library") as material marked as written by the assistant (origin `assistant`) |
-| GET | `/sources/search?q=&course_id=` | Full-text search over current sections; plain-text snippets marked « » |
+| POST | `/sources/search` | Full-text search over current sections: `{query, course_id, limit}`; plain-text snippets marked « ». It changes nothing; the words go in the body because server and proxy logs keep addresses. The connector also answers the older `GET /connector/sources/search?q=` (deprecated) |
 | GET | `/sources/{id}/file` | Unchanged original, always as attachment with `nosniff` |
 | POST | `/sources/{id}/reprocess` | Extract again as a new version; earlier sections stay citable |
 | GET | `/sections/{id}` | One citable section (text, page/heading, offsets, citation label) |

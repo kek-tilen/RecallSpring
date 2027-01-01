@@ -184,4 +184,6 @@ export async function streamRequest<T>(path: string, json: unknown, onEvent: (e:
   throw new ApiError(0, "interrupted", "The connection broke while ChatGPT was answering. Reload the conversation: a finished reply is saved.");
 }
 
+/** A search: a read whose words go in the body, because server and proxy logs keep addresses (2027-01-01). */
+export const search = <T>(path: string, json: Record<string, unknown>) => request<T>(path, { json });
 export const get = <T>(path: string, params?: RequestOptions["params"]) => request<T>(path, { params });

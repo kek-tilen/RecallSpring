@@ -768,6 +768,36 @@ class SectionPageOut(BaseModel):
     limit: int
 
 
+class SearchIn(BaseModel):
+    """A search is sent in the body, not in the address: server and proxy logs keep addresses (2027-01-01)."""
+
+    query: str = Field(min_length=1, max_length=200)
+    course_id: uuid.UUID | None = None
+    limit: int = Field(default=10, ge=1, le=50)
+
+
+class ConnectorSearchIn(SearchIn):
+    limit: int = Field(default=5, ge=1, le=20)
+
+
+class _ResultsSearchIn(BaseModel):
+    query: str | None = Field(default=None, max_length=200)
+    course_id: uuid.UUID | None = None
+    when: Literal["7d", "30d"] | None = None
+    offset: int = Field(default=0, ge=0, le=100_000)
+
+
+class SimulationsSearchIn(_ResultsSearchIn):
+    kind: Literal["practice", "diagnostic"] | None = None
+    score: Literal["low", "mid", "high"] | None = None
+    limit: int = Field(default=10, ge=1, le=100)
+
+
+class AnswersSearchIn(_ResultsSearchIn):
+    grade: Literal["waiting", "low", "0", "1", "2", "3", "4"] | None = None
+    limit: int = Field(default=20, ge=1, le=100)
+
+
 class SearchHitOut(BaseModel):
     section_id: uuid.UUID
     source_id: uuid.UUID

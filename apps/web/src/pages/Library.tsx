@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
-import { API, get, request } from "../api";
+import { API, get, request, search } from "../api";
 import { CourseDot, cc, groupPath } from "../components/organise";
 import { useArrowSteps } from "../components/OneSwitch";
 import { PhotoViewer } from "../components/PhotoViewer";
@@ -452,7 +452,7 @@ function Search() {
   const [term, setTerm] = useState("");
   const q = useQuery({
     queryKey: ["search", term],
-    queryFn: () => get<{ hits: SearchHit[]; note: string }>("/sources/search", { q: term, limit: 20 }),
+    queryFn: () => search<{ hits: SearchHit[]; note: string }>("/sources/search", { query: term, limit: 20 }),
     enabled: term.length > 1,
   });
   function submit(e: FormEvent) {

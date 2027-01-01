@@ -11,7 +11,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .. import clock, limits
 from ..db import get_db
-from ..deps import Ctx, WriteCtx, commit_with_response, current_ctx, replay_if_seen, write_ctx
+from ..deps import Ctx, WriteCtx, commit_with_response, csrf_ctx, current_ctx, replay_if_seen, write_ctx
 from ..errors import ApiError
 from ..ingest import jobs, pages, waveform
 from ..ingest.storage import (
@@ -35,6 +35,7 @@ from ..schemas import (
     AudioTranscriptIn,
     MaterialCategory,
     SearchHitOut,
+    SearchIn,
     SearchOut,
     SectionOut,
     SectionPageOut,
@@ -318,15 +319,10 @@ def restore_source(
     return commit_with_response(db, ctx, None, 200, svc.source_view(db, row))
 
 
-@router.get("/sources/search", response_model=SearchOut)
-def search(
-    q: str = Query(min_length=1, max_length=200),
-    course_id: uuid.UUID | None = None,
-    limit: int = Query(default=10, ge=1, le=50),
-    ctx: Ctx = Depends(current_ctx),
-    db: Session = Depends(get_db),
-) -> SearchOut:
-    rows = svc.search_sections(db, ctx.user.id, q, course_id, limit)
+@router.post("/sources/search", response_model=SearchOut)
+def search(payload: SearchIn, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)) -> SearchOut:
+    """Full-text search. It changes nothing; POST keeps the words out of server and proxy logs (2027-01-01)."""
+    rows = svc.search_sections(db, ctx.user.id, payload.query, payload.course_id, payload.limit)
     return SearchOut(hits=[SearchHitOut(**dict(r)) for r in rows])
 
 

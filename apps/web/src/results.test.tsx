@@ -62,19 +62,19 @@ const page = (items: unknown[], extra: object = {}) => ({ items, total: items.le
 
 const ANSWERS = [row("a", 3), row("b", 1, { course_id: "k2" }), row("c", null)];
 
-const seen: URL[] = [];
+const seen: Record<string, unknown>[] = []; // the bodies of the searches
 
 function serve() {
   seen.length = 0;
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = new URL(typeof input === "string" ? input : (input as Request).url, "http://localhost");
-    seen.push(url);
+    const asked = JSON.parse((init?.body as string | undefined) ?? "{}") as { course_id?: string; grade?: string };
+    if (url.pathname.includes("/results/")) seen.push(asked);
     const path = url.pathname.replace("/api/v1", "");
     if (path === "/results/simulations") return json(page(QUIZZES, { total: 2, matches: {} }));
     if (path === "/results/answers") {
       // the server filters (2026-11-30); this stand-in filters the same way
-      const course = url.searchParams.get("course_id");
-      const grade = url.searchParams.get("grade");
+      const { course_id: course, grade } = asked;
       const rows = ANSWERS.filter(
         (a) => (!course || a.course_id === course) && (!grade || (grade === "waiting" ? a.grade === null : a.grade === Number(grade))),
       );
@@ -218,7 +218,7 @@ describe("Results (2026-11-27)", () => {
     expect(within(detail).getByText("A) xs:string")).toBeTruthy();
     expect(within(detail).getByText("open · 3 pts")).toBeTruthy();
     expect(within(detail).getByText("Reading the questions does not start the clock.")).toBeTruthy();
-    expect(calls.some((c) => c.startsWith("POST"))).toBe(false); // the form (and its clock) was never opened
+    expect(calls.some((c) => c.startsWith("POST /quizzes"))).toBe(false); // the form (and its clock) was never opened
   });
 
   it("lists every answer with its concept, feedback and grade, filtered by course and grade", async () => {
@@ -235,7 +235,7 @@ describe("Results (2026-11-27)", () => {
     expect(screen.getByRole("group", { name: "Past semesters" }).textContent).toContain("Linear Algebra");
     fireEvent.change(screen.getByLabelText("Course"), { target: { value: "k2" } });
     await waitFor(() => expect(within(screen.getByRole("list", { name: "Answers" })).getAllByRole("listitem")).toHaveLength(1));
-    expect(seen.at(-1)!.searchParams.get("course_id")).toBe("k2");
+    expect(seen.at(-1)!.course_id).toBe("k2");
     fireEvent.change(screen.getByLabelText("Course"), { target: { value: "" } });
     fireEvent.change(screen.getByLabelText("Grade"), { target: { value: "waiting" } });
     await waitFor(() =>

@@ -1,8 +1,8 @@
 import { IconSearch } from "@tabler/icons-react";
 import { keepPreviousData, useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
-import { get, request } from "../api";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
+import { request, search } from "../api";
 import { CourseDot } from "../components/organise";
 import { Async, Empty, ErrorNote, GradeChip, PageHead } from "../components/ui";
 import { GRADE_LABEL, dateLabel, dayHeading, gradeLabel, monthHeading, plural, shortDay } from "../format";
@@ -94,22 +94,30 @@ export function CourseResults({ courseId, answers }: { courseId: string; answers
 const SIM_PAGE = 10;
 const ANSWER_PAGE = 20;
 
-/** Filters live in the page address (2026-11-30), so Back and a shared link keep them. */
+/**
+ * Filters live in the page address (2026-11-30), so Back and a shared link keep them. The search words (`q`) come
+ * after `#`: a browser does not send that part, so they stay out of server and proxy logs (2027-01-01).
+ */
 function useFilters() {
-  const [params, setParams] = useSearchParams();
-  const value = (k: string) => params.get(k) ?? "";
-  const set = (patch: Record<string, string>) =>
-    setParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        for (const [k, v] of Object.entries(patch)) {
-          if (v) next.set(k, v);
-          else next.delete(k);
-        }
-        return next;
-      },
-      { replace: true },
-    );
+  const { search: filters, hash } = useLocation();
+  const navigate = useNavigate();
+  const params = new URLSearchParams(filters);
+  const old = params.get("q"); // an address saved before 2027-01-01
+  const value = (k: string) => (k === "q" ? (new URLSearchParams(hash.slice(1)).get("q") ?? old) : params.get(k)) ?? "";
+  const set = (patch: Record<string, string>) => {
+    const next = new URLSearchParams(filters);
+    for (const [k, v] of Object.entries({ ...patch, q: "" })) {
+      if (v) next.set(k, v);
+      else next.delete(k);
+    }
+    const q = patch.q ?? value("q");
+    void navigate({ search: next.toString(), hash: q && new URLSearchParams({ q }).toString() }, { replace: true });
+  };
+  const move = useRef(set);
+  move.current = set;
+  useEffect(() => {
+    if (old !== null) move.current({});
+  }, [old]);
   return { value, set };
 }
 
@@ -232,9 +240,9 @@ function Simulations({ courseId }: { courseId?: string }) {
   const q = useInfiniteQuery({
     queryKey: ["quizzes", "search", course, query, kind, scoreBand, when],
     queryFn: ({ pageParam }) =>
-      get<SimulationPage>("/results/simulations", {
+      search<SimulationPage>("/results/simulations", {
         course_id: course || undefined,
-        q: query || undefined,
+        query: query || undefined,
         kind: kind || undefined,
         score: scoreBand || undefined,
         when: when || undefined,
@@ -703,9 +711,9 @@ function Answers({ courseId }: { courseId?: string }) {
   const q = useInfiniteQuery({
     queryKey: ["attempts", "search", course, query, grade, when],
     queryFn: ({ pageParam }) =>
-      get<AnswerPage>("/results/answers", {
+      search<AnswerPage>("/results/answers", {
         course_id: course || undefined,
-        q: query || undefined,
+        query: query || undefined,
         grade: grade || undefined,
         when: when || undefined,
         offset: pageParam,

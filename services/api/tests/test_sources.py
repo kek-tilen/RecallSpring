@@ -162,7 +162,7 @@ def test_search_works_for_any_language_returns_plain_snippets_and_is_owner_scope
     cid = course(owner_api)
     owner_api.paste(cid, "Glikoliza poteka v citoplazmi celice in razgradi glukozo.", fmt="plain")
     run_pending()
-    hits = owner_api.get("/sources/search", q="citoplazmi").json()["hits"]
+    hits = owner_api.post("/sources/search", {"query": "citoplazmi"}).json()["hits"]
     assert len(hits) == 1 and "«citoplazmi»" in hits[0]["snippet"] and "<" not in hits[0]["snippet"]
     assert hits[0]["citation_label"] == "Part 1"
 
@@ -170,7 +170,7 @@ def test_search_works_for_any_language_returns_plain_snippets_and_is_owner_scope
     with TestClient(create_app()) as other_client:
         other = Api(other_client)
         other.login("other")
-        assert other.get("/sources/search", q="citoplazmi").json()["hits"] == []
+        assert other.post("/sources/search", {"query": "citoplazmi"}).json()["hits"] == []
         assert other.get(f"/sources/{hits[0]['source_id']}").status_code == 404
         assert other.get(f"/sections/{hits[0]['section_id']}").status_code == 404
 

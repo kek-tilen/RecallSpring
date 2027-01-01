@@ -222,17 +222,13 @@ class WebLearner(WebUser):
 
     @task(2)
     def results(self) -> None:
-        self.get("/results/answers")
+        self.post("/results/answers", {})
         self.get(f"/courses/{self.acc['course_id']}/overview", name="/courses/{id}/overview")
 
     @task(2)
     def library(self) -> None:
         self.get("/sources", name="/sources", course_id=self.acc["course_id"])
-        self.get(
-            "/sources/search",
-            name="/sources/search",
-            q=random.choice(["signal", "matrix", "packet"]),
-        )
+        self.post("/sources/search", {"query": random.choice(["signal", "matrix", "packet"])})
 
     @task(1)
     def answer_graded_in_app(self) -> None:

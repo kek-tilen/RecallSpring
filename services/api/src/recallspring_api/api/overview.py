@@ -19,7 +19,16 @@ from ..db import get_db
 from ..deps import Ctx, WriteCtx, commit_with_response, csrf_ctx, current_ctx, replay_if_seen, write_ctx
 from ..errors import ApiError, not_found
 from ..models import Attempt, Concept, Course, Quiz
-from ..schemas import ClosedQuestionPatch, ExamStyleIn, PurgeIn, QuizDraftIn, QuizSubmitIn, RetakeIn
+from ..schemas import (
+    AnswersSearchIn,
+    ClosedQuestionPatch,
+    ExamStyleIn,
+    PurgeIn,
+    QuizDraftIn,
+    QuizSubmitIn,
+    RetakeIn,
+    SimulationsSearchIn,
+)
 from ..services import (
     calendar,
     deleted,
@@ -166,53 +175,47 @@ def list_attempts(
     return overview.attempts_list(db, ctx.user, course_id, limit)
 
 
-@router.get("/results/simulations")
+@router.post("/results/simulations")
 def search_simulations(
-    course_id: uuid.UUID | None = None,
-    q: str | None = Query(default=None, max_length=results_search.MAX_QUERY),
-    kind: str | None = Query(default=None, pattern="^(practice|diagnostic)$"),
-    score: str | None = Query(default=None, pattern="^(low|mid|high)$"),
-    when: str | None = Query(default=None, pattern="^(7d|30d)$"),
-    offset: int = Query(default=0, ge=0, le=100_000),
-    limit: int = Query(default=10, ge=1, le=100),
-    ctx: Ctx = Depends(current_ctx),
-    db: Session = Depends(get_db),
+    payload: SimulationsSearchIn, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)
 ) -> dict[str, Any]:
     """Results › Simulations (2026-11-30): search (titles and questions, case and accents ignored) and filters,
-    a page of simulation families at a time, newest change first."""
-    if course_id is not None:
-        owned(db, Course, course_id, ctx.user.id)
+    a page of simulation families at a time, newest change first. It changes nothing; POST keeps the words out of
+    server and proxy logs (2027-01-01)."""
+    if payload.course_id is not None:
+        owned(db, Course, payload.course_id, ctx.user.id)
     return results_search.simulations(
         db,
         ctx.user,
         clock.now(),
-        course_id=course_id,
-        q=q,
-        kind=kind,
-        score=score,
-        when=when,
-        offset=offset,
-        limit=limit,
+        course_id=payload.course_id,
+        q=payload.query,
+        kind=payload.kind,
+        score=payload.score,
+        when=payload.when,
+        offset=payload.offset,
+        limit=payload.limit,
     )
 
 
-@router.get("/results/answers")
+@router.post("/results/answers")
 def search_answers(
-    course_id: uuid.UUID | None = None,
-    q: str | None = Query(default=None, max_length=results_search.MAX_QUERY),
-    grade: str | None = Query(default=None, pattern="^(waiting|low|[0-4])$"),
-    when: str | None = Query(default=None, pattern="^(7d|30d)$"),
-    offset: int = Query(default=0, ge=0, le=100_000),
-    limit: int = Query(default=20, ge=1, le=100),
-    ctx: Ctx = Depends(current_ctx),
-    db: Session = Depends(get_db),
+    payload: AnswersSearchIn, ctx: Ctx = Depends(csrf_ctx), db: Session = Depends(get_db)
 ) -> dict[str, Any]:
     """Results › Answers (2026-11-30): search (question and answer) and filters, a page at a time, so every
-    answer can be found, not only the latest ones."""
-    if course_id is not None:
-        owned(db, Course, course_id, ctx.user.id)
+    answer can be found, not only the latest ones. POST for the same reason as the simulations."""
+    if payload.course_id is not None:
+        owned(db, Course, payload.course_id, ctx.user.id)
     return results_search.answers(
-        db, ctx.user, clock.now(), course_id=course_id, q=q, grade=grade, when=when, offset=offset, limit=limit
+        db,
+        ctx.user,
+        clock.now(),
+        course_id=payload.course_id,
+        q=payload.query,
+        grade=payload.grade,
+        when=payload.when,
+        offset=payload.offset,
+        limit=payload.limit,
     )
 
 

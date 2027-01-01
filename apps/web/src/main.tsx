@@ -35,7 +35,7 @@ if (import.meta.env.PROD && "serviceWorker" in navigator) {
 setUnauthenticatedHandler(() => {
   queryClient.clear();
   if (window.location.pathname !== "/login") {
-    void router.navigate(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+    void router.navigate(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}${window.location.hash}`);
   }
 });
 

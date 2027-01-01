@@ -751,6 +751,15 @@ async def test_without_forms_a_simulation_link_does_not_start_the_clock(api: Fak
     assert "http://127.0.0.1:4318/simulations/z1" in text_of(result) and "get_quiz_results" in text_of(result)
 
 
+async def test_a_search_sends_its_words_in_the_body_not_in_the_address(api: FakeApi) -> None:
+    api.route("POST", "/sources/search", 200, {"hits": [{"section_id": "s1", "snippet": "«ATP»"}]})
+    async with Client(mcp) as client:
+        found = text_of(await client.call_tool("search_sources", {"query": "moja diagnoza", "course_id": "k1"}))
+    sent = api.requests[-1]
+    assert "s1" in found and sent.url.query == b"" and "diagnoza" not in str(sent.url)
+    assert json.loads(sent.content) == {"query": "moja diagnoza", "course_id": "k1"}
+
+
 async def test_without_forms_the_summary_link_carries_the_chunk(api: FakeApi, monkeypatch: Any) -> None:
     monkeypatch.setenv("RS_WEB_URL", "http://localhost:4319/")
     api.route("GET", "/courses/k1/outline", 200, {"concepts": [{"id": "c1", "term": "Glycolysis"}]})
@@ -759,7 +768,7 @@ async def test_without_forms_the_summary_link_carries_the_chunk(api: FakeApi, mo
             "open_summary_form", {"course_id": "k1", "concept_ids": ["c1"], "title": "Lecture 3", "covered": "p. 2"}
         )
     assert result.structured_content["link"] == (
-        "http://localhost:4319/summary?course=k1&concepts=c1&title=Lecture+3&covered=p.+2"
+        "http://localhost:4319/summary?course=k1&concepts=c1#title=Lecture+3&covered=p.+2"  # after #: not in a log
     )
 
 
@@ -975,7 +984,7 @@ async def test_codex_gets_forms_in_their_own_message_and_others_keep_forms_last(
     assert "In Codex this form is shown above your reply" in form and "write nothing after it" not in form
     assert "two messages" in context["app_notes"]
     # 2026-12-02: a form Codex was sent did not appear; the same form in RecallSpring is the way out
-    assert "did not appear" in form and "/summary?course=k1&concepts=c1&title=Lecture+3" in form
+    assert "did not appear" in form and "/summary?course=k1&concepts=c1#title=Lecture+3" in form
 
     claude = Implementation(name="claude-ai", version="1")
     async with Client(mcp, extensions=APPS, client_info=claude) as client:

@@ -65,6 +65,7 @@ from ..schemas import (
     ConnectorFocusTimerIn,
     ConnectorPaceIn,
     ConnectorQuestionsIn,
+    ConnectorSearchIn,
     ConnectorSessionIn,
     ConnectorSourceTextIn,
     ConnectorSourceUpdateIn,
@@ -359,14 +360,22 @@ def outline(course_id: uuid.UUID, ctx: Ctx = Depends(connector_ctx), db: Session
     }
 
 
-@router.get("/sources/search", response_model=SearchOut)
-def search(
+@router.post("/sources/search", response_model=SearchOut)
+def search(payload: ConnectorSearchIn, ctx: Ctx = Depends(connector_ctx), db: Session = Depends(get_db)) -> SearchOut:
+    """Full-text search. It changes nothing; POST keeps the words out of server and proxy logs (2027-01-01)."""
+    rows = source_svc.search_sections(db, ctx.user.id, payload.query, payload.course_id, payload.limit)
+    return SearchOut(hits=[SearchHitOut(**dict(r)) for r in rows])
+
+
+@router.get("/sources/search", response_model=SearchOut, deprecated=True)
+def search_by_address(
     q: str = Query(min_length=1, max_length=200),
     course_id: uuid.UUID | None = None,
     limit: int = Query(default=5, ge=1, le=20),
     ctx: Ctx = Depends(connector_ctx),
     db: Session = Depends(get_db),
 ) -> SearchOut:
+    """The same for a connector installed before 2027-01-01; the access log drops its words (access_log.py)."""
     rows = source_svc.search_sections(db, ctx.user.id, q, course_id, limit)
     return SearchOut(hits=[SearchHitOut(**dict(r)) for r in rows])
 

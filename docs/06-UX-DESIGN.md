@@ -99,9 +99,10 @@ marked) and filter by Course, Kind (Simulations / Check first), Score of the fir
 80 % or more) and When (last 7 days, last 30 days, all time). Answers search the question and the learner's answer
 and filter by Course, Grade (also "Fragile or lower") and When. Case and accents do not matter ("resitev" finds
 "rešitev"). The Course list has the active courses first and courses of past semesters below. Filters live in the
-page address, so Back and a shared link keep them; `Clear` resets them. On a phone the chips stay on one line that
-scrolls sideways. Web API: `GET /results/simulations` and `GET /results/answers` (`q`, filters, `offset`, `limit`;
-the reply has `items` and `total`).
+page address, so Back and a shared link keep them; the search words are after its `#`, which a browser does not send,
+so no log keeps them. `Clear` resets them. On a phone the chips stay on one line that
+scrolls sideways. Web API: `POST /results/simulations` and `POST /results/answers` (`query`, filters, `offset`,
+`limit`; the reply has `items` and `total`).
 
 ### Courses and a course (UI direction, 2026-11-27)
 

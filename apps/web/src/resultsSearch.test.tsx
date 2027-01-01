@@ -33,7 +33,7 @@ const quiz = (id: string, created_at: string, title = `Practice ${id}`): QuizSum
 
 function Where() {
   const loc = useLocation();
-  return <output data-testid="where">{loc.search}</output>;
+  return <output data-testid="where">{loc.search + loc.hash}</output>;
 }
 
 function show(path: string) {
@@ -73,17 +73,18 @@ describe("Results › Simulations search (2026-11-30)", () => {
       ...Array.from({ length: 3 }, (_, i) => quiz(`d${i}`, `2026-12-0${i + 1}T08:00:00Z`)),
       ...Array.from({ length: 9 }, (_, i) => quiz(`n${i}`, `2026-11-${10 + i}T08:00:00Z`)),
     ].sort((a, b) => b.created_at.localeCompare(a.created_at));
-    const asked: URL[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const asked: { url: URL; body: { query?: string; offset?: number } }[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = new URL(typeof input === "string" ? input : (input as Request).url, "http://localhost");
-      asked.push(url);
+      const body = JSON.parse((init?.body as string | undefined) ?? "{}") as { query?: string; offset?: number };
+      asked.push({ url, body });
       const path = url.pathname.replace("/api/v1", "");
       if (path === "/results/simulations") {
-        if (url.searchParams.get("q")) {
+        if (body.query) {
           const hit = quiz("rfc", "2026-11-30T08:00:00Z", "DF-2");
           return json({ items: [hit], matches: { rfc: "Which source on the RFC 3227 list comes first?" }, total: 1, offset: 0, limit: 10 });
         }
-        const offset = Number(url.searchParams.get("offset") ?? 0);
+        const offset = body.offset ?? 0;
         return json({ items: all.slice(offset, offset + 10), matches: {}, total: all.length, offset, limit: 10 });
       }
       if (path.startsWith("/quizzes/")) return json({ quiz_id: "x", course_id: "k1", title: "x", status: "submitted", items: [], comparison: null });
@@ -98,10 +99,10 @@ describe("Results › Simulations search (2026-11-30)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show 2 more" }));
     await waitFor(() => expect(within(screen.getByRole("list", { name: "Simulations" })).getAllByRole("listitem")).toHaveLength(12));
     expect(screen.queryByRole("button", { name: /more$/ })).toBeNull();
-    expect(asked.some((u) => u.searchParams.get("offset") === "10")).toBe(true);
+    expect(asked.some((a) => a.body.offset === 10)).toBe(true);
 
     fireEvent.change(screen.getByRole("searchbox", { name: "Search simulations" }), { target: { value: "rfc 3227" } });
-    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("?q=rfc+3227"), { timeout: 2000 });
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("#q=rfc+3227"), { timeout: 2000 });
     const found = await screen.findByText("1 of 1 match");
     expect(found).toBeTruthy();
     const row = within(screen.getByRole("list", { name: "Simulations" })).getAllByRole("listitem")[0]!;
@@ -110,10 +111,28 @@ describe("Results › Simulations search (2026-11-30)", () => {
     expect(row.textContent).toContain("“Which source on the RFC 3227 list comes first?”");
 
     fireEvent.change(screen.getByLabelText("Score"), { target: { value: "high" } });
-    expect(screen.getByTestId("where").textContent).toBe("?q=rfc+3227&score=high");
+    expect(screen.getByTestId("where").textContent).toBe("?score=high#q=rfc+3227");
+    // the words never travel in an address, where server and proxy logs would keep them
+    expect(asked.some((a) => a.body.query === "rfc 3227")).toBe(true);
+    expect(asked.filter((a) => a.url.href.includes("3227"))).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: "Clear" }));
     expect(screen.getByTestId("where").textContent).toBe("");
     expect((screen.getByRole("searchbox", { name: "Search simulations" }) as HTMLInputElement).value).toBe("");
+  });
+
+  it("moves the words of an older address after #, and searches for them", async () => {
+    const bodies: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (String(input).endsWith("/results/simulations")) {
+        bodies.push(String(init?.body));
+        return json({ items: [], matches: {}, total: 0, offset: 0, limit: 10 });
+      }
+      return json([]);
+    });
+    show("/simulations?q=re%C5%A1itev+a%26b&kind=practice");
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("?kind=practice#q=re%C5%A1itev+a%26b"));
+    expect((screen.getByRole("searchbox", { name: "Search simulations" }) as HTMLInputElement).value).toBe("rešitev a&b");
+    await waitFor(() => expect(bodies.some((b) => JSON.parse(b).query === "rešitev a&b" && JSON.parse(b).kind === "practice")).toBe(true));
   });
 
   it("says when nothing matches and clears the search from there", async () => {

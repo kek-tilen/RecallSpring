@@ -38,26 +38,26 @@ def test_simulations_come_ten_at_a_time_and_are_found_by_title_or_question(
     _submit(conn, rfc, "A")  # full points
     _submit(conn, accented, "B")  # none
 
-    first = owner_api.get("/results/simulations").json()
+    first = owner_api.post("/results/simulations", {}).json()
     assert (first["total"], len(first["items"])) == (13, 10)
-    rest = owner_api.get("/results/simulations", offset=10).json()
+    rest = owner_api.post("/results/simulations", {"offset": 10}).json()
     assert len(rest["items"]) == 3
     assert not {i["id"] for i in first["items"]} & {i["id"] for i in rest["items"]}
 
-    found = owner_api.get("/results/simulations", q="rfc 3227").json()
+    found = owner_api.post("/results/simulations", {"query": "rfc 3227"}).json()
     assert [i["id"] for i in found["items"]] == [rfc]
     assert found["matches"] == {rfc: "Which source on the RFC 3227 list comes first?"}
-    assert [i["id"] for i in owner_api.get("/results/simulations", q="RESITEV").json()["items"]] == [accented]
+    assert [i["id"] for i in owner_api.post("/results/simulations", {"query": "RESITEV"}).json()["items"]] == [accented]
 
-    assert [i["id"] for i in owner_api.get("/results/simulations", kind="diagnostic").json()["items"]] == [check]
-    assert [i["id"] for i in owner_api.get("/results/simulations", score="high").json()["items"]] == [rfc]
-    assert [i["id"] for i in owner_api.get("/results/simulations", score="low").json()["items"]] == [accented]
+    assert [i["id"] for i in owner_api.post("/results/simulations", {"kind": "diagnostic"}).json()["items"]] == [check]
+    assert [i["id"] for i in owner_api.post("/results/simulations", {"score": "high"}).json()["items"]] == [rfc]
+    assert [i["id"] for i in owner_api.post("/results/simulations", {"score": "low"}).json()["items"]] == [accented]
 
     frozen.advance(days=10)
     _quiz(conn, cid, "This week", concept)
-    week = owner_api.get("/results/simulations", when="7d").json()
+    week = owner_api.post("/results/simulations", {"when": "7d"}).json()
     assert [i["title"] for i in week["items"]] == ["This week"]
-    assert owner_api.get("/results/simulations", when="1y").status_code == 422
+    assert owner_api.post("/results/simulations", {"when": "1y"}).status_code == 422
 
 
 def test_a_retake_stays_with_its_simulation_on_the_same_page(
@@ -70,7 +70,7 @@ def test_a_retake_stays_with_its_simulation_on_the_same_page(
     frozen.advance(days=1)
     retake = owner_api.post(f"/quizzes/{qid}/retake", {"scope": "all"})
     assert retake.status_code == 201, retake.text
-    page = owner_api.get("/results/simulations").json()
+    page = owner_api.post("/results/simulations", {}).json()
     assert page["total"] == 1
     assert {i["id"] for i in page["items"]} == {qid, retake.json()["quiz_id"]}
 
@@ -81,18 +81,18 @@ def test_every_answer_can_be_found_not_only_the_latest(owner_api: Api, conn: Con
         assert owner_api.answer(ids["question_id"], text=f"Answer number {n}.").status_code == 201
     hash_id = owner_api.answer(ids["question_id"], text="A hash shows the copy was not changed.").json()["attempt_id"]
 
-    page = owner_api.get("/results/answers").json()
+    page = owner_api.post("/results/answers", {}).json()
     assert (page["total"], len(page["items"])) == (25, 20)
-    assert len(owner_api.get("/results/answers", offset=20).json()["items"]) == 5
+    assert len(owner_api.post("/results/answers", {"offset": 20}).json()["items"]) == 5
 
-    hashed = owner_api.get("/results/answers", q="HASH").json()
+    hashed = owner_api.post("/results/answers", {"query": "HASH"}).json()
     assert [r["attempt_id"] for r in hashed["items"]] == [hash_id]
-    by_question = owner_api.get("/results/answers", q="citric acid").json()
+    by_question = owner_api.post("/results/answers", {"query": "citric acid"}).json()
     assert by_question["total"] == 25
 
-    waiting = owner_api.get("/results/answers", grade="waiting").json()
+    waiting = owner_api.post("/results/answers", {"grade": "waiting"}).json()
     assert waiting["total"] == 25
-    assert owner_api.get("/results/answers", grade="low").json()["total"] == 0
+    assert owner_api.post("/results/answers", {"grade": "low"}).json()["total"] == 0
     other = owner_api.post("/courses", {"title": "Other"}).json()
-    assert owner_api.get("/results/answers", course_id=other["id"]).json()["total"] == 0
-    assert owner_api.get("/results/answers", course_id=str(uuid.uuid4())).status_code == 404
+    assert owner_api.post("/results/answers", {"course_id": other["id"]}).json()["total"] == 0
+    assert owner_api.post("/results/answers", {"course_id": str(uuid.uuid4())}).status_code == 404

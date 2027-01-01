@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from starlette.concurrency import run_in_threadpool
 
 from . import __version__, errors, web
+from .access_log import RedactWords
 from .ai.siwc import RedactCallbackQuery
 from .api import (
     attempts,
@@ -87,6 +88,7 @@ def create_app() -> FastAPI:
     app.add_middleware(BodyLimit)  # bodies bounded, and big ones only from signed-in callers (2026-12-06)
     spool_uploads_to(config.storage_dir / "tmp")  # not /tmp: in Docker a small memory-backed tmpfs
     logging.getLogger("uvicorn.access").addFilter(RedactCallbackQuery())
+    logging.getLogger("uvicorn.access").addFilter(RedactWords())
     modules = (
         health,
         auth,

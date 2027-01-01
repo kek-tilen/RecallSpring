@@ -2,7 +2,7 @@ import { ANSWER_FOLDER, AnswerPhotos, SavedPhotos, usePhotos } from "../componen
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { AnswerClock, watchActivity } from "../answerClock";
-import { Link, useParams, useSearchParams } from "react-router";
+import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { get, newKey, request } from "../api";
 import { SelfAssessOffer, SelfCheckNote, SelfTag } from "../components/SelfAssess";
 import { Async, Card, ErrorNote, GradeChip, PageHead, Sheet } from "../components/ui";
@@ -679,8 +679,10 @@ export function SummaryPage() {
   const [params] = useSearchParams();
   const courseId = params.get("course") ?? "";
   const wanted = (params.get("concepts") ?? "").split(",").filter(Boolean);
-  const title = (params.get("title") ?? "").slice(0, 200);
-  const covered = params.get("covered");
+  // After `#`, which a browser does not send: they stay out of server and proxy logs. Older links have them before it.
+  const words = new URLSearchParams(useLocation().hash.slice(1));
+  const title = (words.get("title") ?? params.get("title") ?? "").slice(0, 200);
+  const covered = words.get("covered") ?? params.get("covered");
   const concepts = useQuery({
     queryKey: ["courses", courseId, "concepts"],
     queryFn: () => get<ConceptRow[]>(`/courses/${courseId}/concepts`),

@@ -82,16 +82,16 @@ describe("answer page for assistants without forms", () => {
   });
 
   it("says when a summary link is incomplete instead of guessing", () => {
-    show("/summary?course=k1&title=Lecture");
+    show("/summary?course=k1#title=Lecture");
     expect(screen.getByText(/This link is incomplete/)).toBeTruthy();
   });
 
-  it("saves a summary only for topics of that course", async () => {
+  it.each(["/summary?course=k1&concepts=c1,zz#title=Lecture+3&covered=p.+2", "/summary?course=k1&concepts=c1,zz&title=Lecture+3&covered=p.+2"])("saves a summary only for topics of that course (new and older links: %s)", async (link) => {
     const fetch = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(json(200, [{ id: "c1", term: "Glycolysis" }, { id: "c2", term: "Krebs cycle" }]))
       .mockResolvedValueOnce(json(201, { note_id: "n1" }));
-    show("/summary?course=k1&concepts=c1,zz&title=Lecture+3&covered=p.+2");
+    show(link);
     expect(await screen.findByText("Glycolysis")).toBeTruthy();
     expect(screen.queryByText("Krebs cycle")).toBeNull();
     fireEvent.change(screen.getByRole("textbox", { name: /your summary/i }), { target: { value: "Moje besede." } });

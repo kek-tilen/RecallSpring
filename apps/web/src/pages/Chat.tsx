@@ -361,9 +361,10 @@ function explainLink(f: Extract<ToolForm, { kind: "explanation" }>): string {
 }
 
 function summaryLink(f: Extract<ToolForm, { kind: "summary" }>): string {
-  const q = new URLSearchParams({ course: f.course_id, concepts: f.concept_ids.join(","), title: f.title });
-  if (f.covered) q.set("covered", f.covered);
-  return `/summary?${q.toString()}`;
+  const q = new URLSearchParams({ course: f.course_id, concepts: f.concept_ids.join(",") });
+  const words = new URLSearchParams({ title: f.title });
+  if (f.covered) words.set("covered", f.covered);
+  return `/summary?${q.toString()}#${words.toString()}`;
 }
 
 /** A form inside the chat. Only the newest turn's forms can be filled in here; older ones link to their page. */

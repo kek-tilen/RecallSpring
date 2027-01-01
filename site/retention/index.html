@@ -27,7 +27,7 @@
 
 <main id="main">
   <h1>Data Retention &amp; Deletion Policy</h1>
-  <p class="meta">Version 10 · 1 January 2027 · defaults of RecallSpring 1.x</p>
+  <p class="meta">Version 11 · 1 January 2027 · defaults of RecallSpring 1.x</p>
 
   <p>How long a RecallSpring server keeps each kind of data, and what deleting does. These are the
     <strong>defaults</strong>. An operator can change the backup schedule; your server shows its own in
@@ -69,7 +69,7 @@
       <tr><td>An assistant's sign-in you no longer use</td><td>30 days</td><td>Ended; the record is kept 30 days for History</td></tr>
       <tr><td>Sign-in records (which account, when)</td><td>24 hours while signed in</td><td>Deleted 30 days after they ended</td></tr>
       <tr><td>History of a removed account, and the server's own records</td><td>12 months, kind and time only (not which account)</td><td>Deleted</td></tr>
-      <tr><td>Server logs (IP addresses, times and what was requested, with words you searched for)</td><td>Until newer entries push them out. The log is limited by size, not by days: usually a few days to a few weeks, depending on how much the server is used</td><td>Overwritten</td></tr>
+      <tr><td>Server logs (IP addresses, times and what was requested)</td><td>Until newer entries push them out. The log is limited by size, not by days: usually a few days to a few weeks, depending on how much the server is used</td><td>Overwritten</td></tr>
       <tr><td>Logs of the proxy in front of the server, if the operator uses one (the same, and the kind of browser or app)</td><td>On RecallSpring Cloud about 15 days; elsewhere as the operator set it</td><td>Deleted</td></tr>
       <tr><td>A request to restore from a backup</td><td>30 days after it was closed</td><td>Deleted</td></tr>
       <tr><td>Your email address, if your account has one</td><td>Until you change it or delete your account</td><td>Leaves backups as they expire</td></tr>
@@ -99,6 +99,8 @@
     After recovery, you sign in again and reconnect your assistants.</p>
 
   <h2>Changes</h2>
+  <p>Version 11, 1 January 2027: server logs and the proxy's no longer hold the words you search for. Those of earlier
+    searches go when the older entries go; a server with version 0.1.0-beta.6 or older still writes them.</p>
   <p>Version 10, 1 January 2027: added the logs of the proxy, and what server logs hold.</p>
   <p>Version 9, 31 December 2026: corrected the mail service's delivery record: before, this page said it is deleted when
     you ask, and the service does not offer that. Added notes on invitations, the deletion journal, the comparison of

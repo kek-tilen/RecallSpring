@@ -1,7 +1,7 @@
 import { BrandMark } from "../components/BrandMark";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { ApiError, get, request } from "../api";
 import { askPasskey, SecondCode, secondCodeReady } from "../components/SecondCode";
 import { ErrorNote, Loading } from "../components/ui";
@@ -72,15 +72,18 @@ export function LoginPage() {
   return <SignIn noAccount={noAccount} forgot={setup.data?.password_by_email === true} onSecondStep={setSecond} />;
 }
 
-/** Where a finished sign-in goes: the page the visitor wanted. */
+/** Where a finished sign-in goes: the page the visitor wanted. What its address had after `#` (a summary's title, a
+ * search) waits after `#` here too, never in `next`, which the server's log would keep. */
 function useSignedIn() {
   const [params] = useSearchParams();
+  const { hash } = useLocation();
   const navigate = useNavigate();
   const qc = useQueryClient();
   return (session: SessionInfo) => {
     qc.setQueryData(keys.session, session);
     leaveTyping();
-    navigate(safeNext(params.get("next")), { replace: true });
+    const next = safeNext(params.get("next"));
+    navigate(next === "/" ? next : next + hash, { replace: true });
   };
 }
 

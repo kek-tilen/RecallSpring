@@ -50,7 +50,7 @@ function RequireSession() {
     );
   }
   if (session.error || !session.data) {
-    return <Navigate to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`} replace />;
+    return <Navigate to={`/login?next=${encodeURIComponent(location.pathname + location.search)}${location.hash}`} replace />;
   }
   setTimezone(session.data.user.timezone);
   if (session.data.user.suspended) return <SuspendedPage />; // whatever the address

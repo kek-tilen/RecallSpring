@@ -73,13 +73,13 @@ def test_material_moves_into_folders_and_archiving_hides_it_but_keeps_it(owner_a
     assert r.status_code == 200 and r.json()["sources"][0]["archived"] is True
     assert [s["id"] for s in owner_api.get("/sources", course_id=course).json()] == [pasted["id"]]
     assert len(owner_api.get("/sources", course_id=course, archived=True).json()) == 2
-    assert owner_api.get("/sources/search", q="ATP").json()["hits"] == []
+    assert owner_api.post("/sources/search", {"query": "ATP"}).json()["hits"] == []
     assert owner_api.get(f"/sources/{loose['id']}").status_code == 200
 
     # Archive the folder: its files disappear too, but their sections stay readable for citations.
     assert owner_api.post(f"/folders/{folder['id']}/archive", {"archived": True}).json()["archived"] is True
     assert owner_api.get("/sources", course_id=course).json() == []
-    assert owner_api.get("/sources/search", q="membrane").json()["hits"] == []
+    assert owner_api.post("/sources/search", {"query": "membrane"}).json()["hits"] == []
     assert owner_api.get(f"/sections/{section}").status_code == 200
 
     archived = owner_api.get("/library/archived").json()
@@ -90,7 +90,7 @@ def test_material_moves_into_folders_and_archiving_hides_it_but_keeps_it(owner_a
     assert owner_api.post(f"/folders/{folder['id']}/archive", {"archived": False}).status_code == 200
     assert owner_api.post("/sources/archive", {"source_ids": [loose["id"]], "archived": False}).status_code == 200
     assert len(owner_api.get("/sources", course_id=course).json()) == 2
-    assert owner_api.get("/sources/search", q="membrane").json()["hits"]
+    assert owner_api.post("/sources/search", {"query": "membrane"}).json()["hits"]
     assert owner_api.get("/library/archived").json()["sources"] == []
 
     # Only an empty folder can be removed.

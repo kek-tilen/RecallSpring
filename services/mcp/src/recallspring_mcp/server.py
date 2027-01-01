@@ -326,11 +326,14 @@ def learner_material(text: str, **attrs: Any) -> str:
     )
 
 
-def web_link(path: str, **query: str | None) -> str:
-    """A page of the learner's RecallSpring web app (same address as the API unless RS_WEB_URL says otherwise)."""
+def web_link(path: str, words: dict[str, str | None] | None = None, **query: str | None) -> str:
+    """A page of the learner's RecallSpring web app (same address as the API unless RS_WEB_URL says otherwise).
+    ``words``: text about the learner's material. It goes after ``#``, which a browser never sends, so it stays out
+    of server and proxy logs (2027-01-01)."""
     base = (os.environ.get("RS_WEB_URL") or get_client().api_url).rstrip("/")
     params = {k: v for k, v in query.items() if v}
-    return f"{base}{path}" + (f"?{urlencode(params)}" if params else "")
+    after = {k: v for k, v in (words or {}).items() if v}
+    return f"{base}{path}" + (f"?{urlencode(params)}" if params else "") + (f"#{urlencode(after)}" if after else "")
 
 
 def with_web_url(data: Any) -> Any:
@@ -588,7 +591,7 @@ async def open_summary_form(
         )
     terms = [known[c] for c in concept_ids]
     data = {"course_id": course_id, "concept_ids": concept_ids, "title": title, "covered": covered, "terms": terms}
-    link = web_link("/summary", course=course_id, concepts=",".join(concept_ids), title=title, covered=covered)
+    link = web_link("/summary", {"title": title, "covered": covered}, course=course_id, concepts=",".join(concept_ids))
     if not shows_forms(ctx):
         text = (
             f"This app cannot show RecallSpring's summary form. Give the learner this link to summarise '{title}' "
@@ -986,7 +989,7 @@ async def get_course_outline(course_id: str) -> str:
 async def search_sources(query: str, course_id: str | None = None) -> str:
     """Full-text search in the learner's uploaded material. Returns section IDs, citation labels and snippets
     (matches marked with « »). Read a full section with get_source_section before relying on it."""
-    result = await get_client().get("/sources/search", q=query, course_id=course_id)
+    result = await get_client().post("/sources/search", {"query": query, "course_id": course_id})
     return learner_material(as_json(result["hits"]), kind="search_results", query=query)
 
 

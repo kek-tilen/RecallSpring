@@ -372,6 +372,11 @@ line under *Changes*.
   passes everything on in the clear inside that machine. The notice says so for any server and names the company for
   RecallSpring Cloud; change it when that company changes. RecallSpring cannot see or limit the proxy's own logs: set
   their rotation there, and keep the notice and the retention policy in step with it (Cloud: daily, 14 old files).
+- **No words of the learner in an address** (2027-01-01): addresses end up in the API's access log and in the log of a
+  proxy in front, which RecallSpring cannot change. So a search is sent in the request's body, and the search words on
+  Results and the title and pages of a summary link are after `#`, which a browser never sends (the sign-in page keeps
+  that part). `access_log.py` drops the words of older connectors, links and bookmarks from the API's own log. Put new
+  free text in the body or after `#`, never in a path or query.
 - **Limits the pages promise** (worker, `services/purge.py`, with the 10-minute purge): sign-in records
   (`auth_sessions`) 30 days after they expired or were signed out; audit entries with no actor (a removed account,
   the server's own work) after 12 months; a learner's own History stays as long as the account. Docker keeps each
@@ -379,8 +384,8 @@ line under *Changes*.
   rotates. The rest were already limited: Recently deleted 30 days, exports 24 hours, staged imports 7 days, write
   replays 24 hours, assistant sign-ins (30 days unused, ended ones 30 days, app registrations a year), closed restore
   requests 30 days, backups 7 daily + 4 weekly, the off-site copy 28 + 7 days.
-- **Rollback:** no migration. An older version keeps sign-in records and audit entries again; the compose log limit can
-  stay.
+- **Rollback:** no migration. An older version puts search words in addresses again (then the notice must say so) and
+  keeps sign-in records and audit entries again; the compose log limit can stay.
 
 ### Export (`services/exports.py`, 2026-11-27; everything 2026-12-20)
 

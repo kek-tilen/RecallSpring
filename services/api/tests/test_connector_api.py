@@ -139,8 +139,11 @@ def test_outline_and_sections_mark_learner_material_as_untrusted(owner_api: Api,
     assert outline["concepts"][0]["source_section_ids"] and outline["sources"][0]["parse_state"] == "ready"
     section = conn.get(f"/sections/{ids['section_ids'][1]}").json()
     assert section["content_kind"] == "learner_material" and "Glycolysis" in section["text"]
-    hits = conn.get("/sources/search", q="mitochondrial").json()["hits"]
+    hits = conn.post("/sources/search", {"query": "mitochondrial"}).json()["hits"]
     assert hits and hits[0]["citation_label"] == "§ Citric acid cycle"
+    # a connector installed before 2027-01-01 still asks in the address
+    assert conn.get("/sources/search", q="mitochondrial").json()["hits"] == hits
+    assert conn.post("/sources/search", {"query": "x", "limit": 21}).status_code == 422
 
 
 def test_t26_answer_form_capture_is_exact_and_transcription_is_flagged(owner_api: Api, conn: ConnectorApi) -> None:

@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SignInRows } from "./components/SignInRows";
 import { LoginPage } from "./pages/Login";
@@ -124,6 +124,27 @@ describe("Login with a passkey", () => {
     const finish = calls.find((c) => c.url.endsWith("/auth/passkey/login"))!;
     expect(finish.body).toMatchObject({ challenge_id: "c1", credential: { rawId: "AQI", type: "public-key" } });
     expect(getCred.mock.calls[0]![0].publicKey.challenge).toBeInstanceOf(ArrayBuffer);
+  });
+
+  it("goes to the page asked for with what its address had after #, which never was in next", async () => {
+    serve({
+      "/auth/setup": () => ({ needs_setup: false, refusal: null }),
+      "/auth/passkey/login/options": () => options,
+      "/auth/passkey/login": () => ({ user: { username: "alex" }, expires_at: "2026-11-28T09:00:00+00:00" }),
+    });
+    const Where = () => {
+      const at = useLocation();
+      return <output data-testid="at">{at.pathname + at.search + at.hash}</output>;
+    };
+    renderWith(
+      <>
+        <LoginPage />
+        <Where />
+      </>,
+      `/login?next=${encodeURIComponent("/summary?course=k1&concepts=c1")}#title=Lecture+3`,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in with a passkey" }));
+    await waitFor(() => expect(screen.getByTestId("at").textContent).toBe("/summary?course=k1&concepts=c1#title=Lecture+3"));
   });
 
   it("says so in one line when the passkey is cancelled", async () => {

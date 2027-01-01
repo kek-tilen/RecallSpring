@@ -27,7 +27,7 @@
 
 <main id="main">
   <h1>Privacy Notice</h1>
-  <p class="meta">Version 14 · 1 January 2027 · RecallSpring 1.x</p>
+  <p class="meta">Version 15 · 1 January 2027 · RecallSpring 1.x</p>
 
   <p>RecallSpring is open-source study software, and anyone can run it on their own server. This notice says what
     RecallSpring does with your data on <strong>any</strong> server that runs it unchanged. Where a choice is the
@@ -85,7 +85,7 @@
       app.</li>
     <li><strong>Technical:</strong> cookies and data in your browser (see <a href="#browser">In your browser</a>), and
       server logs, which hold IP addresses, the times of requests and what was requested, for security and to find
-      faults. When you search, that includes the words you searched for.</li>
+      faults. The words you search for are not in them; on a server with version 0.1.0-beta.6 or older they can be.</li>
     <li><strong>Who can see your material:</strong> your courses, files and answers are visible only to you in
       RecallSpring. The operator, like anyone who runs a server, has technical access to its storage, and uses it only
       to keep the service running: restoring a backup you ask for, or fixing a fault. In the app the operator sees
@@ -220,6 +220,8 @@
     it serves a page, under GitHub's own privacy statement.</p>
 
   <h2>Changes</h2>
+  <p>Version 15, 1 January 2027: the words you search for are no longer written to the server's logs or the proxy's.
+    Those of earlier searches go when the older entries of the logs go.</p>
   <p>Version 14, 1 January 2027: added the hosting company whose machine passes the traffic of RecallSpring Cloud on
     to its server, what its logs hold and for how long, and that server logs can hold the words you search for. None
     of this is new; the notice did not say it before.</p>
